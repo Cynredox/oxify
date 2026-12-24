@@ -744,13 +744,32 @@ async fn export_tracks_job(
         ));
     }
     let sp = SpClient::new(j.api.clone()).with_quality(quality);
+    let pf = Pathfinder::new(j.api.clone());
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap_or_default();
     let cache = AudioCache::default_dir();
+    let mut album_cache: std::collections::HashMap<String, Option<AlbumPage>> =
+        std::collections::HashMap::new();
+    let mut cover_cache: std::collections::HashMap<String, Option<rustify_core::ogg_tag::CoverArt>> =
+        std::collections::HashMap::new();
     let total = tracks.len();
     let mut saved = 0usize;
     let mut failed = 0usize;
     let mut last_error = None;
     let mut last_saved = String::new();
     let mut saved_tracks = Vec::new();
+    let first_album = tracks
+        .first()
+        .and_then(|t| t.album.as_ref())
+        .map(|a| a.uri.as_str())
+        .unwrap_or("");
+    let same_album = total > 1
+        && !first_album.is_empty()
+        && tracks
+            .iter()
+            .all(|t| t.album.as_ref().is_some_and(|a| a.uri == first_album));
     let first = tracks.first().map_or_else(String::new, |t| t.title.clone());
     j.send(Event::ExportProgress(id, first, 0, total));
     for (idx, track) in tracks.into_iter().enumerate() {
@@ -763,7 +782,23 @@ async fn export_tracks_job(
             j.send(Event::ExportProgress(id, title.clone(), idx, total));
         }
         j.send(Event::ExportTrackState(id, track_uri.clone(), false));
-        match wait_or_cancel(export_track(&sp, &cache, &track, &dir), cancel).await {
+        let order = (total > 1).then_some((idx + 1, total, same_album));
+        match wait_or_cancel(
+            export_track(
+                &sp,
+                &pf,
+                &http,
+                &cache,
+                &track,
+                &dir,
+                order,
+                &mut album_cache,
+                &mut cover_cache,
+            ),
+            cancel,
+        )
+        .await
+        {
             None => return ExportOutcome::Cancelled,
             Some(Ok(path)) => {
                 saved += 1;
@@ -794,11 +829,17 @@ async fn export_tracks_job(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn export_track(
     sp: &SpClient,
+    pf: &Pathfinder,
+    http: &reqwest::Client,
     cache: &AudioCache,
     track: &Track,
     dir: &std::path::Path,
+    order: Option<(usize, usize, bool)>,
+    album_cache: &mut std::collections::HashMap<String, Option<AlbumPage>>,
+    cover_cache: &mut std::collections::HashMap<String, Option<rustify_core::ogg_tag::CoverArt>>,
 ) -> Result<PathBuf, SpotifyError> {
     if !track.playable
         || track.uri.is_empty()
@@ -821,12 +862,142 @@ async fn export_track(
         Some(v) => v,
         None => sp.fetch_decrypted_ogg(&resolved).await?,
     };
-    let data = rustify_core::downloads::playable_ogg(&data);
-    cache.put_pinned(&track.uri, format, data)?;
-    let path = rustify_core::downloads::export_file_path(dir, track, format);
+    let playable = rustify_core::downloads::playable_ogg(&data);
+    cache.put_pinned(&track.uri, format, playable)?;
+
+    // Enrich metadata from the full album page (cached per job so albums fetch once).
+    let album_uri = track
+        .album
+        .as_ref()
+        .map(|a| a.uri.clone())
+        .filter(|u| u.starts_with("spotify:album:"));
+    let album_page = if let Some(ref uri) = album_uri {
+        if let Some(entry) = album_cache.get(uri) {
+            entry.clone()
+        } else {
+            let loaded = load_album(pf, uri).await.ok();
+            album_cache.insert(uri.clone(), loaded.clone());
+            loaded
+        }
+    } else {
+        None
+    };
+
+    let matched = album_page.as_ref().and_then(|a| {
+        a.tracks
+            .iter()
+            .find(|t| t.uri == track.uri || t.uri == resolved)
+    });
+    let mut track_number = if track.track_number > 0 {
+        track.track_number
+    } else {
+        matched.map_or(0, |t| t.track_number)
+    };
+    let mut disc_number = if track.disc_number > 0 {
+        track.disc_number
+    } else {
+        matched.map_or(0, |t| t.disc_number)
+    };
+    let (album_track_total, album_disc_total) = if let Some(ref a) = album_page {
+        let discs = a
+            .tracks
+            .iter()
+            .map(|t| t.disc_number.max(1))
+            .max()
+            .unwrap_or(1);
+        let d = disc_number.max(1);
+        let on_disc = a
+            .tracks
+            .iter()
+            .filter(|t| t.disc_number.max(1) == d)
+            .count() as u32;
+        (on_disc, discs)
+    } else {
+        (0, 0)
+    };
+
+    let (file_track_num, file_track_total, file_disc_num, file_disc_total) = match order {
+        Some((pos, total, true)) => (
+            if track_number > 0 { track_number } else { pos as u32 },
+            if album_track_total > 0 { album_track_total } else { total as u32 },
+            disc_number,
+            album_disc_total,
+        ),
+        Some((pos, total, false)) => (pos as u32, total as u32, 0, 0),
+        None => (0, 0, 0, 0),
+    };
+    if track_number == 0 {
+        track_number = file_track_num;
+    }
+    if disc_number == 0 && album_disc_total > 0 {
+        disc_number = 1;
+    }
+
+    let cover_url = track
+        .art
+        .best_url()
+        .or_else(|| album_page.as_ref().and_then(|a| a.art.best_url()));
+    let cover = if let Some(url) = cover_url {
+        if let Some(entry) = cover_cache.get(&url) {
+            entry.clone()
+        } else {
+            let fetched = match http.get(&url).send().await {
+                Ok(resp) if resp.status().is_success() => resp
+                    .bytes()
+                    .await
+                    .ok()
+                    .and_then(|b| rustify_core::ogg_tag::CoverArt::from_bytes(b.to_vec())),
+                _ => None,
+            };
+            cover_cache.insert(url, fetched.clone());
+            fetched
+        }
+    } else {
+        None
+    };
+
+    let meta = rustify_core::ogg_tag::ExportMetadata {
+        title: track.title.clone(),
+        artists: track.artists.iter().map(|a| a.name.clone()).collect(),
+        artist_names: track.artist_names.clone(),
+        album: album_page
+            .as_ref()
+            .map(|a| a.title.clone())
+            .filter(|s| !s.is_empty())
+            .or_else(|| track.album.as_ref().map(|a| a.name.clone()))
+            .unwrap_or_default(),
+        album_artist: album_page
+            .as_ref()
+            .map(|a| a.artist_names.clone())
+            .unwrap_or_default(),
+        track_number,
+        track_total: if album_track_total > 0 { album_track_total } else { file_track_total },
+        disc_number,
+        disc_total: album_disc_total,
+        date: album_page.as_ref().map(|a| a.year.clone()).unwrap_or_default(),
+        label: album_page.as_ref().map(|a| a.label.clone()).unwrap_or_default(),
+        copyright: album_page.as_ref().map(|a| a.copyright.clone()).unwrap_or_default(),
+        cover,
+    };
+
     let ext = rustify_core::downloads::audio_extension(format);
+    let tagged = if ext == "ogg" {
+        rustify_core::ogg_tag::tag_ogg_vorbis(playable, &meta)
+    } else {
+        playable.to_vec()
+    };
+
+    let path = rustify_core::downloads::export_file_path_numbered(
+        dir,
+        track,
+        format,
+        file_track_num,
+        file_track_total,
+        file_disc_num,
+        file_disc_total,
+    );
     let tmp = path.with_extension(format!("{ext}.part"));
-    std::fs::write(&tmp, data)?;
+    std::fs::write(&tmp, &tagged)?;
     if let Err(e) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e.into());

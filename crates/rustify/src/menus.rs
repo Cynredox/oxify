@@ -759,11 +759,6 @@ impl Desk {
                             .filter(|track| self.is_exported_track(&track.uri))
                             .cloned()
                             .collect();
-                        let pending: Vec<Track> = tracks
-                            .iter()
-                            .filter(|track| !self.is_exported_track(&track.uri))
-                            .cloned()
-                            .collect();
                         if !exported.is_empty() {
                             list.push(Entry::new(
                                 Icon::Trash,
@@ -771,26 +766,24 @@ impl Desk {
                                 Do::ExportRemove(exported),
                             ));
                         }
-                        if !pending.is_empty() {
-                            list.push(Entry::new(
-                                Icon::Download,
-                                tr("Download all tracks"),
-                                Do::Export {
-                                    tracks: pending.clone(),
-                                    source: u.clone(),
-                                    pick: false,
-                                },
-                            ));
-                            list.push(Entry::new(
-                                Icon::Folder,
-                                tr("Download all to…"),
-                                Do::Export {
-                                    tracks: pending,
-                                    source: u.clone(),
-                                    pick: true,
-                                },
-                            ));
-                        }
+                        list.push(Entry::new(
+                            Icon::Download,
+                            tr("Download all tracks"),
+                            Do::Export {
+                                tracks: tracks.clone(),
+                                source: u.clone(),
+                                pick: false,
+                            },
+                        ));
+                        list.push(Entry::new(
+                            Icon::Folder,
+                            tr("Download all to…"),
+                            Do::Export {
+                                tracks: tracks.clone(),
+                                source: u.clone(),
+                                pick: true,
+                            },
+                        ));
                         if tracks.len() > 1 {
                             list.push(Entry::new(
                                 Icon::CheckCircle,
