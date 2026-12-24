@@ -714,6 +714,10 @@ impl Desk {
             r.clicked()
         };
         let mut y = 12.;
+        if line(ui, y, Icon::Sidebar, "Open library", false) {
+            self.fold_library(false)
+        }
+        y += 38.;
         for (n, (i, label, route)) in self.places().into_iter().enumerate().skip(1) {
             if line(ui, y, i, label, at == Some(n)) {
                 self.visit(route)
