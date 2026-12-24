@@ -147,7 +147,10 @@ impl Jobs {
             });
         }
         match self.fetch_online(r).await {
-            Ok(page) => Ok(page),
+            Ok(page) => {
+                crate::page_cache::save(&self.user, r, &page);
+                Ok(page)
+            }
             Err(e) => {
                 let offline = OfflineManifest::load_default();
                 match r {
@@ -157,11 +160,12 @@ impl Jobs {
                             OfflineKind::Album => Page::Album(p.to_album()),
                             OfflineKind::Playlist => Page::List(p.to_page()),
                         })
+                        .or_else(|| crate::page_cache::load(&self.user, r))
                         .ok_or(e),
                     Route::Library(f) if f.is_empty() && !offline.is_empty() => {
                         Ok(Page::Library(offline.library()))
                     }
-                    _ => Err(e),
+                    _ => crate::page_cache::load(&self.user, r).ok_or(e),
                 }
             }
         }

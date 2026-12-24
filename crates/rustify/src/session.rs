@@ -382,6 +382,19 @@ impl Desk {
             Route::library(),
             Route::item(LIKED),
         ] {
+            if !cfg!(test) {
+                if let Some(mut p) = page_cache::load(&account, &r) {
+                    if !d.extra.playlist_covers.is_empty() {
+                        apply_playlist_covers(&mut p, &d.extra.playlist_covers);
+                    }
+                    if r.uri() == LIKED {
+                        if let Page::List(l) = &p {
+                            d.likes = l.tracks.iter().map(|t| t.uri.clone()).collect();
+                        }
+                    }
+                    d.pages.insert(r.clone(), Arc::new(p));
+                }
+            }
             d.reload(r)
         }
         if restore_for_account(&d.prefs.last_account, &account)
@@ -586,6 +599,23 @@ impl Desk {
             && !self.loading.contains_key(r)
             && !self.errors.contains_key(r)
         {
+            if !cfg!(test) {
+                if let Some(mut p) = page_cache::load(&self.jobs.user, r) {
+                    if !self.extra.playlist_covers.is_empty() {
+                        apply_playlist_covers(&mut p, &self.extra.playlist_covers);
+                    }
+                    if r.uri() == LIKED {
+                        if let Page::List(l) = &p {
+                            self.likes = l.tracks.iter().map(|t| t.uri.clone()).collect();
+                        }
+                    }
+                    let library = *r == Route::library();
+                    self.pages.insert(r.clone(), Arc::new(p));
+                    if library {
+                        self.mark_played();
+                    }
+                }
+            }
             self.reload(r.clone())
         }
     }
