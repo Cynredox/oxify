@@ -1970,8 +1970,9 @@ impl Desk {
                         )
                     }
                 }
-                Event::Cache(b) => {
+                Event::Cache(b, downloads) => {
                     self.v.cache_bytes = b;
+                    self.v.download_bytes = downloads;
                     if b.is_none() {
                         ctx.toast(Some(Icon::Warning), tr("Couldn’t access the audio cache"))
                     }

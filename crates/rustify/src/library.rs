@@ -251,12 +251,13 @@ impl Desk {
         Some(items)
     }
     /// Where [`sidebar_index`] says they are. Home is above the page, next to the search.
-    fn places(&self) -> [(Icon, &'static str, Route); 7] {
+    fn places(&self) -> [(Icon, &'static str, Route); 8] {
         [
             (Icon::Home, "Home", Route::home()),
             (Icon::Search, "Search", Route::Search(String::new())),
             (Icon::Heart, "Liked Songs", Route::item(LIKED)),
             (Icon::Clock, "Recents", Route::Recents(0)),
+            (Icon::Download, "Downloads", Route::Downloads),
             (Icon::Folder, "Local files", Route::Files),
             (Icon::Palette, "Themes", Route::Themes),
             (Icon::Books, "Library", Route::library()),
@@ -999,6 +1000,8 @@ impl Desk {
             let hover = ui.ctx.animate_bool(id.with("inside"), inside, Tuning::SNAP);
             let on = self.current(&t.uri);
             let pickable = offline::can_download(t);
+            let downloaded = self.is_downloaded(&t.uri);
+            let downloading = self.is_track_downloading(&t.uri);
             let picked = choosing && pickable && self.v.selected_tracks.contains(&t.uri);
             if flat {
                 let base = Color::white(0.1 * hover);
@@ -1081,7 +1084,15 @@ impl Desk {
                 }
             }
             if let Some(n) = t.playcount.filter(|_| plays) {
-                right(ui, mid(plays_x, 92.), &format_count(n), 12.2, Weight::Regular, MUTED);
+                right(ui, mid(plays_x + 22., 70.), &format_count(n), 12.2, Weight::Regular, MUTED);
+            }
+            if plays && !choosing && hover < 0.01 && (downloaded || downloading) {
+                ui.painter().icon(
+                    vec2(b.left() + plays_x + 12., b.center().y),
+                    16.,
+                    if downloaded { Icon::DownloadCircle } else { Icon::Download },
+                    if downloaded { accent_color() } else { muted_color() },
+                );
             }
             self.heart(ui, id.with("like"), sub(b, time_x - 34., y - 17., 34., 34.), t, hover);
             let time = if t.duration_ms == 0 {
@@ -1205,7 +1216,7 @@ impl Desk {
             self.rows(ui, Rows { name: tr("Local files"), uri: LOCAL, tracks: songs, order: None, own: None, limit: usize::MAX, art: ui.available_width() >= pages::TIGHT })
         }
     }
-    fn downloads_page(&mut self, ui: &mut Ui) {
+    pub fn downloads_page(&mut self, ui: &mut Ui) {
         ui.spacing = 0.;
         let songs = self.downloads.track_count();
         let lists = self.downloads.playlists.len();
@@ -1863,6 +1874,13 @@ impl Desk {
                     self.popup(ui.ctx, Menu::Clear)
                 }
             });
+            para(
+                ui,
+                &tf(
+                    "Offline downloads, {size} MB",
+                    &[("size", &(self.v.download_bytes.unwrap_or(0) / 1048576).to_string())],
+                ),
+            );
         }
         if !searching { group(ui, tr("Proxy")); }
         if !searching || settings_hit_any(&q, &["Proxy type", "proxy", "Apply and reconnect"]) {
