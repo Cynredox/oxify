@@ -235,6 +235,35 @@ pub fn export_file_base(track: &Track) -> String {
     }
 }
 
+/// Filesystem-safe folder name for an album or playlist export.
+pub fn sanitize_folder_name(name: &str) -> String {
+    let mut clean = String::with_capacity(name.len());
+    for ch in name.trim().chars() {
+        let ch = if ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            '_'
+        } else {
+            ch
+        };
+        clean.push(ch);
+    }
+    let clean = clean.trim().trim_end_matches(['.', ' ']).trim();
+    let clean: String = clean.chars().take(100).collect();
+    let clean = clean.trim_end_matches(['.', ' ']).trim();
+    if clean.is_empty() {
+        return "Export".to_string();
+    }
+    let stem = clean.split('.').next().unwrap_or(clean).to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        format!("_{clean}")
+    } else {
+        clean.to_string()
+    }
+}
+
 /// Path for an exported track in `dir`, numbering duplicates instead of overwriting.
 pub fn export_file_path(dir: &Path, track: &Track, format: u32) -> PathBuf {
     export_file_path_numbered(dir, track, format, 0, 0, 0, 0)

@@ -1564,7 +1564,7 @@ impl Desk {
         }
         note(ui, tr(self.extra.download_quality.detail()));
         {
-            use rustify_core::export_audio::{ExportBitDepth, ExportFormat, ExportSampleRate};
+            use rustify_core::export_audio::{ExportBitDepth, ExportBitrate, ExportFormat, ExportSampleRate};
             let format_labels: Vec<&str> = ExportFormat::ALL.iter().map(|f| tr(f.label())).collect();
             if let Some(b) = self.setting(ui, tr("Export format")) {
                 let mut fmt_idx = self.extra.export_format.index();
@@ -1580,6 +1580,22 @@ impl Desk {
                 }
             }
             note(ui, tr(self.extra.export_format.detail()));
+            if matches!(self.extra.export_format, ExportFormat::Mp3 | ExportFormat::Aac | ExportFormat::Opus) {
+                let bitrate_labels: Vec<&str> = ExportBitrate::ALL.iter().map(|r| tr(r.label())).collect();
+                if let Some(b) = self.setting(ui, tr("Export bitrate")) {
+                    let mut br_idx = self.extra.export_bitrate.index();
+                    let picked = ui.in_rect("export-bitrate", b, |ui| {
+                        ComboBox::new(&mut br_idx, &bitrate_labels)
+                            .width(b.width())
+                            .max_height(260.)
+                            .show(ui)
+                    });
+                    if picked {
+                        self.extra.export_bitrate = ExportBitrate::from_index(br_idx);
+                        self.save();
+                    }
+                }
+            }
             if !matches!(self.extra.export_format, ExportFormat::Ogg | ExportFormat::Opus) {
                 let rate_labels: Vec<&str> = ExportSampleRate::ALL.iter().map(|r| tr(r.label())).collect();
                 if let Some(b) = self.setting(ui, tr("Export sample rate")) {
@@ -1614,6 +1630,10 @@ impl Desk {
                         self.save();
                     }
                 }
+            }
+            if self.setting_switch(ui, tr("Save synced lyrics (.lrc)"), self.extra.export_lyrics) {
+                self.extra.export_lyrics ^= true;
+                self.save();
             }
         }
         if let Some(a) = self.setting(ui, tr("Download folder")) {

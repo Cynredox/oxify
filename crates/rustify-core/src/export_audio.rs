@@ -69,8 +69,8 @@ impl ExportFormat {
     pub fn label(self) -> &'static str {
         match self {
             Self::Ogg => "Ogg Vorbis (Original)",
-            Self::Mp3 => "MP3 (320 kbps)",
-            Self::Aac => "AAC (256 kbps)",
+            Self::Mp3 => "MP3",
+            Self::Aac => "AAC (ADTS)",
             Self::Opus => "Opus (Ogg Opus)",
             Self::Flac => "FLAC (Lossless)",
             Self::Wav => "WAV (Uncompressed PCM)",
@@ -200,6 +200,55 @@ impl ExportBitDepth {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExportBitrate {
+    Kbps128,
+    Kbps192,
+    Kbps256,
+    #[default]
+    Kbps320,
+}
+
+impl ExportBitrate {
+    pub const ALL: [Self; 4] = [Self::Kbps128, Self::Kbps192, Self::Kbps256, Self::Kbps320];
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Kbps128 => 0,
+            Self::Kbps192 => 1,
+            Self::Kbps256 => 2,
+            Self::Kbps320 => 3,
+        }
+    }
+
+    pub fn from_index(index: usize) -> Self {
+        match index {
+            0 => Self::Kbps128,
+            1 => Self::Kbps192,
+            2 => Self::Kbps256,
+            _ => Self::Kbps320,
+        }
+    }
+
+    pub fn kbps(self) -> u32 {
+        match self {
+            Self::Kbps128 => 128,
+            Self::Kbps192 => 192,
+            Self::Kbps256 => 256,
+            Self::Kbps320 => 320,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Kbps128 => "128 kbps",
+            Self::Kbps192 => "192 kbps",
+            Self::Kbps256 => "256 kbps",
+            Self::Kbps320 => "320 kbps",
+        }
+    }
+}
+
 /// Converts a playable Spotify audio stream to the requested export format with
 /// complete metadata and embedded cover art.
 pub fn convert_for_export(
@@ -208,6 +257,7 @@ pub fn convert_for_export(
     format: ExportFormat,
     sample_rate: ExportSampleRate,
     bit_depth: ExportBitDepth,
+    bitrate: ExportBitrate,
 ) -> Result<Vec<u8>, String> {
     if format == ExportFormat::Ogg {
         return Ok(crate::ogg_tag::tag_ogg_vorbis(source, meta));
@@ -222,11 +272,12 @@ pub fn convert_for_export(
         decoded.samples
     };
     let bits = bit_depth.bits();
+    let kbps = bitrate.kbps();
     match format {
         ExportFormat::Ogg => unreachable!(),
-        ExportFormat::Mp3 => encode_mp3(&samples, target_rate, channels as u8, meta),
-        ExportFormat::Aac => encode_aac(&samples, target_rate, channels as u16, meta),
-        ExportFormat::Opus => encode_opus(&samples, target_rate, channels, meta),
+        ExportFormat::Mp3 => encode_mp3(&samples, target_rate, channels as u8, kbps, meta),
+        ExportFormat::Aac => encode_aac(&samples, target_rate, channels as u16, kbps, meta),
+        ExportFormat::Opus => encode_opus(&samples, target_rate, channels, kbps, meta),
         ExportFormat::Flac => encode_flac(&samples, target_rate, channels as u8, bits, meta),
         ExportFormat::Wav => Ok(encode_wav(&samples, target_rate, channels as u16, bits, meta)),
         ExportFormat::Alac => encode_alac_m4a(&samples, target_rate, channels as u8, bits, meta),
@@ -869,23 +920,81 @@ mod tests {
             .collect();
         let meta = test_meta();
 
-        let mp3 = encode_mp3(&samples, 44_100, 2, &meta).unwrap();
+        // MP3: ID3v2.3 + APIC + roundtrip decode via symphonia.
+        let mp3 = encode_mp3(&samples, 44_100, 2, 192, &meta).unwrap();
         assert!(mp3.starts_with(b"ID3"));
         assert!(mp3.windows(4).any(|w| w == b"APIC"));
-        assert!(mp3.len() > 1000);
+        let mp3_dec = rustify_audio::decode_file_bytes(mp3, "mp3").unwrap();
+        assert_eq!(mp3_dec.channels, 2);
+        assert_eq!(mp3_dec.sample_rate, 44_100);
+        assert!(!mp3_dec.samples.is_empty());
 
-        let aac = encode_aac(&samples, 44_100, 2, &meta).unwrap();
+        // AAC: ID3v2.3 + APIC + ADTS syncword + roundtrip decode via rusty_aac.
+        let aac = encode_aac(&samples, 44_100, 2, 192, &meta).unwrap();
         assert!(aac.starts_with(b"ID3"));
         assert!(aac.windows(4).any(|w| w == b"APIC"));
-        assert!(aac.windows(2).any(|w| w[0] == 0xFF && (w[1] & 0xF0) == 0xF0));
+        let id3_size = id3v2_total_len(&aac);
+        let adts_slice = &aac[id3_size..];
+        assert!(rusty_aac::is_adts(adts_slice));
+        let mut aac_dec = rusty_aac::AacDecoder::new();
+        let mut aac_off = 0usize;
+        let mut aac_samples = 0usize;
+        while aac_off + 7 <= adts_slice.len() {
+            let hdr = rusty_aac::parse_adts(&adts_slice[aac_off..]).unwrap();
+            let frame_end = (aac_off + hdr.frame_length).min(adts_slice.len());
+            if let Ok(decoded) = aac_dec.decode(&adts_slice[aac_off..frame_end], None) {
+                aac_samples += decoded.samples.len();
+            }
+            aac_off = frame_end;
+        }
+        assert!(aac_samples > 0);
 
-        let opus = encode_opus(&samples, 44_100, 2, &meta).unwrap();
+        // Opus: valid Ogg Opus header + OpusTags + cover art + roundtrip decode via rusty-opus.
+        let opus = encode_opus(&samples, 44_100, 2, 128, &meta).unwrap();
         assert!(opus.starts_with(b"OggS"));
         assert!(opus.windows(8).any(|w| w == b"OpusHead"));
         assert!(opus.windows(8).any(|w| w == b"OpusTags"));
         let opus_str = String::from_utf8_lossy(&opus);
         assert!(opus_str.contains("METADATA_BLOCK_PICTURE="));
+        let mut opus_dec = rusty_opus::OpusDecoder::new(48_000, 2).unwrap();
+        let mut out_pcm = vec![0.0f32; 960 * 2];
+        let mut decoded_frames = 0usize;
+        let mut off = 0usize;
+        let mut page_idx = 0usize;
+        while off + 27 <= opus.len() && &opus[off..off + 4] == b"OggS" {
+            let nseg = opus[off + 26] as usize;
+            let body_start = off + 27 + nseg;
+            let body_len: usize = opus[off + 27..body_start].iter().map(|&b| b as usize).sum();
+            let body = &opus[body_start..body_start + body_len];
+            if page_idx >= 2 && !body.starts_with(b"Opus") && !body.is_empty() {
+                if let Ok(n) = opus_dec.decode(body, 960, &mut out_pcm) {
+                    decoded_frames += n;
+                }
+            }
+            off = body_start + body_len;
+            page_idx += 1;
+        }
+        assert!(decoded_frames > 0);
+
+        // WAV: roundtrip decode via symphonia.
+        let wav = encode_wav(&samples, 44_100, 2, 16, &meta);
+        let wav_dec = rustify_audio::decode_file_bytes(wav, "wav").unwrap();
+        assert_eq!(wav_dec.sample_rate, 44_100);
+        assert_eq!(wav_dec.channels, 2);
+        assert_eq!(wav_dec.samples.len(), samples.len());
     }
+}
+
+#[cfg(test)]
+fn id3v2_total_len(data: &[u8]) -> usize {
+    if data.len() < 10 || &data[..3] != b"ID3" {
+        return 0;
+    }
+    let size = ((data[6] as usize & 0x7F) << 21)
+        | ((data[7] as usize & 0x7F) << 14)
+        | ((data[8] as usize & 0x7F) << 7)
+        | (data[9] as usize & 0x7F);
+    10 + size
 }
 
 // ---------------------------------------------------------------------------
@@ -895,6 +1004,7 @@ fn encode_mp3(
     samples: &[f32],
     sample_rate: u32,
     channels: u8,
+    bitrate_kbps: u32,
     meta: &ExportMetadata,
 ) -> Result<Vec<u8>, String> {
     let ch = channels.clamp(1, 2);
@@ -915,7 +1025,7 @@ fn encode_mp3(
     };
     let cfg = shine_rs::Mp3EncoderConfig::new()
         .sample_rate(target_sr)
-        .bitrate(320)
+        .bitrate(bitrate_kbps)
         .channels(ch)
         .stereo_mode(mode);
     let mut enc = shine_rs::Mp3Encoder::new(cfg).map_err(|e| format!("mp3 init failed: {e}"))?;
@@ -947,6 +1057,7 @@ fn encode_aac(
     samples: &[f32],
     sample_rate: u32,
     channels: u16,
+    bitrate_kbps: u32,
     meta: &ExportMetadata,
 ) -> Result<Vec<u8>, String> {
     let ch = channels.clamp(1, 2);
@@ -962,7 +1073,7 @@ fn encode_aac(
     };
 
     let cfg = rusty_aac::encode::AacEncoderConfig {
-        bitrate_bps: 256_000,
+        bitrate_bps: bitrate_kbps * 1000,
         ..Default::default()
     };
     let mut enc = rusty_aac::encode::AacEncoder::new(cfg);
@@ -1005,6 +1116,7 @@ fn encode_opus(
     samples: &[f32],
     sample_rate: u32,
     channels: usize,
+    bitrate_kbps: u32,
     meta: &ExportMetadata,
 ) -> Result<Vec<u8>, String> {
     let ch = channels.clamp(1, 2);
@@ -1020,7 +1132,7 @@ fn encode_opus(
 
     let mut enc = rusty_opus::OpusEncoder::new(OPUS_RATE as i32, ch, rusty_opus::Application::Audio)
         .map_err(|e| format!("opus init failed: {e:?}"))?;
-    enc.bitrate_bps = 192_000;
+    enc.bitrate_bps = (bitrate_kbps * 1000) as i32;
     enc.complexity = 9;
 
     let serial = 0x5255_5354u32; // "RUST"

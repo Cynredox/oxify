@@ -19,7 +19,7 @@ pub struct ActiveDownload {
 pub struct ExportRequest {
     pub tracks: Vec<Track>,
     pub folder: PathBuf,
-    pub source: String,
+    pub folder_name: Option<String>,
 }
 
 #[derive(Clone)]
@@ -33,7 +33,6 @@ pub struct ActiveExport {
     pub current: String,
     pub current_track: Option<String>,
     pub completed_tracks: HashSet<String>,
-    pub track_uris: Vec<String>,
     pub done: usize,
     pub total: usize,
     pub canceling: bool,
@@ -123,10 +122,32 @@ impl Desk {
             return;
         }
         let folder = folder.unwrap_or_else(|| self.download_dir());
+        let folder_name = (tracks.len() > 1).then(|| {
+            let key = canonical_uri(&source);
+            self.pages
+                .values()
+                .find_map(|p| match &**p {
+                    Page::List(l) if canonical_uri(&l.uri) == key && !l.title.is_empty() => {
+                        Some(l.title.clone())
+                    }
+                    Page::Album(a) if canonical_uri(&a.uri) == key && !a.title.is_empty() => {
+                        Some(a.title.clone())
+                    }
+                    _ => None,
+                })
+                .or_else(|| {
+                    let first = tracks.first()?.album.as_ref()?;
+                    (!first.name.is_empty()
+                        && tracks
+                            .iter()
+                            .all(|t| t.album.as_ref().is_some_and(|a| a.uri == first.uri)))
+                    .then(|| first.name.clone())
+                })
+        }).flatten();
         let request = ExportRequest {
             tracks,
             folder,
-            source,
+            folder_name,
         };
         if self.v.export.is_some() {
             self.v.export_queue.push(request);
@@ -156,7 +177,6 @@ impl Desk {
             current: first,
             current_track: None,
             completed_tracks: HashSet::new(),
-            track_uris: request.tracks.iter().map(|t| t.uri.clone()).collect(),
             done: 0,
             total,
             canceling: false,
@@ -166,11 +186,14 @@ impl Desk {
             id,
             request.tracks,
             request.folder.to_string_lossy().into_owned(),
+            request.folder_name,
             cancel,
             self.extra.download_quality,
             self.extra.export_format,
             self.extra.export_sample_rate,
             self.extra.export_bit_depth,
+            self.extra.export_bitrate,
+            self.extra.export_lyrics,
         );
         let msg = if title.is_empty() {
             tr("Downloading…").to_string()

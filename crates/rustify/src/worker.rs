@@ -395,11 +395,14 @@ impl Jobs {
         id: u64,
         tracks: Vec<Track>,
         folder: String,
+        folder_name: Option<String>,
         cancel: Arc<AtomicBool>,
         quality: AudioQuality,
         export_format: rustify_core::export_audio::ExportFormat,
         export_sample_rate: rustify_core::export_audio::ExportSampleRate,
         export_bit_depth: rustify_core::export_audio::ExportBitDepth,
+        export_bitrate: rustify_core::export_audio::ExportBitrate,
+        export_lyrics: bool,
     ) {
         let j = self.clone();
         tokio::spawn(async move {
@@ -408,11 +411,14 @@ impl Jobs {
                 id,
                 tracks,
                 &folder,
+                folder_name.as_deref(),
                 &cancel,
                 quality,
                 export_format,
                 export_sample_rate,
                 export_bit_depth,
+                export_bitrate,
+                export_lyrics,
             )
             .await;
             j.send(Event::ExportDone(id, result));
@@ -747,13 +753,21 @@ async fn export_tracks_job(
     id: u64,
     tracks: Vec<Track>,
     folder: &str,
+    folder_name: Option<&str>,
     cancel: &AtomicBool,
     quality: AudioQuality,
     export_format: rustify_core::export_audio::ExportFormat,
     export_sample_rate: rustify_core::export_audio::ExportSampleRate,
     export_bit_depth: rustify_core::export_audio::ExportBitDepth,
+    export_bitrate: rustify_core::export_audio::ExportBitrate,
+    export_lyrics: bool,
 ) -> ExportOutcome {
-    let dir = PathBuf::from(folder);
+    let base_dir = PathBuf::from(folder);
+    let dir = match folder_name.filter(|n| !n.trim().is_empty()) {
+        Some(name) => base_dir.join(rustify_core::downloads::sanitize_folder_name(name)),
+        None => base_dir,
+    };
+    let is_subfolder = folder_name.is_some_and(|n| !n.trim().is_empty());
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return ExportOutcome::Failed(tf(
             "Couldn't create the download folder: {error}",
@@ -802,16 +816,20 @@ async fn export_tracks_job(
         let order = (total > 1).then_some((idx + 1, total, same_album));
         match wait_or_cancel(
             export_track(
+                &j.api,
                 &sp,
                 &pf,
                 &http,
                 &cache,
                 &track,
                 &dir,
+                is_subfolder,
                 order,
                 export_format,
                 export_sample_rate,
                 export_bit_depth,
+                export_bitrate,
+                export_lyrics,
                 &mut album_cache,
                 &mut cover_cache,
             ),
@@ -851,16 +869,20 @@ async fn export_tracks_job(
 
 #[allow(clippy::too_many_arguments)]
 async fn export_track(
+    api: &ApiClient,
     sp: &SpClient,
     pf: &Pathfinder,
     http: &reqwest::Client,
     cache: &AudioCache,
     track: &Track,
     dir: &std::path::Path,
+    save_cover_file: bool,
     order: Option<(usize, usize, bool)>,
     export_format: rustify_core::export_audio::ExportFormat,
     export_sample_rate: rustify_core::export_audio::ExportSampleRate,
     export_bit_depth: rustify_core::export_audio::ExportBitDepth,
+    export_bitrate: rustify_core::export_audio::ExportBitrate,
+    export_lyrics: bool,
     album_cache: &mut std::collections::HashMap<String, Option<AlbumPage>>,
     cover_cache: &mut std::collections::HashMap<String, Option<rustify_core::ogg_tag::CoverArt>>,
 ) -> Result<PathBuf, SpotifyError> {
@@ -988,16 +1010,18 @@ async fn export_track(
             break;
         }
     }
-    // Also save a high-resolution cover file next to the exported album/track.
-    if let Some(ref c) = cover {
-        let ext = match c.mime.as_str() {
-            "image/png" => "png",
-            "image/webp" => "webp",
-            _ => "jpg",
-        };
-        let cover_path = dir.join(format!("cover.{ext}"));
-        if !cover_path.exists() {
-            let _ = std::fs::write(&cover_path, &c.data);
+    // Also save a high-resolution cover file next to the exported album/playlist subfolder.
+    if save_cover_file {
+        if let Some(ref c) = cover {
+            let ext = match c.mime.as_str() {
+                "image/png" => "png",
+                "image/webp" => "webp",
+                _ => "jpg",
+            };
+            let cover_path = dir.join(format!("cover.{ext}"));
+            if !cover_path.exists() {
+                let _ = std::fs::write(&cover_path, &c.data);
+            }
         }
     }
 
@@ -1035,6 +1059,7 @@ async fn export_track(
             export_format,
             export_sample_rate,
             export_bit_depth,
+            export_bitrate,
         )
     })
     .await
@@ -1055,6 +1080,14 @@ async fn export_track(
     if let Err(e) = std::fs::rename(&tmp, &path) {
         let _ = std::fs::remove_file(&tmp);
         return Err(e.into());
+    }
+    if export_lyrics {
+        if let Ok(lyrics) = rustify_core::lyrics::load_lyrics(api, &track.uri).await {
+            if let Some(lrc) = lyrics.to_lrc() {
+                let lrc_path = path.with_extension("lrc");
+                let _ = std::fs::write(lrc_path, lrc);
+            }
+        }
     }
     Ok(path)
 }
