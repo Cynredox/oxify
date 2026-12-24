@@ -50,6 +50,7 @@ pub enum Event {
     Readings(String, Vec<rustify_core::readings::LineReading>),
     ConnectTracks(Vec<String>, Vec<Track>),
     DownloadProgress(String, String, usize, usize),
+    DownloadTrackState(String, String, bool),
     DownloadDone(String, DownloadOutcome),
     ExportProgress(u64, String, usize, usize),
     ExportDone(u64, ExportOutcome),
@@ -690,6 +691,11 @@ async fn download_playlist_job(
             return DownloadOutcome::Cancelled;
         }
         if !cache.is_pinned(track_uri) {
+            j.send(Event::DownloadTrackState(
+                playlist.uri.clone(),
+                track_uri.clone(),
+                false,
+            ));
             let result = wait_or_cancel(download_track(&sp, cache, track_uri), cancel).await;
             match result {
                 None => return DownloadOutcome::Cancelled,
@@ -702,6 +708,11 @@ async fn download_playlist_job(
                 Some(Ok(())) => {}
             }
         }
+        j.send(Event::DownloadTrackState(
+            playlist.uri.clone(),
+            track_uri.clone(),
+            true,
+        ));
         j.send(Event::DownloadProgress(
             playlist.uri.clone(),
             playlist.title.clone(),

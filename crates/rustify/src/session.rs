@@ -2086,6 +2086,9 @@ impl Desk {
                 Event::DownloadProgress(uri, title, done, total) => {
                     self.download_progress(ctx, &uri, &title, done, total);
                 }
+                Event::DownloadTrackState(uri, track_uri, done) => {
+                    self.download_track_state(ctx, &uri, &track_uri, done);
+                }
                 Event::DownloadDone(uri, outcome) => {
                     self.download_done(ctx, &uri, outcome);
                 }

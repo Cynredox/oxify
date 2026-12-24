@@ -9,6 +9,8 @@ pub struct ActiveDownload {
     pub title: String,
     pub done: usize,
     pub total: usize,
+    pub current_track: Option<String>,
+    pub completed_tracks: HashSet<String>,
     pub canceling: bool,
     pub cancel: Arc<AtomicBool>,
 }
@@ -333,12 +335,43 @@ impl Desk {
     }
 
     pub fn is_track_downloading(&self, uri: &str) -> bool {
-        self.v.export.as_ref().is_some_and(|export| {
-            export
-                .track_uris
-                .get(export.done)
-                .is_some_and(|current| current == uri)
-        })
+        self.download
+            .as_ref()
+            .is_some_and(|job| job.current_track.as_deref() == Some(uri))
+            || self.v.export.as_ref().is_some_and(|export| {
+                export
+                    .track_uris
+                    .get(export.done)
+                    .is_some_and(|current| current == uri)
+            })
+    }
+
+    pub fn is_track_downloaded_live(&self, uri: &str) -> bool {
+        self.downloads.has_track(uri)
+            || self
+                .download
+                .as_ref()
+                .is_some_and(|job| job.completed_tracks.contains(uri))
+    }
+
+    pub fn download_track_state(
+        &mut self,
+        ctx: &mut Context,
+        uri: &str,
+        track_uri: &str,
+        done: bool,
+    ) {
+        if let Some(job) = self.download.as_mut().filter(|d| d.uri == uri) {
+            if done {
+                if job.current_track.as_deref() == Some(track_uri) {
+                    job.current_track = None;
+                }
+                job.completed_tracks.insert(track_uri.to_string());
+            } else {
+                job.current_track = Some(track_uri.to_string());
+            }
+            ctx.request_repaint();
+        }
     }
 
     /// Downloads one track for offline listening, without writing an export file.
@@ -370,6 +403,8 @@ impl Desk {
             title: title.clone(),
             done: 0,
             total: 1,
+            current_track: Some(uri.clone()),
+            completed_tracks: HashSet::new(),
             canceling: false,
             cancel: cancel.clone(),
         });
@@ -408,6 +443,8 @@ impl Desk {
             title: title.clone(),
             done: 0,
             total,
+            current_track: None,
+            completed_tracks: HashSet::new(),
             canceling: false,
             cancel: cancel.clone(),
         });

@@ -1060,9 +1060,25 @@ impl Desk {
             let (size, weight) = if flat { (14.5, Weight::Regular) } else { (14.5, Weight::Semibold) };
             text(ui, title, name, size, weight, if on { accent_color() } else { WHITE });
             let (mut on_artist, mut on_album) = (false, false);
+            let live_done = self.is_track_downloaded_live(&t.uri);
             if artists {
                 let mut artists_x = text_x;
-                if self.downloads.has_track(&t.uri) {
+                if downloading {
+                    let spin = ui.ctx.time as f32 * 2.4;
+                    let mut p = ui.painter();
+                    download_ring(
+                        &mut p,
+                        vec2(b.left() + artists_x + 7., b.top() + y + 9.),
+                        6.2,
+                        1.8,
+                        0.,
+                        0,
+                        spin,
+                        false,
+                    );
+                    ui.ctx.request_repaint_after(Duration::from_millis(33));
+                    artists_x += 20.;
+                } else if live_done {
                     let mut p = ui.painter();
                     download_glyph(
                         &mut p,
@@ -1105,12 +1121,12 @@ impl Desk {
             if let Some(n) = t.playcount.filter(|_| plays) {
                 right(ui, mid(plays_x + 22., 70.), &format_count(n), 12.2, Weight::Regular, MUTED);
             }
-            if plays && !choosing && hover < 0.01 && (downloading || (downloaded && (!artists || !self.downloads.has_track(&t.uri)))) {
+            if plays && !choosing && hover < 0.01 && !downloading && downloaded && (!artists || !live_done) {
                 ui.painter().icon(
                     vec2(b.left() + plays_x + 12., b.center().y),
                     16.,
-                    if downloading { Icon::Download } else { Icon::DownloadCircle },
-                    if downloading { muted_color() } else { accent_color() },
+                    Icon::DownloadCircle,
+                    accent_color(),
                 );
             }
             self.heart(ui, id.with("like"), sub(b, time_x - 34., y - 17., 34., 34.), t, hover);
