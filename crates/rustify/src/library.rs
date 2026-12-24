@@ -1068,7 +1068,7 @@ impl Desk {
                         &mut p,
                         vec2(b.left() + artists_x + 7., b.top() + y + 9.),
                         7.,
-                        SPOTIFY_GREEN,
+                        accent_color(),
                         text_color(),
                     );
                     artists_x += 20.;
