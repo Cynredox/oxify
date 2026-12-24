@@ -53,6 +53,7 @@ pub enum Event {
     DownloadTrackState(String, String, bool),
     DownloadDone(String, DownloadOutcome),
     ExportProgress(u64, String, usize, usize),
+    ExportTrackState(u64, String, bool),
     ExportDone(u64, ExportOutcome),
     ProfileSaved(String, String, Result<(), ()>),
     PickedDownloadFolder(Option<String>),
@@ -429,6 +430,7 @@ impl Jobs {
                 }
                 if clear {
                     cover_cache::clear()?;
+                    crate::page_cache::clear_all()?;
                 } else if let Ok(cover_bytes) = cover_cache::bytes() {
                     bytes = bytes.saturating_add(cover_bytes);
                 }
@@ -756,15 +758,18 @@ async fn export_tracks_job(
             return ExportOutcome::Cancelled;
         }
         let title = track.title.clone();
+        let track_uri = track.uri.clone();
         if idx > 0 {
             j.send(Event::ExportProgress(id, title.clone(), idx, total));
         }
+        j.send(Event::ExportTrackState(id, track_uri.clone(), false));
         match wait_or_cancel(export_track(&sp, &cache, &track, &dir), cancel).await {
             None => return ExportOutcome::Cancelled,
             Some(Ok(path)) => {
                 saved += 1;
                 last_saved = title.clone();
                 saved_tracks.push((track, path.to_string_lossy().into_owned()));
+                j.send(Event::ExportTrackState(id, track_uri, true));
             }
             Some(Err(e)) => {
                 failed += 1;

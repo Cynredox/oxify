@@ -379,6 +379,7 @@
  "Choose another one above": "Выберите другую категорию выше",
  "Clear cache, {size} MB": "Очистить кеш, {size} МБ",
  "Cancel search": "Отменить поиск",
+ "Offline downloads, {size} MB": "Офлайн-загрузки, {size} МБ",
  "Clear search": "Очистить поиск",
  "Close button should minimize the Rustify window": "Кнопка закрытия сворачивает окно Rustify",
  "Close panel": "Закрыть панель",

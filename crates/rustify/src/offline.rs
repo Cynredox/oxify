@@ -31,10 +31,11 @@ pub struct ExportPick {
 pub struct ActiveExport {
     pub id: u64,
     pub current: String,
+    pub current_track: Option<String>,
+    pub completed_tracks: HashSet<String>,
     pub track_uris: Vec<String>,
     pub done: usize,
     pub total: usize,
-    pub source: String,
     pub canceling: bool,
     pub cancel: Arc<AtomicBool>,
 }
@@ -153,10 +154,11 @@ impl Desk {
         self.v.export = Some(ActiveExport {
             id,
             current: first,
+            current_track: None,
+            completed_tracks: HashSet::new(),
             track_uris: request.tracks.iter().map(|t| t.uri.clone()).collect(),
             done: 0,
             total,
-            source: request.source,
             canceling: false,
             cancel: cancel.clone(),
         });
@@ -338,12 +340,11 @@ impl Desk {
         self.download
             .as_ref()
             .is_some_and(|job| job.current_track.as_deref() == Some(uri))
-            || self.v.export.as_ref().is_some_and(|export| {
-                export
-                    .track_uris
-                    .get(export.done)
-                    .is_some_and(|current| current == uri)
-            })
+            || self
+                .v
+                .export
+                .as_ref()
+                .is_some_and(|export| export.current_track.as_deref() == Some(uri))
     }
 
     pub fn is_track_downloaded_live(&self, uri: &str) -> bool {
@@ -352,6 +353,31 @@ impl Desk {
                 .download
                 .as_ref()
                 .is_some_and(|job| job.completed_tracks.contains(uri))
+            || self
+                .v
+                .export
+                .as_ref()
+                .is_some_and(|export| export.completed_tracks.contains(uri))
+    }
+
+    pub fn export_track_state(
+        &mut self,
+        ctx: &mut Context,
+        id: u64,
+        track_uri: &str,
+        done: bool,
+    ) {
+        if let Some(export) = self.v.export.as_mut().filter(|e| e.id == id) {
+            if done {
+                if export.current_track.as_deref() == Some(track_uri) {
+                    export.current_track = None;
+                }
+                export.completed_tracks.insert(track_uri.to_string());
+            } else {
+                export.current_track = Some(track_uri.to_string());
+            }
+            ctx.request_repaint();
+        }
     }
 
     pub fn download_track_state(

@@ -379,6 +379,7 @@
  "Choose another one above": "Elige otra arriba",
  "Clear cache, {size} MB": "Borrar caché, {size} MB",
  "Cancel search": "Cancelar búsqueda",
+ "Offline downloads, {size} MB": "Descargas sin conexión, {size} MB",
  "Clear search": "Borrar búsqueda",
  "Close button should minimize the Rustify window": "El botón de cerrar minimiza la ventana de Rustify",
  "Close panel": "Cerrar panel",

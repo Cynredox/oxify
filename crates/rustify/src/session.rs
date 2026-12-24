@@ -2095,6 +2095,9 @@ impl Desk {
                 Event::ExportProgress(id, title, done, total) => {
                     self.export_progress(ctx, id, &title, done, total);
                 }
+                Event::ExportTrackState(id, track_uri, done) => {
+                    self.export_track_state(ctx, id, &track_uri, done);
+                }
                 Event::ExportDone(id, outcome) => {
                     self.export_done(ctx, id, outcome);
                 }

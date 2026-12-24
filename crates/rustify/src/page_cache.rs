@@ -104,8 +104,53 @@ pub fn load(account: &str, route: &Route) -> Option<Page> {
     load_in(&base_dir(), account, route)
 }
 
+const MAX_CACHED_PAGES_PER_ACCOUNT: usize = 256;
+
 pub fn save(account: &str, route: &Route, page: &Page) {
-    save_in(&base_dir(), account, route, page)
+    let base = base_dir();
+    save_in(&base, account, route, page);
+    prune_account_in(&base, account, MAX_CACHED_PAGES_PER_ACCOUNT);
+}
+
+pub fn clear_all() -> std::io::Result<()> {
+    clear_all_in(&base_dir())
+}
+
+fn clear_all_in(base: &Path) -> std::io::Result<()> {
+    match fs::remove_dir_all(base) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn prune_account_in(base: &Path, account: &str, max_files: usize) {
+    if account.is_empty() {
+        return;
+    }
+    let dir = base.join(fnv1a_hex(account));
+    let Ok(read) = fs::read_dir(&dir) else {
+        return;
+    };
+    let mut entries: Vec<(std::time::SystemTime, PathBuf)> = read
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                return None;
+            }
+            let modified = e.metadata().ok()?.modified().ok()?;
+            Some((modified, path))
+        })
+        .collect();
+    if entries.len() <= max_files {
+        return;
+    }
+    entries.sort_by_key(|(modified, _)| *modified);
+    let remove = entries.len() - max_files;
+    for (_, path) in entries.into_iter().take(remove) {
+        let _ = fs::remove_file(path);
+    }
 }
 
 fn load_in(base: &Path, account: &str, route: &Route) -> Option<Page> {
@@ -165,5 +210,23 @@ mod tests {
         }
         assert!(load_in(&dir, "bob", &route).is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_and_prune_work() {
+        let dir = std::env::temp_dir().join(format!("rustify_page_cache_prune_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let page = Page::Library(LibraryV3::default());
+        for i in 0..5 {
+            save_in(&dir, "alice", &Route::Item(format!("spotify:album:{i}"), 0), &page);
+        }
+        prune_account_in(&dir, "alice", 2);
+        let remaining = fs::read_dir(dir.join(fnv1a_hex("alice")))
+            .unwrap()
+            .filter_map(Result::ok)
+            .count();
+        assert_eq!(remaining, 2);
+        clear_all_in(&dir).unwrap();
+        assert!(!dir.exists());
     }
 }
