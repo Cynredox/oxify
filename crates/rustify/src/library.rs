@@ -1580,7 +1580,7 @@ impl Desk {
                 }
             }
             note(ui, tr(self.extra.export_format.detail()));
-            if self.extra.export_format != ExportFormat::Ogg {
+            if !matches!(self.extra.export_format, ExportFormat::Ogg | ExportFormat::Opus) {
                 let rate_labels: Vec<&str> = ExportSampleRate::ALL.iter().map(|r| tr(r.label())).collect();
                 if let Some(b) = self.setting(ui, tr("Export sample rate")) {
                     let mut rate_idx = self.extra.export_sample_rate.index();
@@ -1595,6 +1595,11 @@ impl Desk {
                         self.save();
                     }
                 }
+            }
+            if matches!(
+                self.extra.export_format,
+                ExportFormat::Flac | ExportFormat::Wav | ExportFormat::Alac | ExportFormat::Aiff | ExportFormat::Caf | ExportFormat::Au
+            ) {
                 let depth_labels: Vec<&str> = ExportBitDepth::ALL.iter().map(|d| tr(d.label())).collect();
                 if let Some(b) = self.setting(ui, tr("Export bit depth")) {
                     let mut depth_idx = self.extra.export_bit_depth.index();

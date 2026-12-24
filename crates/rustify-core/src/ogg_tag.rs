@@ -367,7 +367,7 @@ fn build_ogg_pages_multi(packets: &[&[u8]], serial: u32, seq: &mut u32, granule:
     out
 }
 
-fn emit_ogg_page(
+pub(crate) fn emit_ogg_page(
     out: &mut Vec<u8>,
     flags: u8,
     granule: u64,

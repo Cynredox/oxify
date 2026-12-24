@@ -956,28 +956,50 @@ async fn export_track(
         disc_number = 1;
     }
 
-    let cover_url = track
-        .art
-        .best_url()
-        .or_else(|| album_page.as_ref().and_then(|a| a.art.best_url()));
-    let cover = if let Some(url) = cover_url {
+    let cover_candidates: Vec<String> = [
+        track.art.best_url(),
+        album_page.as_ref().and_then(|a| a.art.best_url()),
+        track.art.pick(u32::MAX),
+        album_page.as_ref().and_then(|a| a.art.pick(u32::MAX)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut cover = None;
+    for url in cover_candidates {
         if let Some(entry) = cover_cache.get(&url) {
-            entry.clone()
-        } else {
-            let fetched = match http.get(&url).send().await {
-                Ok(resp) if resp.status().is_success() => resp
-                    .bytes()
-                    .await
-                    .ok()
-                    .and_then(|b| rustify_core::ogg_tag::CoverArt::from_bytes(b.to_vec())),
-                _ => None,
-            };
-            cover_cache.insert(url, fetched.clone());
-            fetched
+            if entry.is_some() {
+                cover = entry.clone();
+                break;
+            }
+            continue;
         }
-    } else {
-        None
-    };
+        let fetched = match http.get(&url).send().await {
+            Ok(resp) if resp.status().is_success() => resp
+                .bytes()
+                .await
+                .ok()
+                .and_then(|b| rustify_core::ogg_tag::CoverArt::from_bytes(b.to_vec())),
+            _ => None,
+        };
+        cover_cache.insert(url, fetched.clone());
+        if fetched.is_some() {
+            cover = fetched;
+            break;
+        }
+    }
+    // Also save a high-resolution cover file next to the exported album/track.
+    if let Some(ref c) = cover {
+        let ext = match c.mime.as_str() {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            _ => "jpg",
+        };
+        let cover_path = dir.join(format!("cover.{ext}"));
+        if !cover_path.exists() {
+            let _ = std::fs::write(&cover_path, &c.data);
+        }
+    }
 
     let meta = rustify_core::ogg_tag::ExportMetadata {
         title: track.title.clone(),
