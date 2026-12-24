@@ -767,7 +767,7 @@ pub fn download_button(ui: &mut Ui, key: impl Hash, a: Rect, state: DownloadButt
         }
         DownloadButton::Done => {
             let radius = side * 0.30 * scale;
-            download_glyph(&mut p, mid, radius, accent_color().lerp(Color::WHITE, 0.12 * h), ink);
+            download_glyph(&mut p, mid, radius, accent_color().lerp(Color::WHITE, 0.12 * h), ink_color());
         }
     }
     r.clicked()
