@@ -565,6 +565,12 @@ pub struct Extras {
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
     pub download_quality: AudioQuality,
+    #[serde(default)]
+    pub export_format: rustify_core::export_audio::ExportFormat,
+    #[serde(default)]
+    pub export_sample_rate: rustify_core::export_audio::ExportSampleRate,
+    #[serde(default)]
+    pub export_bit_depth: rustify_core::export_audio::ExportBitDepth,
     pub quality_split: bool,
     /// Change it with [`Desk::set_artwork`].
     pub artwork: ArtworkQuality,

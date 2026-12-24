@@ -397,10 +397,24 @@ impl Jobs {
         folder: String,
         cancel: Arc<AtomicBool>,
         quality: AudioQuality,
+        export_format: rustify_core::export_audio::ExportFormat,
+        export_sample_rate: rustify_core::export_audio::ExportSampleRate,
+        export_bit_depth: rustify_core::export_audio::ExportBitDepth,
     ) {
         let j = self.clone();
         tokio::spawn(async move {
-            let result = export_tracks_job(&j, id, tracks, &folder, &cancel, quality).await;
+            let result = export_tracks_job(
+                &j,
+                id,
+                tracks,
+                &folder,
+                &cancel,
+                quality,
+                export_format,
+                export_sample_rate,
+                export_bit_depth,
+            )
+            .await;
             j.send(Event::ExportDone(id, result));
         });
     }
@@ -735,6 +749,9 @@ async fn export_tracks_job(
     folder: &str,
     cancel: &AtomicBool,
     quality: AudioQuality,
+    export_format: rustify_core::export_audio::ExportFormat,
+    export_sample_rate: rustify_core::export_audio::ExportSampleRate,
+    export_bit_depth: rustify_core::export_audio::ExportBitDepth,
 ) -> ExportOutcome {
     let dir = PathBuf::from(folder);
     if let Err(e) = std::fs::create_dir_all(&dir) {
@@ -792,6 +809,9 @@ async fn export_tracks_job(
                 &track,
                 &dir,
                 order,
+                export_format,
+                export_sample_rate,
+                export_bit_depth,
                 &mut album_cache,
                 &mut cover_cache,
             ),
@@ -838,6 +858,9 @@ async fn export_track(
     track: &Track,
     dir: &std::path::Path,
     order: Option<(usize, usize, bool)>,
+    export_format: rustify_core::export_audio::ExportFormat,
+    export_sample_rate: rustify_core::export_audio::ExportSampleRate,
+    export_bit_depth: rustify_core::export_audio::ExportBitDepth,
     album_cache: &mut std::collections::HashMap<String, Option<AlbumPage>>,
     cover_cache: &mut std::collections::HashMap<String, Option<rustify_core::ogg_tag::CoverArt>>,
 ) -> Result<PathBuf, SpotifyError> {
@@ -980,17 +1003,26 @@ async fn export_track(
         cover,
     };
 
-    let ext = rustify_core::downloads::audio_extension(format);
-    let tagged = if ext == "ogg" {
-        rustify_core::ogg_tag::tag_ogg_vorbis(playable, &meta)
-    } else {
-        playable.to_vec()
-    };
+    let ext = export_format.extension();
+    let playable_owned = playable.to_vec();
+    let meta_owned = meta;
+    let tagged = tokio::task::spawn_blocking(move || {
+        rustify_core::export_audio::convert_for_export(
+            &playable_owned,
+            &meta_owned,
+            export_format,
+            export_sample_rate,
+            export_bit_depth,
+        )
+    })
+    .await
+    .map_err(|e| SpotifyError::Io(std::io::Error::other(e.to_string())))?
+    .map_err(|e| SpotifyError::Io(std::io::Error::other(e)))?;
 
-    let path = rustify_core::downloads::export_file_path_numbered(
+    let path = rustify_core::downloads::export_file_path_with_ext(
         dir,
         track,
-        format,
+        ext,
         file_track_num,
         file_track_total,
         file_disc_num,

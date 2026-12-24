@@ -251,6 +251,28 @@ pub fn export_file_path_numbered(
     disc_number: u32,
     disc_total: u32,
 ) -> PathBuf {
+    export_file_path_with_ext(
+        dir,
+        track,
+        audio_extension(format),
+        track_number,
+        track_total,
+        disc_number,
+        disc_total,
+    )
+}
+
+/// Path for an exported track in `dir` with an explicit file extension and
+/// optional zero-padded track/disc numbering.
+pub fn export_file_path_with_ext(
+    dir: &Path,
+    track: &Track,
+    ext: &str,
+    track_number: u32,
+    track_total: u32,
+    disc_number: u32,
+    disc_total: u32,
+) -> PathBuf {
     let base = export_file_base(track);
     let prefix = if track_number > 0 {
         let width = if track_total >= 100 || track_number >= 100 { 3 } else { 2 };
@@ -263,7 +285,6 @@ pub fn export_file_path_numbered(
         String::new()
     };
     let stem = format!("{prefix}{base}");
-    let ext = audio_extension(format);
     let mut number = 1u32;
     loop {
         let name = if number == 1 {

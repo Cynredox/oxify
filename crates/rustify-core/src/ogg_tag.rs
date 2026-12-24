@@ -161,7 +161,7 @@ fn read_vendor(comment_pkt: &[u8]) -> Option<String> {
     Some(s.to_string())
 }
 
-fn build_comment_packet(vendor: &str, meta: &ExportMetadata) -> Vec<u8> {
+pub(crate) fn build_comment_packet(vendor: &str, meta: &ExportMetadata) -> Vec<u8> {
     let mut comments: Vec<(String, String)> = Vec::new();
     let mut push = |key: &str, val: &str| {
         let v = val.trim();
@@ -237,7 +237,7 @@ fn build_comment_packet(vendor: &str, meta: &ExportMetadata) -> Vec<u8> {
 }
 
 /// Encodes a FLAC `METADATA_BLOCK_PICTURE` payload (type 3 = Front Cover).
-fn build_flac_picture_block(cover: &CoverArt) -> Vec<u8> {
+pub(crate) fn build_flac_picture_block(cover: &CoverArt) -> Vec<u8> {
     let mime = cover.mime.as_bytes();
     let desc = b"Cover (front)";
     let mut out = Vec::with_capacity(32 + mime.len() + desc.len() + cover.data.len());

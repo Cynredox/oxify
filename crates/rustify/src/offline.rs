@@ -168,6 +168,9 @@ impl Desk {
             request.folder.to_string_lossy().into_owned(),
             cancel,
             self.extra.download_quality,
+            self.extra.export_format,
+            self.extra.export_sample_rate,
+            self.extra.export_bit_depth,
         );
         let msg = if title.is_empty() {
             tr("Downloading…").to_string()

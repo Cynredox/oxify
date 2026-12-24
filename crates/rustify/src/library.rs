@@ -1563,6 +1563,54 @@ impl Desk {
             }
         }
         note(ui, tr(self.extra.download_quality.detail()));
+        {
+            use rustify_core::export_audio::{ExportBitDepth, ExportFormat, ExportSampleRate};
+            let format_labels: Vec<&str> = ExportFormat::ALL.iter().map(|f| tr(f.label())).collect();
+            if let Some(b) = self.setting(ui, tr("Export format")) {
+                let mut fmt_idx = self.extra.export_format.index();
+                let picked = ui.in_rect("export-format", b, |ui| {
+                    ComboBox::new(&mut fmt_idx, &format_labels)
+                        .width(b.width())
+                        .max_height(260.)
+                        .show(ui)
+                });
+                if picked {
+                    self.extra.export_format = ExportFormat::from_index(fmt_idx);
+                    self.save();
+                }
+            }
+            note(ui, tr(self.extra.export_format.detail()));
+            if self.extra.export_format != ExportFormat::Ogg {
+                let rate_labels: Vec<&str> = ExportSampleRate::ALL.iter().map(|r| tr(r.label())).collect();
+                if let Some(b) = self.setting(ui, tr("Export sample rate")) {
+                    let mut rate_idx = self.extra.export_sample_rate.index();
+                    let picked = ui.in_rect("export-sample-rate", b, |ui| {
+                        ComboBox::new(&mut rate_idx, &rate_labels)
+                            .width(b.width())
+                            .max_height(260.)
+                            .show(ui)
+                    });
+                    if picked {
+                        self.extra.export_sample_rate = ExportSampleRate::from_index(rate_idx);
+                        self.save();
+                    }
+                }
+                let depth_labels: Vec<&str> = ExportBitDepth::ALL.iter().map(|d| tr(d.label())).collect();
+                if let Some(b) = self.setting(ui, tr("Export bit depth")) {
+                    let mut depth_idx = self.extra.export_bit_depth.index();
+                    let picked = ui.in_rect("export-bit-depth", b, |ui| {
+                        ComboBox::new(&mut depth_idx, &depth_labels)
+                            .width(b.width())
+                            .max_height(260.)
+                            .show(ui)
+                    });
+                    if picked {
+                        self.extra.export_bit_depth = ExportBitDepth::from_index(depth_idx);
+                        self.save();
+                    }
+                }
+            }
+        }
         if let Some(a) = self.setting(ui, tr("Download folder")) {
             if pill(ui, "download-folder", a, tr("Change…"), Some(Icon::Folder), false) {
                 self.pick_download_folder(ui.ctx, None);
