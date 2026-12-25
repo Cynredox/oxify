@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "oxify"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "base64 0.22.1",
  "block2 0.6.2",
@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "oxify-audio"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "claxon",
  "cpal",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "oxify-cli"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "oxify-audio",
  "oxify-core",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "oxify-core"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "oxify-player"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "oxify-audio",
  "oxify-core",
@@ -2673,7 +2673,7 @@ dependencies = [
 
 [[package]]
 name = "oxify-proto"
-version = "0.2.0-alpha.1"
+version = "0.2.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
