@@ -17,8 +17,6 @@ def refresh(readme, release, labels=("Setup", "Portable EXE")):
         raise ValueError(f"Unexpected release tag: {tag}")
     version = tag[1:]
     assets = {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}
-    if "<!-- downloads:start -->" not in readme or "<!-- downloads:end -->" not in readme:
-        return readme
     start = readme.index("<!-- downloads:start -->")
     end = readme.index("<!-- downloads:end -->", start)
     block = readme[start:end]
