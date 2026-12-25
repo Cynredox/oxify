@@ -1,313 +1,118 @@
+<div align="center">
+
+<img src="assets/oxify_logo.png" alt="Oxify logo" width="112" />
+
+# Oxify
+
+**A fast, native desktop Spotify client written in Rust.**
+
+Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format audio export
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.2.0--alpha.1-purple.svg)](Cargo.toml)
+[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
+
+</div>
+
+---
+
+## Preview
+
+<!-- Replace this placeholder with your home screen screenshot once ready:
 <p align="center">
-  <img src="assets/oxify_logo.png" width="104" alt="Oxify logo">
+  <img src="assets/screenshot-home.png" alt="Oxify Home Screen" width="900" />
 </p>
+-->
 
-<h1 align="center">Oxify</h1>
+> _Home screen screenshot coming soon._
 
-<p align="center">
-  <strong>English</strong>
-  &nbsp;·&nbsp;
-  <a href="README_RU.md">Русский</a>
-</p>
+---
 
-<p align="center">
-  <strong>An independent native Spotify client written in Rust — its own playback engine, catalog, and Liquid Glass UI.</strong>
-</p>
+## Highlights
 
-<p align="center">
-  <a href="https://github.com/Cynredox/oxify/releases/latest"><img src="https://img.shields.io/github/v/release/Cynredox/oxify?style=flat-square&label=release" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-5A67D8?style=flat-square" alt="Platforms: Windows, Linux, macOS">
-  <img src="https://img.shields.io/badge/Rust-2021-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust 2021">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Cynredox/oxify?style=flat-square" alt="MIT license"></a>
-  <a href="https://buymeacoffee.com/Cynredox"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=flat-square&amp;logo=buymeacoffee&amp;logoColor=black" alt="Buy Me a Coffee"></a>
-  <a href="https://t.me/oxify_official"><img src="https://img.shields.io/badge/Telegram-@oxify__official-26A5E4?style=flat-square&amp;logo=telegram&amp;logoColor=white" alt="Telegram: @oxify_official"></a>
-</p>
+- **Native Rust Performance** — Zero Electron or browser runtime. Audio decoding, playback, UI rendering, and disk caching all run natively on Windows, Linux, and macOS.
+- **Two Interface Styles** — Switch between the custom **Liquid Glass** interface (with accent-aware controls and translucent panels) and the classic **Spotify** layout, plus shareable **Themes** and custom CSS hot-reload.
+- **Instant Startup & Navigation** — A stale-while-revalidate disk page cache loads your sidebar, Home feed, Liked Songs, profile, and previously visited pages immediately while refreshing silently in the background.
+- **Offline Listening** — Download tracks, albums, and playlists for offline playback with live per-track download spinners, theme-colored progress badges, and a downloaded album indicator in the sidebar.
+- **Pure-Rust Audio Export (10 Formats)** — Export songs, albums, and playlists directly to your folder with **zero external tools (no ffmpeg/ffprobe)**:
+  - **Lossy**: Ogg Vorbis (original stream copy), MP3 (`shine-rs`), AAC ADTS (`rusty_aac`), Ogg Opus (`rusty-opus`)
+  - **Lossless / Uncompressed**: FLAC, WAV, M4A / ALAC, AIFF, CAF, AU
+  - Configurable **bitrate** (`128 / 192 / 256 / 320 kbps`), **sample rate** (`Original / 44.1 / 48 / 96 kHz`), and **bit depth** (`16 / 24-bit`)
+  - Complete embedded metadata (`TITLE`, multi-value `ARTIST`, `ALBUM`, `ALBUMARTIST`, track/disc numbers & totals, `DATE`, `YEAR`, `LABEL`, `COPYRIGHT`)
+  - High-resolution cover art embedded in supported containers plus `cover.jpg` / `cover.png` saved inside per-album/playlist subfolders
+  - Zero-padded filenames matching Spotify order (`01 - Artist - Title.<ext>`, `1-01 - ...` for multi-disc releases)
+  - Optional synced **`.lrc` lyrics** sidecar files
+- **Lyrics & Readings** — Word- and line-synced lyrics (Spotify + LRCLIB fallback) with animated sweep, offset controls, and romanization/reading support for Japanese, Korean, and Chinese.
+- **Listening Tools** — Built-in equalizer, transition/mix editor with waveform view, mini player, Spotify Connect receiver, Discord Rich Presence (with activity choice), DJ X support, local file library, and global hotkeys.
+- **Multi-Language UI** — Localized in English, Russian, Polish, German, Spanish, Indonesian, and French.
 
-<p align="center">
-  <a href="#download"><strong>Download</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://buymeacoffee.com/Cynredox"><strong>Buy me a coffee</strong></a>
-  &nbsp;·&nbsp;
-  <a href="https://t.me/oxify_official">Telegram</a>
-  &nbsp;·&nbsp;
-  <a href="LINUX.md">Linux notes</a>
-  &nbsp;·&nbsp;
-  <a href="MACOS.md">macOS notes</a>
-</p>
+---
 
-<p align="center">
-  <img src="docs/screenshots/home.png" alt="Oxify home screen" width="100%">
-</p>
+## Building from Source
 
-Oxify is not affiliated with Spotify AB. Playback, login, catalog, caching, and audio processing are implemented in this project; the app does not require the official Spotify client to be installed.
+### Prerequisites
 
-## Screenshots
+- **Rust** toolchain (2021 edition, latest stable recommended)
+- Platform audio/graphics development libraries:
+  - **Windows**: MSVC build tools (no extra audio libs required)
+  - **Linux**: see [LINUX.md](LINUX.md)
+  - **macOS**: see [MACOS.md](MACOS.md)
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/don-toliver.png" alt="Artist page — Don Toliver">
-      <br>
-      <sub><b>Artist pages</b> — top tracks, albums, singles, bio and verified badges</sub>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/equalizer.png" alt="Equalizer — 6-band Basic mode with Underwater effect">
-      <br>
-      <sub><b>Equalizer &amp; effects</b> — 6/12 bands, presets, auto preamp, limiter, spectrum and effects</sub>
-    </td>
-  </tr>
-</table>
+### Commands
 
-## Download
+```bash
+# Clone the repository
+git clone https://github.com/Cynredox/oxify.git
+cd oxify
 
-<!-- downloads:start -->
-<table align="center">
-  <tr>
-    <td align="center" valign="top" width="30%">
-      <br>
-      <img src="docs/downloads/windows.svg" width="60" alt=""><br>
-      <strong>Windows</strong><br>
-      <sub>x64 · Setup</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-windows-x86_64-Setup.exe"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for Windows"></a>
-      <br><br>
-      <a href="#windows-installation">How to install</a>
-    </td>
-    <td align="center" valign="top" width="30%">
-      <br>
-      <img src="docs/downloads/macos.svg" width="60" alt=""><br>
-      <strong>macOS</strong><br>
-      <sub>Apple silicon &amp; Intel · 12+</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-macos-universal.dmg"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for macOS (DMG)"></a>
-      <br><br>
-      <a href="MACOS.md#running-on-a-mac">First launch</a>
-    </td>
-    <td align="center" valign="top" width="40%">
-      <br>
-      <img src="docs/downloads/linux.svg" width="60" alt=""><br>
-      <strong>Linux</strong><br>
-      <sub>x86_64 · glibc 2.39+</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify_0.1.8_amd64.deb"><b>Ubuntu / Debian</b> · DEB</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify-0.1.8-1.x86_64.rpm"><b>Fedora</b> · RPM</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify-0.1.8-1-x86_64.pkg.tar.zst"><b>Arch / Manjaro</b> · PKG</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-x86_64.AppImage"><b>Other distros</b> · AppImage</a>
-    </td>
-  </tr>
-</table>
+# Run in release mode
+cargo run --release -p oxify
 
-<p align="center">
-  <a href="https://github.com/Cynredox/oxify/releases/tag/v0.1.8">Oxify 0.1.8</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-windows-x86_64.exe">Windows portable</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-macos-universal.zip">macOS ZIP</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify-0.1.8-linux-x86_64.tar.gz">Linux tar.gz</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.1.8/SHA256SUMS.txt">SHA-256 checksums</a>
-</p>
+# Build the full workspace
+cargo build --locked --release --workspace
 
-<details>
-<summary><strong>Linux terminal commands</strong> · Download and install by distribution</summary>
-
-Choose one block. The packages add Oxify to your application menu. AppImage runs from the folder where you save it.
-
-**Ubuntu 24.04+ / Debian 13+**
-
-```sh
-curl -fLO https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify_0.1.8_amd64.deb &&
-sudo apt install ./oxify_0.1.8_amd64.deb
+# Run unit tests
+cargo test --locked --workspace
 ```
 
-**Fedora**
+---
 
-```sh
-curl -fLO https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify-0.1.8-1.x86_64.rpm &&
-sudo dnf install ./oxify-0.1.8-1.x86_64.rpm
-```
+## Workspace Layout
 
-**Arch Linux / Manjaro**
+| Crate | Responsibility |
+|---|---|
+| `crates/oxify-proto` | GraphQL and protobuf protocol definitions and endpoints |
+| `crates/oxify-core` | Auth/session, Spotify clients, catalog, lyrics, canvas, DJ, downloads, tagging, and export converters |
+| `crates/oxify-audio` | Audio decoding (Ogg/FLAC/local formats), `cpal` output, equalizer, and effects |
+| `crates/oxify-player` | Background player service, queue, autoplay, prefetch, and playback decryption |
+| `crates/oxify-cli` | CLI diagnostics and live checks |
+| `crates/oxify` | Desktop application UI, controller, settings, page cache, and i18n catalogs |
+| `vendor/rust-glass` | Vendored GPU-accelerated glass UI framework |
 
-```sh
-curl -fLO https://github.com/Cynredox/oxify/releases/download/v0.1.8/oxify-0.1.8-1-x86_64.pkg.tar.zst &&
-sudo pacman -U ./oxify-0.1.8-1-x86_64.pkg.tar.zst
-```
+---
 
-**AppImage** · No root access required
+## Runtime Data
 
-```sh
-curl -fLo Oxify.AppImage https://github.com/Cynredox/oxify/releases/download/v0.1.8/Oxify-0.1.8-x86_64.AppImage &&
-chmod +x Oxify.AppImage &&
-./Oxify.AppImage
-```
+Oxify stores its own local configuration, cache, and offline manifest separately from other clients:
 
-For a per-user installation, extract the Linux tar.gz and run `./install.sh` inside the extracted folder. See the [Linux guide](LINUX.md) for runtime dependencies and build instructions.
+| Platform | Path |
+|---|---|
+| Windows | `%LOCALAPPDATA%\oxify` |
+| Linux | `~/.local/share/oxify` |
+| macOS | `~/Library/Application Support/oxify` |
 
-</details>
-<!-- downloads:end -->
+Key files include `interface.json`, `prefs.json`, `local_files.json`, `cache/audio`, `cache/pages`, and `connect.log`. Auth tokens and session credentials are never committed or logged.
 
-### NixOS / Nix (flake)
+---
 
-NixOS and other Nix users can build or run Oxify directly from `main` with flakes enabled:
+## Contributing
 
-```sh
-nix run github:Cynredox/oxify
-```
+Contributions, bug reports, and feature ideas are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
-Install it into your profile:
+---
 
-```sh
-nix profile install github:Cynredox/oxify
-```
+## License & Attribution
 
-Or add it as a flake input:
+Oxify is distributed under the [MIT License](LICENSE).
 
-```nix
-inputs.oxify.url = "github:Cynredox/oxify";
-# ...
-environment.systemPackages = [ inputs.oxify.packages.${pkgs.system}.default ];
-```
-
-The `.deb`, `.rpm`, Arch, AppImage, and `.tar.gz` downloads remain the standard Linux packages for other distributions.
-
-### Linux package repositories
-
-Oxify also includes packaging and release automation for Linux repositories and desktop stores:
-
-- **Arch Linux (AUR):** `oxify` source package from `packaging/aur/PKGBUILD` (AUR push runs on release when `AUR_SSH_PRIVATE_KEY` is configured)
-- **Flatpak / Flathub:** `io.github.cynredox.Oxify`, with a `.flatpak` bundle attached to each GitHub Release and a Flathub-ready manifest in `packaging/flatpak/`
-- **Snap Store:** `oxify` from `snap/snapcraft.yaml`, with a `.snap` bundle attached to each release and stable upload when `SNAPCRAFT_STORE_CREDENTIALS` is configured
-- **Nix / NixOS:** `nix run github:Cynredox/oxify`
-
-The packages share the desktop entry, icon, and AppStream metainfo for `io.github.cynredox.Oxify`. See [LINUX.md](LINUX.md#package-repositories-and-stores) for package names, installation commands, required secrets, and the one-time Flathub/Snap/AUR setup steps.
-
-## Features
-
-- OAuth device-flow login;
-- Home with filters, search, library, playlists, albums, artists, and podcasts;
-- queue, shuffle, repeat, autoplay, and smooth track transitions;
-- Incremental playback of Ogg Vorbis, FLAC, and local files with a small audio buffer and a disk cache;
-- Basic/Pro equalizer (6/12 bands), presets, auto preamp, limiter, spectrum, and effects: Underwater, Underwater Wave, Lo-Fi, Telephone, Echo, Chorus, Reverb;
-- Two versions of the interface, Spotify and Liquid Glass, chosen on the first start and on the **Themes** page;
-- [Themes](#themes): a gallery of themes and color themes made by people, and live editing of your own;
-- Mix: songs of a playlist blend into each other on the beat, with tempo, key and an editor for every transition;
-- Lyrics from Spotify and LRCLIB, highlighted by word, by line, or as a fill;
-- Furigana above kanji, and Japanese, Korean and Chinese lyrics in Latin letters, worked out offline;
-- Canvas and Discord Rich Presence with a built-in application;
-- system media keys and headphone controls: SMTC on Windows, MPRIS2 on Linux, Now Playing on macOS;
-- Spotify DJ for eligible Premium accounts: open DJ beside the volume slider, then type a request, pick a suggestion, or let DJ choose. The button that sends a request also stops it while DJ is still thinking. DJ's spoken introductions bypass the music equalizer. Use **Skip speech** to skip one introduction or **Auto-skip voice** to skip all of them;
-- [Spotify Connect (beta)](#spotify-connect-beta) for two-way playback control and device switching;
-- GitHub Releases auto-updates in an iOS-style sheet: **Update Now / Not Now**, download progress/pause, and SHA-256 verification;
-- one running copy: launching Oxify again brings the open window forward, and reinstalling closes it automatically;
-- Windows: per-user installer and portable `.exe`; Linux: `.deb`, `.rpm`, `.pkg.tar.zst`, AppImage, `.tar.gz`, Flatpak, Snap, AUR, and NixOS/Nix flake; macOS: universal `.dmg` and `.zip`.
-
-## Themes
-
-**Themes** in the side panel, or the palette in the bar of the Spotify version, shows the gallery:
-
-- **Themes** change how the app looks: corners, gaps, sizes, glass and, if the author wants, colors. Spotify and Liquid Glass are the first two. A press on a card opens its page with pictures, the author and the dates, and **Use theme** on the picture puts it on.
-- **Color themes** only change colors and go with every theme. One press puts them on, and **Default** goes back to the colors of the theme. In Liquid Glass the background comes from the music, or from the color theme if you like that better.
-
-Either is one small CSS file. **New theme** and **New color theme** open a copy of what you have now in your editor, and the app follows every save. **Copy guide for an AI** copies everything an assistant needs to know to make one with you and to propose it, in the version that fits your Oxify. To put yours into the gallery, press **Suggest for everyone** on its page. See [themes/README.md](themes/README.md).
-
-For a color or two of your own there is **Custom CSS** at the end of the page.
-
-Oxify loads the gallery and its pictures from this repository when you open the page. Themes only hold numbers and colors and cannot run code or load anything.
-
-## Discord Rich Presence
-
-Open the Discord desktop app and enable **Settings → Discord Rich Presence → Share listening activity** in Oxify. Oxify uses its registered Discord application (`1583970475883626640`) through [Discord's desktop RPC](https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence#rich-presence-without-authentication). No bot token or separate launcher is needed.
-
-The activity shows the title, artist, and playback progress. For public Spotify tracks and episodes, click the title or cover art to open Spotify. The **GitHub** button opens the [Oxify repository](https://github.com/Cynredox/oxify). Discord only shows this button to other viewers. Pausing or stopping playback clears the activity. Resuming restores it at the current track position. Discord's Activity Privacy settings control who can see it.
-
-**Show in Discord as** chooses whose activity Discord shows:
-
-- **Oxify** (default): the activity described above. Spotify Connect uses a private session then, so Spotify's own card does not appear next to it.
-- **Spotify**: the usual Spotify activity, which services like Lanyard read too. Oxify sends nothing to Discord itself. Link Spotify in Discord under **Connections**, turn on showing it as your status there, and keep Spotify Connect (beta) on in Oxify.
-
-Completed plays can appear in Spotify listening history, Last.fm, and Wrapped with either choice.
-
-## Spotify Connect (beta)
-
-Sign in to the same Spotify account on both devices and enable **Settings → Playback → Spotify Connect (beta)** in Oxify.
-
-- To control Oxify from your phone, select **Oxify** in Spotify’s device picker.
-- To control another device from Oxify, start playback on that device and use Oxify’s player bar.
-- To move playback, open **Connect** in the player bar and choose a device.
-
-Remote volume control depends on the device. If the slider is disabled, adjust the volume on the device playing the music.
-
-## Proxy
-
-Choose the proxy in **Settings → Proxy**, or with **Proxy settings** on the sign-in screen:
-
-- **Auto** (default) uses the system proxy on Windows and macOS, and the `HTTPS_PROXY` and `ALL_PROXY` variables on every system. It does not read PAC scripts or a system proxy that is SOCKS only.
-- **No proxy** always connects directly.
-- **HTTP**, **SOCKS4**, and **SOCKS5** need a host and a port. HTTP and SOCKS5 also take a username and password. A SOCKS5 proxy looks up host names itself; with SOCKS4 your system does.
-
-**Apply and reconnect** stops playback and running downloads, and connects to Spotify again. The choice covers everything Oxify loads, including Spotify Connect and updates. The password is stored like your sign-in: encrypted on Windows and macOS, in a file only you can read on Linux.
-
-## Windows installation
-
-Run the portable `.exe` directly or use **Setup** to install Oxify for your Windows account.
-
-Open **Setup** or choose **Settings → Install Oxify** in a portable copy. The default folder is `%LOCALAPPDATA%\Programs\Oxify`. Click the free space indicator to switch drives, or use **Browse** to choose a folder. The bar shows how much space is in use. Setup adds a Start menu shortcut and, by default, a desktop shortcut. Oxify opens automatically when installation finishes. You can delete the downloaded installer afterwards.
-
-Updates replace `Oxify.exe` in place and show a short list of changes once on Home. Reinstalling closes any open Oxify window before replacing the app, and launching Oxify while it is already open brings that window forward. To remove the app, use **Settings → Apps → Installed apps** in Windows. Uninstalling keeps your local data and sign-in. Sign out first if you want to remove the saved Oxify session.
-
-## Platforms
-
-| OS | Build / run |
-| --- | --- |
-| Windows | `cargo build --locked --release --workspace`, then run `target\release\Oxify.exe`. Run `.\scripts\package-windows.ps1` to create both downloads in `dist\windows`. |
-| Linux | Build from source with `cargo build --release --workspace`; dependencies and run notes are in [LINUX.md](LINUX.md) |
-| macOS | The GitHub Actions workflow `.github/workflows/release.yml` builds universal `.app`/`.dmg`/`.zip` bundles; see [MACOS.md](MACOS.md) |
-
-## Building from source
-
-You need Rust (edition 2021) and the system audio/graphics libraries:
-
-- Linux: `libasound2-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libx11-dev`, `libvulkan-dev`, `libssl-dev`, `build-essential`, `pkg-config`;
-- macOS: Xcode Command Line Tools (CI uses `macos-15-intel`);
-- Windows: MSVC toolchain and Windows SDK.
-
-```sh
-cargo build --release --workspace
-cargo test --offline --workspace
-```
-
-## Support
-
-Oxify is a free, independent project. If you find it useful, you can support development on [Buy Me a Coffee](https://buymeacoffee.com/Cynredox).
-
-## Community
-
-Updates and discussion: [Telegram — @oxify_official](https://t.me/oxify_official).
-
-## Data and privacy
-
-Spotify Connect is enabled by default. It registers this installation with Spotify and shares playback state, including the current Spotify track, position, volume, and upcoming tracks. Local files are excluded. You can turn it off in **Settings → Playback**.
-
-When Connect is enabled, Oxify also reports completed plays to Spotify (recently played / play history, stream summaries, and listening-activity presence) so Recents, Last.fm and stats match the official client. It sends two playback events plus resume-point and presence updates per play, not the full desktop telemetry stream.
-
-Oxify keeps a local `connect.log` in its data directory for troubleshooting. It records timestamps, connection and playback events, status codes, and retry delays. It resets at 64 KiB and excludes tokens, device IDs, and track details.
-
-Tokens and settings are stored locally:
-
-- Windows: `%LOCALAPPDATA%\oxify`
-- Linux: `~/.local/share/oxify` (`$XDG_DATA_HOME/oxify`)
-- macOS: `~/Library/Application Support/oxify`
-
-Tokens, keys, and `session.json` are never committed to the repository.
-
-## Code signing
-
-Windows release artifacts are built from this public repository by GitHub Actions. Oxify has applied to SignPath Foundation for free code signing of Windows releases: *Free code signing provided by SignPath.io, certificate by SignPath Foundation.* Until the application is approved, Windows builds are published unsigned. See [CODE_SIGNING.md](CODE_SIGNING.md) for the signing policy.
-
-## Limitations
-
-- Widevine / MP4 video tracks (music videos, video podcasts) are not supported;
-- audiobooks on a free account may require Premium (PlayPlay license 403);
-- Connect is experimental. Remote queue reordering, local network pairing, and Jam are unavailable;
-- Spotify DJ plays spoken introductions between tracks.
-
-## License and third-party resources
-
-The project code is licensed under [MIT](LICENSE). The binary embeds clean-room PlayPlay resources from [SpotiRip-Lossless](https://github.com/mcbabel/SpotiRip-Lossless), licensed under CC BY-NC-SA 4.0; see `crates/oxify-core/src/playplay/data/NOTICE.md` for details.
-
-Readings of lyrics come from IPADIC (Nara Institute of Science and Technology) and the Unihan database (Unicode, Inc.); their terms are in `crates/oxify-core/src/readings/data/NOTICE.md`.
+It began as an independent fork of [Rustify](https://github.com/Davidonchik/rustify) (`Copyright (c) 2026 Rustify contributors`) and is now developed independently as Oxify (`Copyright (c) 2026 Oxify contributors`).
