@@ -1,10 +1,10 @@
-# Rustify Linux packaging
+# Oxify Linux packaging
 
-Rustify's Linux desktop metadata lives in `packaging/linux/`. The files here are
+Oxify's Linux desktop metadata lives in `packaging/linux/`. The files here are
 the Flathub/Flatpak-ready copies and must stay byte-identical to that directory
 (`scripts/update-linux-packaging.py` keeps them in sync).
 
-- App id: `io.github.davidonchik.Rustify`
+- App id: `io.github.cynredox.Oxify`
 - Runtime: `org.freedesktop.Platform` / `org.freedesktop.Sdk` 26.08
 - Rust toolchain: `org.freedesktop.Sdk.Extension.rust-stable`
 - Crates: `cargo-sources.json` (generated from `Cargo.lock`; the committed copy
@@ -18,7 +18,7 @@ To build the current checkout instead, run:
 
 ```sh
 bash scripts/package-flatpak.sh
-# -> dist/linux/Rustify-<version>-x86_64.flatpak
+# -> dist/linux/Oxify-<version>-x86_64.flatpak
 ```
 
 The script generates `cargo-sources.json` from the checkout's `Cargo.lock` and
@@ -32,39 +32,39 @@ flatpak install --user -y flathub \
   org.freedesktop.Sdk//26.08 \
   org.freedesktop.Sdk.Extension.rust-stable//26.08
 bash scripts/package-flatpak.sh
-flatpak install --user ./dist/linux/Rustify-*-x86_64.flatpak
-flatpak run io.github.davidonchik.Rustify
+flatpak install --user ./dist/linux/Oxify-*-x86_64.flatpak
+flatpak run io.github.cynredox.Oxify
 ```
 
-Install by bundle with `flatpak install --user ./Rustify-<version>-x86_64.flatpak`.
+Install by bundle with `flatpak install --user ./Oxify-<version>-x86_64.flatpak`.
 
 ## Flathub submission (one-time, manual)
 
-Flathub builds from its own `flathub/io.github.davidonchik.Rustify` repository.
+Flathub builds from its own `flathub/io.github.cynredox.Oxify` repository.
 Submit the files in this directory once:
 
 ```sh
 git clone --branch new-pr git@github.com:<your-github-user>/flathub.git
 cd flathub
-git checkout -b rustify-submission new-pr
-cp /path/to/rustify/packaging/flatpak/* .
+git checkout -b oxify-submission new-pr
+cp /path/to/oxify/packaging/flatpak/* .
 git add .
-git commit -m "Add io.github.davidonchik.Rustify"
-git push origin rustify-submission
+git commit -m "Add io.github.cynredox.Oxify"
+git push origin oxify-submission
 ```
 
 Open a pull request against `flathub/flathub` targeting the `new-pr` branch, with
-the title `Add io.github.davidonchik.Rustify`. Explain the network, audio
+the title `Add io.github.cynredox.Oxify`. Explain the network, audio
 (`pulseaudio`), MPRIS, and filesystem permissions in the PR. Before submitting:
 
 ```sh
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest \
-  io.github.davidonchik.Rustify.yml
+  io.github.cynredox.Oxify.yml
 flatpak run --command=flatpak-builder-lint org.flatpak.Builder repo repo
 ```
 
 `flathub.json` limits builds to `x86_64`, matching the project's release
-artifacts. Update the runtime version in `io.github.davidonchik.Rustify.yml`
+artifacts. Update the runtime version in `io.github.cynredox.Oxify.yml`
 when moving to a newer freedesktop SDK.
 
 ## Updating the Flathub manifest
@@ -77,6 +77,6 @@ python3 scripts/generate-flatpak-sources.py
 ```
 
 Then copy the updated manifest, `cargo-sources.json`, desktop file, and
-metainfo file to `flathub/io.github.davidonchik.Rustify` in a PR. The release
+metainfo file to `flathub/io.github.cynredox.Oxify` in a PR. The release
 workflow does this automatically for the `.flatpak` bundle attached to GitHub
 Releases, but it does not open Flathub PRs.

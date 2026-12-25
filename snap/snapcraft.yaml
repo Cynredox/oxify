@@ -1,10 +1,10 @@
-name: rustify
-title: Rustify
+name: oxify
+title: Oxify
 base: core24
 version: '0.1.8'
 summary: Independent Spotify client with Liquid Glass UI
 description: |
-  Rustify is an independent native Spotify client written in Rust with its
+  Oxify is an independent native Spotify client written in Rust with its
   own playback engine, catalog, and Liquid Glass interface.
 
   It supports browsing, search, library, playlists, queue/autoplay, lyrics,
@@ -13,28 +13,28 @@ description: |
 grade: stable
 confinement: strict
 license: MIT AND CC-BY-NC-SA-4.0
-website: https://github.com/Davidonchik/rustify
-source-code: https://github.com/Davidonchik/rustify
-issues: https://github.com/Davidonchik/rustify/issues
+website: https://github.com/Cynredox/oxify
+source-code: https://github.com/Cynredox/oxify
+issues: https://github.com/Cynredox/oxify/issues
 platforms:
   amd64:
     build-on: [amd64]
     build-for: [amd64]
 
 apps:
-  rustify:
-    command: bin/Rustify
+  oxify:
+    command: bin/Oxify
     extensions: [gnome]
-    common-id: io.github.davidonchik.Rustify
-    desktop: usr/share/applications/io.github.davidonchik.Rustify.desktop
+    common-id: io.github.cynredox.Oxify
+    desktop: usr/share/applications/io.github.cynredox.Oxify.desktop
     plugs:
       - network
       - audio-playback
       - home
       - removable-media
       - mpris
-  rustify-cli:
-    command: bin/rustify-cli
+  oxify-cli:
+    command: bin/oxify-cli
     plugs:
       - network
       - home
@@ -49,15 +49,15 @@ parts:
     override-build: |
       curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
         sh -s -- -y --profile minimal --default-toolchain stable
-  rustify:
+  oxify:
     after: [rust-deps]
     plugin: rust
     source: .
     rust-channel: "none"
     # Built with --locked.
     rust-path:
-      - crates/rustify
-      - crates/rustify-cli
+      - crates/oxify
+      - crates/oxify-cli
     build-packages:
       - build-essential
       - pkg-config
@@ -82,14 +82,14 @@ parts:
       - libgcc-s1
     override-build: |
       craftctl default
-      install -Dm644 packaging/linux/io.github.davidonchik.Rustify.desktop \
-        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.davidonchik.Rustify.desktop"
-      install -Dm644 packaging/linux/io.github.davidonchik.Rustify.metainfo.xml \
-        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.davidonchik.Rustify.metainfo.xml"
-      install -Dm644 assets/rustify_logo_512.png \
-        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/512x512/apps/io.github.davidonchik.Rustify.png"
-      install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/rustify/LICENSE"
-      if [ -f crates/rustify-core/src/playplay/data/NOTICE.md ]; then
-        install -Dm644 crates/rustify-core/src/playplay/data/NOTICE.md \
-          "$CRAFT_PART_INSTALL/usr/share/doc/rustify/PLAYPLAY_NOTICE.md"
+      install -Dm644 packaging/linux/io.github.cynredox.Oxify.desktop \
+        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.cynredox.Oxify.desktop"
+      install -Dm644 packaging/linux/io.github.cynredox.Oxify.metainfo.xml \
+        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.cynredox.Oxify.metainfo.xml"
+      install -Dm644 assets/oxify_logo_512.png \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/512x512/apps/io.github.cynredox.Oxify.png"
+      install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/oxify/LICENSE"
+      if [ -f crates/oxify-core/src/playplay/data/NOTICE.md ]; then
+        install -Dm644 crates/oxify-core/src/playplay/data/NOTICE.md \
+          "$CRAFT_PART_INSTALL/usr/share/doc/oxify/PLAYPLAY_NOTICE.md"
       fi

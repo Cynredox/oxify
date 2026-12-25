@@ -2579,6 +2579,107 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxify"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "block2 0.6.2",
+ "flate2",
+ "futures-util",
+ "image",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-media-player",
+ "oxify-core",
+ "oxify-player",
+ "protobuf",
+ "protobuf-codegen",
+ "reqwest",
+ "ring",
+ "rust-glass",
+ "rust_h264",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "uuid",
+ "windows",
+ "windows-registry",
+ "winresource",
+ "zbus",
+]
+
+[[package]]
+name = "oxify-audio"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "claxon",
+ "cpal",
+ "futures",
+ "lewton",
+ "libc",
+ "pulseaudio",
+ "serde",
+ "symphonia",
+]
+
+[[package]]
+name = "oxify-cli"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "oxify-audio",
+ "oxify-core",
+ "oxify-player",
+ "oxify-proto",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "oxify-core"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "oxify-audio",
+ "oxify-proto",
+ "quick-xml",
+ "reqwest",
+ "ring",
+ "rusty-opus",
+ "rusty_aac",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "shine-rs",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "oxify-player"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "oxify-audio",
+ "oxify-core",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "oxify-proto"
+version = "0.2.0-alpha.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3175,107 +3276,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
-]
-
-[[package]]
-name = "rustify"
-version = "0.2.0-alpha.1"
-dependencies = [
- "base64 0.22.1",
- "block2 0.6.2",
- "flate2",
- "futures-util",
- "image",
- "libc",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-media-player",
- "protobuf",
- "protobuf-codegen",
- "reqwest",
- "ring",
- "rust-glass",
- "rust_h264",
- "rustify-core",
- "rustify-player",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "uuid",
- "windows",
- "windows-registry",
- "winresource",
- "zbus",
-]
-
-[[package]]
-name = "rustify-audio"
-version = "0.2.0-alpha.1"
-dependencies = [
- "claxon",
- "cpal",
- "futures",
- "lewton",
- "libc",
- "pulseaudio",
- "serde",
- "symphonia",
-]
-
-[[package]]
-name = "rustify-cli"
-version = "0.2.0-alpha.1"
-dependencies = [
- "rustify-audio",
- "rustify-core",
- "rustify-player",
- "rustify-proto",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "rustify-core"
-version = "0.2.0-alpha.1"
-dependencies = [
- "base64 0.22.1",
- "flate2",
- "quick-xml",
- "reqwest",
- "ring",
- "rustify-audio",
- "rustify-proto",
- "rusty-opus",
- "rusty_aac",
- "security-framework",
- "serde",
- "serde_json",
- "shine-rs",
- "tempfile",
- "tokio",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "rustify-player"
-version = "0.2.0-alpha.1"
-dependencies = [
- "rustify-audio",
- "rustify-core",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "rustify-proto"
-version = "0.2.0-alpha.1"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

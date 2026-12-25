@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Oxify
+GenericName=Music Player
+Comment=Independent Spotify client
+Exec=Oxify
+Icon=io.github.cynredox.Oxify
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;spotify;player;streaming;
+StartupNotify=true
+StartupWMClass=io.github.cynredox.Oxify

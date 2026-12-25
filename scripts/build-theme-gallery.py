@@ -5,7 +5,7 @@
 
 `themes.json` has the style sheets, the pictures of their authors on GitHub and the days they were made and
 changed. `pictures` is what the test `pictures_of_the_themes` left: a folder for every theme.
-`crates/rustify/src/themes.rs` reads all of it, and its tests check the themes.
+`crates/oxify/src/themes.rs` reads all of it, and its tests check the themes.
 """
 import datetime
 import hashlib
@@ -39,7 +39,7 @@ def avatar(author, known={}):
     """The picture of somebody on GitHub, or nothing when nobody there has that name."""
     if author not in known:
         known[author] = ""
-        request = urllib.request.Request(f"https://api.github.com/users/{author}", headers={"Accept": "application/vnd.github+json", "User-Agent": "rustify-themes"})
+        request = urllib.request.Request(f"https://api.github.com/users/{author}", headers={"Accept": "application/vnd.github+json", "User-Agent": "oxify-themes"})
         if os.environ.get("GITHUB_TOKEN"):
             request.add_header("Authorization", f"Bearer {os.environ['GITHUB_TOKEN']}")
         try:

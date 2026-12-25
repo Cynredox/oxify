@@ -1,4 +1,4 @@
-# Rustify 0.2.0-alpha.1
+# Oxify 0.2.0-alpha.1
 
 Alpha pre-release with everything added since 0.1.8. Expect hotfixes before a stable 0.2.0. In-app updates stay on the stable 0.1.8 channel, so download this build manually.
 
@@ -16,11 +16,11 @@ This alpha is a manual download. Open **Settings → Check for updates** only af
 
 | Platform | Files |
 | --- | --- |
-| Windows x64 | `Rustify-0.2.0-alpha.1-windows-x86_64-Setup.exe` (installer) or `Rustify-0.2.0-alpha.1-windows-x86_64.exe` (portable) |
-| macOS 12+ (Apple Silicon and Intel) | `Rustify-0.2.0-alpha.1-macos-universal.dmg` or `.zip` |
+| Windows x64 | `Oxify-0.2.0-alpha.1-windows-x86_64-Setup.exe` (installer) or `Oxify-0.2.0-alpha.1-windows-x86_64.exe` (portable) |
+| macOS 12+ (Apple Silicon and Intel) | `Oxify-0.2.0-alpha.1-macos-universal.dmg` or `.zip` |
 | Linux x86_64 (glibc 2.39+) | `.deb`, `.rpm`, Arch `.pkg.tar.zst`, AppImage, `.tar.gz`, or the standalone binary |
-| NixOS / Nix | `nix run github:Davidonchik/rustify` or `nix profile install github:Davidonchik/rustify` |
+| NixOS / Nix | `nix run github:Cynredox/oxify` or `nix profile install github:Cynredox/oxify` |
 
-The macOS app is ad-hoc signed. See the [macOS guide](https://github.com/Davidonchik/rustify/blob/v0.2.0-alpha.1/MACOS.md#running-on-a-mac) for first-launch instructions.
+The macOS app is ad-hoc signed. See the [macOS guide](https://github.com/Cynredox/oxify/blob/v0.2.0-alpha.1/MACOS.md#running-on-a-mac) for first-launch instructions.
 
-[Full changelog](https://github.com/Davidonchik/rustify/compare/v0.1.8...v0.2.0-alpha.1) · [License and third-party resources](https://github.com/Davidonchik/rustify/tree/v0.2.0-alpha.1#license-and-third-party-resources)
+[Full changelog](https://github.com/Cynredox/oxify/compare/v0.1.8...v0.2.0-alpha.1) · [License and third-party resources](https://github.com/Cynredox/oxify/tree/v0.2.0-alpha.1#license-and-third-party-resources)

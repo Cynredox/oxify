@@ -6,8 +6,8 @@ Updates:
     with --source-sha256)
   - packaging/aur/.SRCINFO
   - copies of the desktop file and AppStream metainfo for AUR and Flatpak
-  - packaging/linux/io.github.davidonchik.Rustify.metainfo.xml release entry
-  - packaging/flatpak/io.github.davidonchik.Rustify.yml source tag
+  - packaging/linux/io.github.cynredox.Oxify.metainfo.xml release entry
+  - packaging/flatpak/io.github.cynredox.Oxify.yml source tag
   - snap/snapcraft.yaml version
 
 The release workflow runs this before building Linux packages and before
@@ -25,7 +25,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP_ID = "io.github.davidonchik.Rustify"
+APP_ID = "io.github.cynredox.Oxify"
 DESKTOP = f"{APP_ID}.desktop"
 METAINFO = f"{APP_ID}.metainfo.xml"
 AUR_DIR = ROOT / "packaging" / "aur"
@@ -33,7 +33,7 @@ FLATPAK_DIR = ROOT / "packaging" / "flatpak"
 LINUX_DIR = ROOT / "packaging" / "linux"
 SNAPCRAFT = ROOT / "snap" / "snapcraft.yaml"
 FLATPAK_MANIFEST = FLATPAK_DIR / f"{APP_ID}.yml"
-SOURCE_REPO = "https://github.com/Davidonchik/rustify"
+SOURCE_REPO = "https://github.com/Cynredox/oxify"
 ZERO_SHA = "0" * 64
 
 

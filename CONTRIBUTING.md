@@ -14,12 +14,12 @@ request.
 
 | Path | Contents |
 | --- | --- |
-| `crates/rustify` | Desktop app |
-| `crates/rustify-cli` | Command-line client |
-| `crates/rustify-player` | Queue, playback, and track loading |
-| `crates/rustify-audio` | Decoding, output, and effects |
-| `crates/rustify-core` | Sign-in, Spotify requests, and the audio cache |
-| `crates/rustify-proto` | Spotify message definitions |
+| `crates/oxify` | Desktop app |
+| `crates/oxify-cli` | Command-line client |
+| `crates/oxify-player` | Queue, playback, and track loading |
+| `crates/oxify-audio` | Decoding, output, and effects |
+| `crates/oxify-core` | Sign-in, Spotify requests, and the audio cache |
+| `crates/oxify-proto` | Spotify message definitions |
 | `vendor/rust-glass` | UI library |
 | `themes` | Themes and color themes of the gallery, see its [README](themes/README.md) |
 
