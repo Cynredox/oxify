@@ -54,16 +54,16 @@ Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format 
       <img src="docs/downloads/windows.svg" width="60" alt=""><br>
       <strong>Windows</strong><br>
       <sub>x64 · Setup</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-windows-x86_64-Setup.exe"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for Windows"></a>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-windows-x86_64-Setup.exe"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for Windows"></a>
       <br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-windows-x86_64.exe">Portable EXE</a>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-windows-x86_64.exe">Portable EXE</a>
     </td>
     <td align="center" valign="top" width="30%">
       <br>
       <img src="docs/downloads/macos.svg" width="60" alt=""><br>
       <strong>macOS</strong><br>
       <sub>Apple silicon &amp; Intel · 12+</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-macos-universal.dmg"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for macOS (DMG)"></a>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-macos-universal.dmg"><img src="docs/downloads/download.svg" width="154" alt="Download Oxify for macOS (DMG)"></a>
       <br><br>
       <a href="MACOS.md#running-on-a-mac">First launch</a>
     </td>
@@ -72,20 +72,20 @@ Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format 
       <img src="docs/downloads/linux.svg" width="60" alt=""><br>
       <strong>Linux</strong><br>
       <sub>x86_64 · glibc 2.39+</sub><br><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/oxify_0.2.0_amd64.deb"><b>Ubuntu / Debian</b> · DEB</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/oxify-0.2.0-1.x86_64.rpm"><b>Fedora</b> · RPM</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/oxify-0.2.0-1-x86_64.pkg.tar.zst"><b>Arch / Manjaro</b> · PKG</a><br>
-      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-x86_64.AppImage"><b>Other distros</b> · AppImage</a>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/oxify_0.2.1_amd64.deb"><b>Ubuntu / Debian</b> · DEB</a><br>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/oxify-0.2.1-1.x86_64.rpm"><b>Fedora</b> · RPM</a><br>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/oxify-0.2.1-1-x86_64.pkg.tar.zst"><b>Arch / Manjaro</b> · PKG</a><br>
+      <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-x86_64.AppImage"><b>Other distros</b> · AppImage</a>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="https://github.com/Cynredox/oxify/releases/tag/v0.2.0">Oxify 0.2.0</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-windows-x86_64.exe">Windows Portable</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/Oxify-0.2.0-macos-universal.zip">macOS ZIP</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/oxify-0.2.0-linux-x86_64.tar.gz">Linux tar.gz</a>
-  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.0/SHA256SUMS.txt">SHA-256 checksums</a>
+  <a href="https://github.com/Cynredox/oxify/releases/tag/v0.2.1">Oxify 0.2.1</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-windows-x86_64.exe">Windows Portable</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/Oxify-0.2.1-macos-universal.zip">macOS ZIP</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/oxify-0.2.1-linux-x86_64.tar.gz">Linux tar.gz</a>
+  &nbsp;·&nbsp; <a href="https://github.com/Cynredox/oxify/releases/download/v0.2.1/SHA256SUMS.txt">SHA-256 checksums</a>
 </p>
 <!-- downloads:end -->
 
