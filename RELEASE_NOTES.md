@@ -1,12 +1,11 @@
-# Oxify 0.2.0
+# Oxify 0.2.1
 
-First stable 0.2.0 release with automatic performance tuning, global shortcuts across platforms, lower background and tray memory usage, custom Connect device names, expandable DJ ideas, and Liquid Glass mix editor updates.
+Updates branding across the installer, welcome/login screens, update popup, and drive picker to the new Oxify glass ring icon and sonar resonance animation.
 
 ## What’s new
 
-- **Automatic performance & less memory:** Measures per-frame GPU and CPU cost to throttle motion above 60 fps and trim fine glass highlights under load, skips identical frames, releases hidden/minimized window textures after 20 seconds, and frees the renderer and heap 4 seconds after hiding to the tray.
-- **Global shortcuts:** Control playback, volume, mute, and ±5s seek from any window on Windows, macOS, X11, and Wayland (GlobalShortcuts portal), customizable in Settings with a non-US Windows layout fix.
-- **Devices, DJ & mix editor:** Rename Connect devices locally with the inline pencil button, unfold all DJ ideas (including four new ones), and use Liquid Glass play and bar-count buttons with stepped-back outer waveforms in the mix editor. Also fixes theme background updates, long history clearing, and keeping recently loaded tracks after 400+ remote plays.
+- **New ring icon & wave animation:** Replaced the old purple five-bar mark in Setup (Install/Reinstall/Uninstall), Login, Connecting, Proxy settings, and the What’s new popup with the glowing cyan-to-magenta Oxify ring and animated expanding sonar arcs.
+- **Matching drive picker icons:** Replaced the embossed five-bar mark on the internal and USB drive icons in Windows Setup with an embossed Oxify ring.
 
 ## Updating
 

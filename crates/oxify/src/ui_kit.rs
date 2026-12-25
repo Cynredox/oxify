@@ -134,6 +134,7 @@ pub fn welcome_header(ui: &mut Ui, title: &str, subtitle: &str, t: f32, busy: bo
     let a = ui.available();
     let w = a.width();
     let area = sub(a, 0., 0., w, 58.);
+    let c = area.center();
     let time = (ui.ctx.time % 3600.) as f32;
     let moving = !ui.ctx.theme.reduce_motion;
     if moving && ui.ctx.input.focused {
@@ -143,40 +144,77 @@ pub fn welcome_header(ui: &mut Ui, title: &str, subtitle: &str, t: f32, busy: bo
             33
         }));
     }
+    let spotify = css::spotify();
+    let cyan = if spotify { accent_color() } else { Color::hex(0x38bdf8) };
+    let indigo = if spotify { accent_color() } else { Color::hex(0x818cf8) };
+    let magenta = if spotify { accent_color() } else { Color::hex(0xe879f9) };
     let mut p = ui.painter();
-    for i in -19i32..=19 {
-        let n = i.abs() as f32;
-        let (x, width, height, alpha) = if n <= 2. {
-            (i as f32 * 11., 7.8, [58., 39., 20.][n as usize], 1.)
+
+    // Animated sonar resonance arcs radiating outward on both sides of the central ring.
+    let speed = if busy { 1.35 } else { 0.72 };
+    let rings = 6usize;
+    for i in 0..rings {
+        let phase = if moving {
+            ((time * speed + i as f32 / rings as f32) % 1.0).clamp(0., 1.)
         } else {
-            // Stagger the peaks on each side without moving the five-bar mark.
-            let level = if moving {
-                let phase = time * 6. + i as f32 * 0.18;
-                let wave = (phase - n * 0.72).sin();
-                let beat = (phase * 1.91 + n * 1.53).sin();
-                (0.53 + 0.29 * wave + 0.18 * beat).powi(2)
-            } else {
-                (n * 0.74).sin().powi(2) * 0.68
-            };
-            (
-                i.signum() as f32 * (24. + 10. * n),
-                4.,
-                (5. + level * if busy { 35. } else { 29. }) * (0.25 + 0.75 * t),
-                (20. - n) * (0.026 + 0.015 * level),
-            )
+            (i as f32 + 0.5) / rings as f32
         };
-        let bar = Rect::from_center_size(
-            area.center() + vec2(x, 0.),
-            vec2(width, height),
+        let env = (phase * std::f32::consts::PI).sin().powf(1.15);
+        let alpha = env * (0.48 - phase * 0.24) * (0.25 + 0.75 * t);
+        if alpha <= 0.01 {
+            continue;
+        }
+        let radius = 37. + phase * 118.;
+        let width = 1.6 + (1. - phase) * if busy { 2.2 } else { 1.5 };
+        // Keep the arcs strictly outside the central ring box so the logo itself remains still.
+        let half_sweep = (0.34 - phase * 0.14).max(0.14);
+        let sweep = half_sweep * 2.;
+        // Right side (cyan -> indigo -> magenta drift)
+        p.arc(
+            c,
+            radius,
+            width,
+            -half_sweep,
+            sweep,
+            indigo.fade(alpha * 0.85),
+            magenta.fade(alpha),
         );
-        p.gradient(
-            bar,
-            Corner::Capsule,
-            if css::spotify() { accent_color() } else { Color::hex(0xffdbff) }.fade(alpha),
-            if css::spotify() { accent_color() } else { Color::hex(0x9670ff) }.fade(alpha),
-            vec2(0.2, 1.),
+        // Left side (cyan -> indigo drift)
+        p.arc(
+            c,
+            radius,
+            width,
+            std::f32::consts::PI - half_sweep,
+            sweep,
+            cyan.fade(alpha),
+            indigo.fade(alpha * 0.85),
         );
     }
+
+    // Static central Oxify glass "O" ring matching the app icon.
+    let tau = std::f32::consts::TAU;
+    let ring_r = 20.5;
+    let disc = Rect::from_center_size(c, Vec2::splat(52.));
+    p.fill(disc, Corner::Capsule, Color::hex(0x0f1224).fade(0.92));
+    p.stroke(disc, Corner::Capsule, 1., Color::white(0.14));
+    // Soft inner halo behind the glowing ring
+    p.arc(c, ring_r, 9.5, 0., tau, cyan.fade(0.18), magenta.fade(0.18));
+    // Three smooth gradient segments forming the full iridescent O ring
+    let seg = tau / 3.;
+    let start0 = std::f32::consts::FRAC_PI_2;
+    p.arc(c, ring_r, 5.4, start0, seg + 0.08, magenta, cyan);
+    p.arc(c, ring_r, 5.4, start0 + seg, seg + 0.08, cyan, indigo);
+    p.arc(c, ring_r, 5.4, start0 + seg * 2., seg + 0.08, indigo, magenta);
+    // Crisp specular glass contour inside the main ring
+    p.arc(
+        c,
+        ring_r - 3.6,
+        1.1,
+        0.,
+        tau,
+        Color::white(0.42),
+        cyan.fade(0.28),
+    );
     drop(p);
     center(ui, sub(a, 0., 66., w, 38.), title, 30., Weight::Bold, WHITE);
     center(ui, sub(a, 0., 105., w, 24.), subtitle, 14., Weight::Medium, MUTED);
