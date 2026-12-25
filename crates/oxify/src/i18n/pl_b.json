@@ -860,5 +860,7 @@
  "My colors": "Moje kolory",
  "Picture": "Obraz",
  "Colors|theme": "Kolory",
- "This file is no theme for Oxify": "Ten plik nie jest motywem dla Oxify"
+ "This file is no theme for Oxify": "Ten plik nie jest motywem dla Oxify",
+ "Automatic performance": "Automatyczna wydajność",
+ "Measures how busy motion keeps the graphics card and the processor, and leaves out what you can’t see: first frames above 60 per second, then the finest light in the glass.": "Mierzy, jak bardzo ruch obciąża kartę graficzną i procesor, i pomija to, czego nie widać: najpierw klatki powyżej 60 na sekundę, potem najdrobniejsze światło w szkle."
 }

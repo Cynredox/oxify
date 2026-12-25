@@ -8,6 +8,7 @@ mod cover_cache;
 mod credits;
 mod css;
 mod debug_info;
+mod device_names;
 mod dj;
 mod equalizer;
 mod glass;
@@ -32,6 +33,7 @@ mod library;
 mod menus;
 mod native;
 mod offline;
+mod pace;
 mod page_cache;
 mod pages;
 mod playback;
@@ -490,12 +492,19 @@ impl App for Oxify {
             d.sync_tray();
         }
     }
+    fn rest(&mut self, ctx: &mut Context) {
+        if let Some(d) = &mut self.desk {
+            d.movie.release_video(ctx);
+            d.art.rest(ctx);
+        }
+    }
     fn frame_limit(&self) -> Option<Duration> {
         self.desk.as_ref().and_then(|d| {
             if d.extra.eco {
                 Some(Duration::from_micros(33333))
             } else {
-                d.extra.fps_limit.interval()
+                // `None` is the least of all.
+                d.extra.fps_limit.interval().max(d.pace.interval().filter(|_| !d.extra.no_tune))
             }
         })
     }
@@ -572,6 +581,7 @@ impl App for Oxify {
         self.poll_auth();
         if let Some(d) = self.desk.as_mut() {
             d.pump_hotkeys(ctx);
+            d.pace.feed(info);
         }
         self.css
             .set_enabled(self.desk.as_ref().is_some_and(|d| d.extra.custom_css));
@@ -853,6 +863,7 @@ struct Desk {
     connect: connect::Receiver,
     media: Option<media::Media>,
     hotkeys: Option<hotkeys::Hotkeys>,
+    pace: pace::Pace,
     jobs: Jobs,
     rx: mpsc::Receiver<Event>,
     player: Player,
