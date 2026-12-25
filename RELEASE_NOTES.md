@@ -1,26 +1,13 @@
-# Oxify 0.2.0-alpha.1
+# Oxify 0.2.0-alpha.2
 
-Alpha pre-release with everything added since 0.1.8. Expect hotfixes before a stable 0.2.0. In-app updates stay on the stable 0.1.8 channel, so download this build manually.
+Alpha pre-release with automatic performance tuning, custom Connect device names, and background memory reductions.
 
 ## What’s new
 
-- **Spotify-style interface and playback:** Spotify desktop skin with sidebar, side panel strip/peek/resize, scroll bars, page edges, profile header and now-playing view; Home keeps its place while you are away, shelves drag-scroll with inertia, and cover morphs, page transitions and mini-player layout match the new interface. Liquid Glass mini-player shows a blurred artwork backdrop tinted by the track, BPM/key appear in the bottom bar on both skins, lyric lines seek on click, and DJ details toggle the DJ panel. Mix adds BPM/key/beat analysis, crossfade transition editor and preview, A/B repeat, progressive playback, streaming-quality and lossless fixes, equalizer polish and more reliable audio.
-- **Settings, colors and typography:** Settings search works across all six languages (matching translated and original English names), and the collapsible Element colors section lets you pick or reset 12 interface colors live in Spotify and Liquid Glass. Refreshed action buttons for both skins, scrollable release notes, fixed page jumps between Search and other pages in Liquid Glass, fixed hover jitter on play/download/heart icons, and proper Spotify Mix UI Cyrillic fonts so Russian and other Cyrillic text keeps normal letter spacing at every weight and in titles.
-- **Lyrics, downloads, local files and platforms:** karaoke word sweep from LRCLIB timings with furigana and romanization, simultaneous overlapping duet lines, LRC word tags/offset, OpenLyrics XML, a timing fallback for plain matches and the same word animation in the mini-player; offline playlist and album downloads with saved library fallback and progress UI, Spotify-style download from the album menu, green downloaded badges on saved track rows, clean Vorbis Ogg export that standard players accept, and safe cleanup of incomplete downloads; drop audio files on the window, local tags including Windows-1251, custom playlist covers, global hotkeys and proxy settings; French and Indonesian localization, podcast sorting; Windows taskbar thumbnail buttons and SMTC artwork, macOS Now Playing metadata, titlebar and Keychain sessions, Linux PipeWire/PulseAudio, MPRIS2 volume and Wayland clipboard, plus tray, single-instance, packaging and auto-updater fixes.
+- **Automatic performance:** Measures per-frame GPU and CPU cost and automatically limits motion above 60 fps or trims fine glass highlights when under load. Identical frames are no longer presented.
+- **Less memory in the background:** Hidden or minimized windows release unused textures, off-screen covers, and Canvas video after 20 seconds. Next tracks prefetch sequentially, and the disk cover cache prunes old and partial files.
+- **Device names & fixes:** Rename Connect devices locally from the Connect panel using the inline pencil button. Also fixes theme background updates on the default theme, long history clearing, and keeping recently loaded tracks after 400+ remote plays.
 
-## Updating from 0.1.8
+## Updating from 0.2.0-alpha.1
 
 This alpha is a manual download. Open **Settings → Check for updates** only after a stable release is published.
-
-## Downloads
-
-| Platform | Files |
-| --- | --- |
-| Windows x64 | `Oxify-0.2.0-alpha.1-windows-x86_64-Setup.exe` (installer) or `Oxify-0.2.0-alpha.1-windows-x86_64.exe` (portable) |
-| macOS 12+ (Apple Silicon and Intel) | `Oxify-0.2.0-alpha.1-macos-universal.dmg` or `.zip` |
-| Linux x86_64 (glibc 2.39+) | `.deb`, `.rpm`, Arch `.pkg.tar.zst`, AppImage, `.tar.gz`, or the standalone binary |
-| NixOS / Nix | `nix run github:Cynredox/oxify` or `nix profile install github:Cynredox/oxify` |
-
-The macOS app is ad-hoc signed. See the [macOS guide](https://github.com/Cynredox/oxify/blob/v0.2.0-alpha.1/MACOS.md#running-on-a-mac) for first-launch instructions.
-
-[Full changelog](https://github.com/Cynredox/oxify/compare/v0.1.8...v0.2.0-alpha.1) · [License and third-party resources](https://github.com/Cynredox/oxify/tree/v0.2.0-alpha.1#license-and-third-party-resources)
