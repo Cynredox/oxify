@@ -18,13 +18,9 @@ Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format 
 
 ## Preview
 
-<!-- Replace this placeholder with your home screen screenshot once ready:
 <p align="center">
-  <img src="assets/screenshot-home.png" alt="Oxify Home Screen" width="900" />
+  <img src="docs/screenshots/home.png" alt="Oxify Home Screen" width="900" />
 </p>
--->
-
-> _Home screen screenshot coming soon._
 
 ---
 
@@ -111,8 +107,6 @@ Contributions, bug reports, and feature ideas are welcome — see [CONTRIBUTING.
 
 ---
 
-## License & Attribution
+## License
 
 Oxify is distributed under the [MIT License](LICENSE).
-
-It began as an independent fork of [Rustify](https://github.com/Davidonchik/rustify) (`Copyright (c) 2026 Rustify contributors`) and is now developed independently as Oxify (`Copyright (c) 2026 Oxify contributors`).

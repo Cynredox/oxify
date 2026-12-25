@@ -46,12 +46,12 @@ Oxify не связан со Spotify AB. Воспроизведение, вхо�
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/don-toliver.png" alt="Страница исполнителя — Don Toliver">
+      <img src="docs/screenshots/drake.png" alt="Страница исполнителя — Drake">
       <br>
       <sub><b>Страницы исполнителей</b> — популярные треки, альбомы, синглы, биография и значки верификации</sub>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/equalizer.png" alt="Эквалайзер — 6-полосный Basic с эффектом Underwater">
+      <img src="docs/screenshots/equalizer.png" alt="Эквалайзер — 12-полосный Pro со спектром">
       <br>
       <sub><b>Эквалайзер и эффекты</b> — 6/12 полос, пресеты, автопредусиление, лимитер, спектр и эффекты</sub>
     </td>
