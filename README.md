@@ -9,7 +9,7 @@
 Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format audio export
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.0--alpha.3-purple.svg)](Cargo.toml)
+[![Version](https://img.shields.io/badge/version-0.2.0-purple.svg)](Cargo.toml)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange.svg)](https://www.rust-lang.org/)
 
 </div>
