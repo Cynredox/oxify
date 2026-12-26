@@ -29,6 +29,7 @@ pub enum Kept {
 #[derive(Clone)]
 pub struct ExportRequest {
     pub tracks: Vec<Track>,
+    pub source: String,
     pub folder: PathBuf,
     pub folder_name: Option<String>,
 }
@@ -42,6 +43,7 @@ pub struct ExportPick {
 pub struct ActiveExport {
     pub id: u64,
     pub current: String,
+    pub source: String,
     pub current_track: Option<String>,
     pub completed_tracks: HashSet<String>,
     pub done: usize,
@@ -84,6 +86,38 @@ fn downloadable_tracks(tracks: Vec<Track>) -> Vec<Track> {
         .filter(can_download)
         .filter(|t| seen.insert(t.uri.clone()))
         .collect()
+}
+
+fn kept_in(
+    download: Option<&ActiveDownload>,
+    export: Option<&ActiveExport>,
+    downloaded: impl FnOnce(&str) -> bool,
+    uri: &str,
+) -> Kept {
+    if let Some(d) = download {
+        if d.uri == canonical_uri(uri) {
+            return if d.total > 1 { Kept::Loads(d.done, d.total) } else { Kept::Loads(0, 0) };
+        }
+        if let Some(n) = d.songs.iter().position(|s| s == uri) {
+            if n == d.done {
+                return Kept::Loads(0, 0);
+            } else if n < d.done {
+                return Kept::Yes;
+            }
+        }
+    }
+    if let Some(e) = export {
+        if !e.source.is_empty() && e.source == canonical_uri(uri) {
+            return if e.total > 1 { Kept::Loads(e.done, e.total) } else { Kept::Loads(0, 0) };
+        }
+        if e.current_track.as_deref() == Some(uri) {
+            return Kept::Loads(0, 0);
+        }
+        if e.completed_tracks.contains(uri) {
+            return Kept::Yes;
+        }
+    }
+    if downloaded(uri) { Kept::Yes } else { Kept::No }
 }
 
 impl Desk {
@@ -157,6 +191,7 @@ impl Desk {
         }).flatten();
         let request = ExportRequest {
             tracks,
+            source: canonical_uri(&source),
             folder,
             folder_name,
         };
@@ -183,10 +218,12 @@ impl Desk {
             tf("{count} tracks", &[("count", &request.tracks.len().to_string())])
         };
         let total = request.tracks.len();
+        let current_track = request.tracks.first().map(|t| t.uri.clone());
         self.v.export = Some(ActiveExport {
             id,
             current: first,
-            current_track: None,
+            source: request.source,
+            current_track,
             completed_tracks: HashSet::new(),
             done: 0,
             total,
@@ -439,19 +476,21 @@ impl Desk {
 
     /// Whether a song or a list is downloaded, or on its way.
     pub fn kept(&self, uri: &str) -> Kept {
-        if let Some(d) = &self.download {
-            if d.uri == canonical_uri(uri) {
-                return if d.total > 1 { Kept::Loads(d.done, d.total) } else { Kept::Loads(0, 0) }
-            }
-            if let Some(n) = d.songs.iter().position(|s| s == uri) {
-                if n == d.done {
-                    return Kept::Loads(0, 0)
-                } else if n < d.done {
-                    return Kept::Yes
-                }
-            }
-        }
-        if self.is_downloaded(uri) { Kept::Yes } else { Kept::No }
+        kept_in(
+            self.download.as_ref(),
+            self.v.export.as_ref(),
+            |uri| self.is_downloaded(uri),
+            uri,
+        )
+    }
+
+    /// The running export of a list, if it is that list's.
+    pub fn active_export_for(&self, uri: &str) -> Option<&ActiveExport> {
+        let uri = canonical_uri(uri);
+        self.v
+            .export
+            .as_ref()
+            .filter(|e| !e.source.is_empty() && e.source == uri)
     }
 
     /// Downloads one track for offline listening, without writing an export file.
@@ -772,5 +811,31 @@ impl Desk {
             }
         }
         shift
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kept_shows_live_export_progress_for_lists_and_songs() {
+        let export = ActiveExport {
+            id: 1,
+            current: String::new(),
+            source: "spotify:album:one".into(),
+            current_track: Some("spotify:track:b".into()),
+            completed_tracks: HashSet::from(["spotify:track:a".into()]),
+            done: 1,
+            total: 3,
+            canceling: false,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let kept = |uri, downloaded| kept_in(None, Some(&export), |_| downloaded, uri);
+        assert_eq!(kept("spotify:album:one", false), Kept::Loads(1, 3));
+        assert_eq!(kept("spotify:track:a", false), Kept::Yes);
+        assert_eq!(kept("spotify:track:b", false), Kept::Loads(0, 0));
+        assert_eq!(kept("spotify:track:c", false), Kept::No);
+        assert_eq!(kept("spotify:track:c", true), Kept::Yes);
     }
 }

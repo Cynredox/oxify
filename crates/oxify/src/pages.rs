@@ -918,14 +918,23 @@ impl Desk {
         }
         if let Some(uri) = h.download {
             let uri = canonical_uri(uri);
+            let active_export = self.download.as_ref().is_none_or(|d| d.uri != uri)
+                && self.active_export_for(&uri).is_some();
             let state = match self.download.as_ref().filter(|d| d.uri == uri) {
                 Some(d) => DownloadButton::Active {
                     done: d.done,
                     total: d.total,
                     canceling: d.canceling,
                 },
-                None if self.is_downloaded(&uri) => DownloadButton::Done,
-                None => DownloadButton::Idle,
+                None => match self.active_export_for(&uri) {
+                    Some(e) => DownloadButton::Active {
+                        done: e.done,
+                        total: e.total,
+                        canceling: e.canceling,
+                    },
+                    None if self.is_downloaded(&uri) => DownloadButton::Done,
+                    None => DownloadButton::Idle,
+                },
             };
             let kind = match state {
                 DownloadButton::Active { .. } => 1u8,
@@ -939,6 +948,7 @@ impl Desk {
                 let pressed = download_button(ui, "download", mid(x - (dl - side) * 0.5, dl, dl), state);
                 if pressed {
                     match kind {
+                        1 if active_export => self.cancel_export(ui.ctx),
                         1 => self.cancel_download(ui.ctx, &uri),
                         2 => self.remove_download(ui.ctx, &uri),
                         _ => self.start_download(ui.ctx, &uri),

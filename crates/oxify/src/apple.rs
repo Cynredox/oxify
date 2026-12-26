@@ -2715,10 +2715,14 @@ impl Desk {
         let uri = canonical_uri(uri);
         let b = Rect::from_center_size(at, Vec2::splat(36.));
         ui.painter().fill(b, Corner::Capsule, Color::white(0.12));
+        let active_export = self.download.as_ref().is_none_or(|d| d.uri != uri) && self.active_export_for(&uri).is_some();
         let state = match self.download.as_ref().filter(|d| d.uri == uri) {
             Some(d) => DownloadButton::Active { done: d.done, total: d.total, canceling: d.canceling },
-            None if self.is_downloaded(&uri) => DownloadButton::Done,
-            None => DownloadButton::Idle,
+            None => match self.active_export_for(&uri) {
+                Some(e) => DownloadButton::Active { done: e.done, total: e.total, canceling: e.canceling },
+                None if self.is_downloaded(&uri) => DownloadButton::Done,
+                None => DownloadButton::Idle,
+            },
         };
         let kind = match state {
             DownloadButton::Active { .. } => 1u8,
@@ -2727,6 +2731,7 @@ impl Desk {
         };
         if download_button(ui, "download", b.shrink(1.), state) {
             match kind {
+                1 if active_export => self.cancel_export(ui.ctx),
                 1 => self.cancel_download(ui.ctx, &uri),
                 2 => self.remove_download(ui.ctx, &uri),
                 _ => match song {
