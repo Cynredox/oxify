@@ -1918,7 +1918,7 @@ impl Desk {
         if loud < 0.5 {
             let opacity = ui.opacity;
             ui.opacity = opacity * (1. - loud * 2.);
-            for (n, z, i, label, pane) in [(139., 22., Icon::Quote, "Lyrics", Pane::Lyrics), (101., 21., Icon::ListBullet, "Queue", Pane::Queue), (63., 20., Icon::Speaker, "Connect", Pane::Connect)] {
+            for (n, z, i, label, pane) in [(177., 21., Icon::People, "Listening activity", Pane::Friends), (139., 22., Icon::Quote, "Lyrics", Pane::Lyrics), (101., 21., Icon::ListBullet, "Queue", Pane::Queue), (63., 20., Icon::Speaker, "Connect", Pane::Connect)] {
                 if glyph(ui, label, at(w - n), z, i, tr(label), 0.92, self.v.pane == pane).clicked() {
                     self.flip(pane)
                 }
@@ -1927,7 +1927,7 @@ impl Desk {
         }
         self.loud_apple(ui, a, loud);
 
-        let (left, right) = (lerp(110., lerp(152., 166., loose), all), w - 166.);
+        let (left, right) = (lerp(110., lerp(152., 166., loose), all), w - 204.);
         let Some(t) = song else {
             app_mark(ui, Rect::from_center_size(at((left + right) * 0.5), Vec2::splat(30.)));
             return;
@@ -2082,6 +2082,12 @@ impl Desk {
             // Its buttons are in one line with those of the page.
             let body = Rect { min: vec2(a.left() + 14., a.top() + TOOLS - 18.), max: vec2(a.right() - 14., a.bottom() - 10.) };
             self.continue_playing_apple(ui, body);
+            return;
+        }
+        if pane == Pane::Friends {
+            let head = rect(a.left() + 18., a.top() + 12., a.width() - 36., 28.);
+            let body = Rect { min: vec2(a.left() + 14., a.top() + 50.), max: vec2(a.right() - 14., a.bottom() - 10.) };
+            self.friends_panel(ui, head, body);
             return;
         }
         let title = match pane {

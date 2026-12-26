@@ -70,9 +70,10 @@ impl Desk {
     /// The panel: a title, a close button, and the friends.
     pub fn friends_panel(&mut self, ui: &mut Ui, head: Rect, body: Rect) {
         let flat = css::spotify();
-        let pad = if flat { 14.4 } else { 4. };
-        text(ui, sub(head, pad, 0., head.width() - pad - 36., head.height()), tr("Listening activity"), if flat { 14.4 } else { 17. }, Weight::Bold, text_color());
-        let close = Rect::from_center_size(vec2(head.right() - if flat { 26. } else { 17. }, head.center().y), Vec2::splat(28.));
+        let apple = css::apple();
+        let pad = if flat { 14.4 } else if apple { 0. } else { 4. };
+        text(ui, sub(head, pad, 0., head.width() - pad - 36., head.height()), tr("Listening activity"), if flat { 14.4 } else if apple { 15. } else { 17. }, Weight::Bold, if apple { WHITE } else { text_color() });
+        let close = Rect::from_center_size(vec2(head.right() - if flat { 26. } else if apple { 8. } else { 17. }, head.center().y), Vec2::splat(28.));
         if icon(ui, "friends-close", close, Icon::Close, tr("Close panel"), false) {
             self.v.pane = Pane::None
         }
@@ -118,7 +119,7 @@ impl Desk {
     }
     fn friend_row(&mut self, ui: &mut Ui, n: usize, f: &FriendActivity, _w: f32) {
         let b = row(ui, ROW);
-        let green = Color::hex(0x1ed760);
+        let accent = accent_color();
         let avatar = Rect::from_center_size(vec2(b.left() + 14. + AVATAR * 0.5, b.center().y), Vec2::splat(AVATAR));
         let text_x = avatar.right() + 14.;
         let right = b.right() - 12.;
@@ -172,10 +173,10 @@ impl Desk {
 
         // Second line: the bars of someone listening now, then the song and its artist.
         let line_y = top + 22.;
-        let color = if f.playing { green } else { muted_color() };
+        let color = if f.playing { accent } else { muted_color() };
         let mut x = text_x;
         if f.playing {
-            equalizer_bars(ui, vec2(x, line_y + 10.), green, n);
+            equalizer_bars(ui, vec2(x, line_y + 10.), accent, n);
             x += 18.;
         }
         let title = if f.track_name.is_empty() { f.track_uri.clone() } else { f.track_name.clone() };
