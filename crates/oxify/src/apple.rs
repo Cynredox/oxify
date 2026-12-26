@@ -3614,6 +3614,15 @@ impl Desk {
                 };
                 ui.painter().image(art, 0., id, rect(ux, uy, uw, uh), Color::WHITE.fade(alpha));
             }
+            // Fade the bottom edge of the cover seamlessly into the tinted title/artist footer.
+            let fade_h = (z * 0.28).max(40.);
+            ui.painter().gradient(
+                sub(art, 0., z - fade_h, z, fade_h + 2.),
+                0.,
+                color.alpha(0.),
+                color,
+                vec2(0., 1.),
+            );
             (ui.mask, ui.clip) = old;
             ui.painter().stroke(b, 12., 1., Color::white(0.12));
             // All of the card under the pointer, and what is written on it stays bright.
