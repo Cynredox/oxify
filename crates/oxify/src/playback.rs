@@ -649,7 +649,7 @@ impl Desk {
                 text(ui, low.translate(by), i18n::label(&s.artist_names), size * 0.87, Weight::Regular, MUTED);
             }
             if let Some(fr) = format_rect {
-                let format_color = |lossless: bool| if lossless { crate::ui_kit::SPOTIFY_GREEN } else { MUTED };
+                let format_color = |lossless: bool| if lossless { if css::spotify() { crate::ui_kit::SPOTIFY_GREEN } else { accent_color() } } else { MUTED };
                 if let Some((line, lossless)) = old_format.as_ref() {
                     ui.opacity = base * (1. - x);
                     text(ui, fr.translate(vec2(-26. * x * self.v.bar_sign, 0.)), line, size * 0.74, Weight::Regular, format_color(*lossless));
@@ -706,7 +706,7 @@ impl Desk {
                 line,
                 size * 0.74,
                 Weight::Regular,
-                if *lossless { crate::ui_kit::SPOTIFY_GREEN } else { MUTED },
+                if *lossless { if css::spotify() { crate::ui_kit::SPOTIFY_GREEN } else { accent_color() } } else { MUTED },
             );
         }
         ui.clip = clip.intersect(outer);

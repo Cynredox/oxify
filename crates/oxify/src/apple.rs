@@ -11,11 +11,11 @@ use rust_glass::widgets::scroll::{restore_scroll_offset, scroll_offset, scroll_p
 use rust_glass::{accessibility::Role, geometry::lerp, paint::Feather};
 use std::{borrow::Cow, hash::Hash, rc::Rc};
 
-/// The blue of the system, which Music has for its symbols, in dark windows and in light ones.
-pub const BLUE: Color = Color::hex(0x0091ff);
-pub const BLUE_LIGHT: Color = Color::hex(0x0088ff);
+/// The red accent of Apple Music, for its symbols, in dark windows and in light ones.
+pub const BLUE: Color = Color::hex(0xfa243c);
+pub const BLUE_LIGHT: Color = Color::hex(0xfa233b);
 /// Behind the entry that is picked in a list, in the same order.
-const PICKED: [Color; 2] = [Color::hex(0x0059d1), Color::hex(0x0064e1)];
+const PICKED: [Color; 2] = [Color::hex(0xc41c30), Color::hex(0xd61f36)];
 pub fn picked_color(bright: bool) -> Color {
     PICKED[bright as usize]
 }
@@ -1209,7 +1209,7 @@ impl Desk {
         let at = vec2(x + R, mid);
         match self.kept(uri) {
             offline::Kept::No => return 0.,
-            offline::Kept::Yes => on_color(ui, |ui| download_glyph(&mut ui.painter(), at, R, SPOTIFY_GREEN, Color::WHITE)),
+            offline::Kept::Yes => on_color(ui, |ui| download_glyph(&mut ui.painter(), at, R, accent_color(), Color::WHITE)),
             offline::Kept::Loads(done, total) => {
                 let spin = ui.ctx.time as f32 * 2.4;
                 let part = if total > 0 { done as f32 / total as f32 } else { 0. };
@@ -1513,7 +1513,7 @@ impl Desk {
                     // The field puts a veil of its own on this, and together they are the gray of Music.
                     ui.painter().fill(a, Corner::Capsule, Color::gray(if bright { 1. } else { 0.07 }));
                     ui.painter().stroke(a, Corner::Capsule, 1., if bright { Color::black(0.12) } else { Color::white(0.17) });
-                    let ink = if bright { accent_color().alpha(0.45) } else { Color::hex(0x3c6891) };
+                    let ink = accent_color().alpha(0.45);
                     ui.painter().stroke(a.expand(3.5), Corner::Capsule, 3.5, ink.fade(ring))
                 });
                 let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 32.);

@@ -1236,7 +1236,7 @@ impl Desk {
                         vec2(b.left() + artists_x + 7., b.top() + y + 9.),
                         7.,
                         accent_color(),
-                        ink_color(),
+                        if css::apple() { Color::WHITE } else { ink_color() },
                     );
                     artists_x += 20.;
                 }
