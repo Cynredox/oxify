@@ -1,11 +1,11 @@
-# Oxify 0.2.4
+# Oxify 0.2.5
 
-Polishes the **Music** theme with Apple Music red accents across the interface and fixes hardcoded Spotify green/blue icons and indicators.
+Matches the **Music** theme to the official 2026 Apple Music (macOS Tahoe / macOS 26) system blue accent while keeping all hardcoded Spotify green icon fixes.
 
 ## What’s new
 
-- **Apple Music red accents:** Switched the Music theme's accent and selection colors from system blue to Apple Music red (`#fa243c` dark / `#fa233b` light), including the search focus ring and the Music skin preview card.
-- **Consistent download & status icons:** Replaced the hardcoded Spotify green download badge in the Music sidebar, the hardcoded green Lossless badge in the player bar (outside the Spotify theme), and the queue tab underline with the active theme's accent color, with crisp white arrows on red/accent download badges in the Music theme.
+- **2026 Apple Music accents:** Restored the official macOS Tahoe system blue accent (`#0091ff` dark / `#0088ff` light), selection tint (`#0059d1` / `#0064e1`), dark-mode search focus ring (`#3c6891`), and Music skin preview card colors.
+- **No leftover Spotify green:** Kept the accent-aware download badge in the Music sidebar, white arrows on download glyphs, Lossless label accent color outside the Spotify skin, and accent-colored queue tab underline.
 
 ## Updating
 

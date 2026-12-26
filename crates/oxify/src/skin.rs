@@ -35,16 +35,16 @@ fn preview_dark(ui: &mut Ui, a: Rect, skin: Skin) {
             p.fill(at(3., 51., 6., 6.), 1.5, Color::hex(0x8fb4e8));
         }
         Skin::Apple => {
-            p.fill(a, 6., Color::hex(0x2a1418));
+            p.fill(a, 6., Color::hex(0x1c2a3a));
             p.fill(at(0., 0., 22., 60.), 6., Color::white(0.07));
             for n in 0..6 {
                 p.fill(at(4., 11. + n as f32 * 5.6, 2.6, 2.6), 1., apple::BLUE);
                 p.fill(at(8.5, 11.6 + n as f32 * 5.6, 9., 1.4), 1., line);
             }
             // Whoever is signed in, at the bottom.
-            p.fill(at(3.4, 52.4, 3.8, 3.8), Corner::Capsule, Color::hex(0xe0485a));
+            p.fill(at(3.4, 52.4, 3.8, 3.8), Corner::Capsule, Color::hex(0x568ae0));
             p.fill(at(8.5, 53.6, 9., 1.4), 1., line);
-            p.fill(at(27., 7., 18., 18.), 2., Color::hex(0xe0485a));
+            p.fill(at(27., 7., 18., 18.), 2., Color::hex(0x568ae0));
             p.fill(at(49., 10., 26., 3.), 1., Color::WHITE);
             p.fill(at(49., 15., 18., 2.), 1., line);
             p.fill(at(49., 20., 13., 4.4), Corner::Capsule, Color::WHITE);
