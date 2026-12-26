@@ -378,11 +378,15 @@ impl Mix {
             _ => &self.song,
         }
     }
+    #[cfg(test)]
     fn position(&self) -> u64 {
-        self.shown().queue.lock().map_or(0, |q| q.tempo.position(q.played) as u64)
+        self.status().0
     }
-    fn is_over(&self) -> bool {
-        !self.is_mixing() && self.song.queue.lock().is_ok_and(|q| q.eof && q.samples.is_empty())
+
+    fn status(&self) -> (u64, bool) {
+        self.shown().queue.lock().map_or((0, false), |q| {
+            (q.tempo.position(q.played) as u64, !self.is_mixing() && q.eof && q.samples.is_empty())
+        })
     }
     /// Writes what comes next. Returns less than asked when a decoder is late or the music is over.
     fn fill(&mut self, out: &mut [f32], blender: &mut Blender) -> usize {
@@ -1227,18 +1231,18 @@ impl Player {
             let count = mix.fill(&mut output[..wanted * out_ch], &mut blender);
             let mut join = std::mem::replace(&mut edits, mix.edits) != mix.edits;
             // A handover publishes the incoming position and overlap together.
+            let (position, finished) = mix.status();
             if let Ok(mut heard) = sh.heard.try_lock() {
-                let end = mix.position();
-                if count > 0 || end != heard.end {
-                    heard.took(end, count / out_ch, now, delay, out_rate)
+                if count > 0 || position != heard.end {
+                    heard.took(position, count / out_ch, now, delay, out_rate)
                 }
                 if std::mem::replace(&mut handovers, mix.handovers) != mix.handovers {
-                    heard.from = end
+                    heard.from = position
                 }
             }
             sh.mixing.store(mix.is_mixing(), Ordering::Release);
             sh.handovers.store(mix.handovers, Ordering::Release);
-            if playing_now && mix.is_over() {
+            if playing_now && finished {
                 sh.finished.store(true, Ordering::Relaxed);
             }
             drop(mix);
