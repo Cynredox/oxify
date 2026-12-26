@@ -917,12 +917,12 @@
  "Needs Oxify {version}": "Нужен Oxify {version}",
  "“{name}” was removed": "Тема «{name}» удалена",
  "Couldn’t write to the themes folder": "Не удалось записать в папку тем",
- "My theme": "Моя тема",
+ "A theme is the whole look of Oxify. New ones come with updates.": "Тема — это весь облик Oxify. Новые темы приходят с обновлениями.",
  "Theme copied. If the page is empty, paste it there.": "Тема скопирована. Если страница пустая, вставьте её туда.",
  "The themes of other people could not be loaded.": "Не удалось загрузить темы сообщества.",
  "Without effect in “{name}”: {lines}": "Не действует в теме «{name}»: {lines}",
  "Hard to read in “{name}”: {what}": "Плохо читается в теме «{name}»: {what}",
- "New theme": "Новая тема",
+ "Change colors": "Изменить цвета",
  "Copy guide for an AI": "Инструкция для нейросети",
  "Guide copied, paste it into your assistant": "Инструкция скопирована, вставьте её своей нейросети",
  "Version of the interface and themes": "Версия интерфейса и темы",
@@ -944,7 +944,7 @@
  "Changed|theme": "Изменена",
  "Version|theme": "Версия",
  "Suggest a theme": "Предложить тему",
- "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Темы — для всех. Вы предлагаете тему на GitHub, и когда её примут, она появится здесь с вашим именем. Всё это может сделать нейросеть: скопируйте инструкцию, вставьте ей, и она сама спросит, что вам хочется. Готовый файл можно просто перетащить в окно.",
+ "Themes are written in Rust and become part of Oxify once they are accepted on GitHub. An AI assistant can make one with you: copy the guide and paste it there. You suggest a color theme of your own on its page.": "Темы пишутся на Rust и становятся частью Oxify, когда их примут на GitHub. Сделать тему вместе с вами может нейросеть: скопируйте инструкцию и вставьте ей. Свою цветовую тему можно предложить на её странице.",
  "Official": "Официальная",
  "They only change the colors and go with every theme. The first one is what the theme brings along.": "Они меняют только цвета и подходят к любой теме. Первая — это цвета, с которыми идёт сама тема.",
  "About this theme": "Об этой теме",
@@ -984,5 +984,6 @@
  "One player on all devices": "Один плеер на всех устройствах",
  "Every device plays its own music": "На каждом устройстве своя музыка",
  "Oxify plays on its own": "Oxify играет сам по себе",
- "Other devices and the Spotify app can play something else at the same time. Turn the sync on to see them here and control them.": "На других устройствах и в приложении Spotify в это время может играть другое. Включите синхронизацию, чтобы видеть их здесь и управлять ими."
+ "Other devices and the Spotify app can play something else at the same time. Turn the sync on to see them here and control them.": "На других устройствах и в приложении Spotify в это время может играть другое. Включите синхронизацию, чтобы видеть их здесь и управлять ими.",
+ "With Custom CSS you change colors, corners and sizes for yourself. It lies over every theme and stays on this computer.": "With Custom CSS you change colors, corners and sizes for yourself. It lies over every theme and stays on this computer."
 }

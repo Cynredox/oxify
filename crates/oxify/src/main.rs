@@ -126,6 +126,7 @@ struct Oxify {
 }
 /// The smallest window the layout is made for, in points.
 const MIN_SIZE: (f32, f32) = (760., 540.);
+const VOLUME_STEP: f32 = 0.01;
 /// The interface at 100 %, compared to the points its layout is counted in.
 const USUAL: f32 = 1.07;
 /// How much larger that is on a monitor with `points` along its short side. Monitors grow with
@@ -149,10 +150,11 @@ impl Oxify {
         let display = display_scale(size.width.min(size.height) as f32 / w.scale_factor() as f32);
         self.display.replace(display) != Some(display)
     }
+    fn on_screen(&self) -> bool {
+        self.window.as_ref().is_some_and(|w| w.is_visible() != Some(false) && w.is_minimized() != Some(true))
+    }
     fn sync_tray_visibility(&self) {
-        tray::set_visible(self.window.as_ref().is_some_and(|w| {
-            w.is_visible() != Some(false) && w.is_minimized() != Some(true)
-        }));
+        tray::set_visible(self.on_screen());
     }
     fn pump_tray(&mut self, ctx: &mut Context) {
         let mut show = false;
@@ -186,9 +188,12 @@ impl Oxify {
         if quit {
             ctx.host_commands.push(HostCommand::Close);
         } else if show {
+            let there = self.on_screen();
             ctx.show_window();
             tray::set_visible(true);
-            if let Some(d) = self.desk.as_mut() {
+            if there {
+                // A click in the Dock only brings it to the front.
+            } else if let Some(d) = self.desk.as_mut() {
                 d.v.transition = Transition::Reveal;
                 d.v.transition_at = -1.;
                 d.v.entered = -1.;
@@ -824,12 +829,12 @@ fn run_app() -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let entered = rt.enter();
-    let stored = std::fs::read(user_data::data_dir().join("interface.json"))
+    let mut stored = std::fs::read(user_data::data_dir().join("interface.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<model::Extras>(&b).ok());
     css::set_colors(stored.as_ref().map_or_else(Default::default, |e| e.colors));
     css::set_backdrop(stored.as_ref().is_some_and(|e| e.theme_background), false);
-    if let Some(e) = &stored {
+    if let Some(e) = &mut stored {
         themes::start(e.custom.as_deref(), e.theme.as_deref())
     }
     let app = Oxify {

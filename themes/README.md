@@ -47,5 +47,5 @@ The app reads one file, `themes.json` on the `theme-gallery` branch, and loads t
 theme after the other and takes pictures of a playlist, Home, an artist and the lyrics. The dates come from
 the history of the file.
 
-A theme only holds numbers and colors: the app reads the variables it knows and nothing else, so a theme
-cannot run code, load pictures or reach the network.
+A CSS file only holds numbers and colors: the app reads the variables it knows and nothing else, so it cannot
+run code, load pictures or reach the network.

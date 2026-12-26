@@ -505,7 +505,7 @@ impl Desk {
             }
             x += w + 8.
         }
-        ui.space(12.)
+        ui.space(12.);
     }
     /// The transition between two rows of the table, `GAP` high.
     pub fn transition_chip(&mut self, ui: &mut Ui, id: Id, a: Rect, list: &str, [from, to]: [&Track; 2]) {

@@ -50,6 +50,7 @@ pub enum Event {
     Tags(HashMap<String, Vec<String>>),
     Suggestions(oxify_core::catalog::Suggestions),
     Changed(Result<Option<String>, &'static str>),
+    PlaylistChecked(u64, Option<bool>),
     Picked(Option<String>),
     Scanned(bool),
     /// The songs of these folders and files are off the list.

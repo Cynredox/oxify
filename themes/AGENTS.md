@@ -200,7 +200,7 @@ Colors are `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, `hsl()` or `hsla()
 | `--muted` | color | Second lines: artists, notes. |
 | `--faint` | color | The least important text. |
 | `--ink` | color | Words on a chip filled with `--text`, so nearly the background. |
-| `--surface-bg` | color or `linear-gradient(a, b)` | Cards and lines on the glass. The panels of the Spotify version. Best half transparent. |
+| `--surface-bg` | color or `linear-gradient(a, b)` | Cards and lines on the glass. The panels of Spotify. Best half transparent. |
 | `--surface-border` | color | The edge of cards. |
 | `--surface-opacity` | 0 to 1 | Opacity of both. |
 | `--button-bg` | color or `linear-gradient(a, b)` | Buttons. Without it the buttons of Liquid Glass stay real glass, which looks best. |
@@ -245,32 +245,29 @@ And some advice:
 - Leave `--wallpaper-opacity` out, or keep it at 0.1 or less. Covers have any color, and more of them
   hides the colors of the theme.
 - Set `--bg-top`, `--bg-bottom`, `--accent`, `--text`, `--muted`, `--ink`, `--surface-bg`,
-  `--button-active-bg`, `--button-active-color`, `--play-bg` and `--play-color`. That is enough for a
-  whole color theme.
+  `--button-active-bg`, `--button-active-color`, `--play-bg` and `--play-color`. That is enough.
 
-## 4. Propose it
+### Propose it
 
-Ask them before you publish anything in their name. Then open **one pull request with one file**, or two
-when a theme comes with a new color theme:
+Ask them before you publish anything in their name. Then open **one pull request with one file**:
 
 ```sh
 gh repo fork Cynredox/oxify --clone
 cd oxify
-git switch -c theme/night-drive
-cp /path/to/themes/night-drive.css themes/
-git add themes/night-drive.css
-git commit -m "Theme: Night Drive"
-git push -u origin theme/night-drive
-gh pr create --repo Cynredox/oxify --title "Theme: Night Drive" --body-file description.md
+git switch -c color-theme/neon-rain
+cp /path/to/themes/neon-rain.css themes/
+git add themes/neon-rain.css
+git commit -m "Color theme: Neon Rain"
+git push -u origin color-theme/neon-rain
+gh pr create --repo Cynredox/oxify --title "Color theme: Neon Rain" --body-file description.md
 ```
 
-- **Title**: `Theme: Night Drive`, or `Color theme: Neon Rain`. For a change to one that is there already,
-  with the new version: `Theme: Night Drive 1.1.0`.
+- **Title**: `Color theme: Neon Rain`. For a change to one that is there already, with the new version:
+  `Color theme: Neon Rain 1.1.0`.
 - **Description**: two to four plain sentences. What it is about, where its colors come from, with a link
   if it is a palette of somebody else, and that an assistant wrote it, if one did. For a change, what is
   different and why.
-- Nothing else belongs into the pull request: no pictures and no changes to the app. The project takes
-  the pictures of a theme itself, and adds the picture of the author and the dates.
+- Nothing else belongs into the pull request: no pictures and no changes to the app.
 - With Rust installed, `cargo test -p oxify themes` runs the same checks as GitHub.
 
 Give them the link to the pull request. If a check fails there, its message names the line that is wrong:

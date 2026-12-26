@@ -1318,13 +1318,15 @@ impl Desk {
                         self.remember_history(recent_item_from_track(t));
                     }
                     let ordered: Vec<Track>;
+                    // Resolve by source index so duplicates start at the right occurrence.
+                    let index = i;
                     let play_ts: &[Track] = if let Some(o) = list.order {
                         ordered = o.iter().filter_map(|&j| ts.get(j).cloned()).collect();
                         &ordered
                     } else {
                         ts
                     };
-                    self.play_index(list.name, list.uri, play_ts, i, ui.ctx.time)
+                    self.play_index(list.name, list.uri, play_ts, index, ui.ctx.time)
                 }
             }
         }

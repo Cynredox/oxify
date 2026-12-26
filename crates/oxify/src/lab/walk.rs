@@ -7019,7 +7019,8 @@ async fn themes_are_a_page() {
     let folder = user_data::data_dir().join("themes");
     let _ = std::fs::remove_dir_all(&folder);
     let mut w = Walk::playing((1340, 1100)).await;
-    (w.desk().extra.theme, w.desk().extra.custom, w.desk().extra.theme_background) = (None, None, false);
+    (w.desk().extra.theme, w.desk().extra.theme_background) = (None, false);
+    w.desk().extra.shapes.clear();
     css::set_backdrop(false, false);
     w.click("Themes");
     w.wait().await;
@@ -7097,11 +7098,11 @@ async fn themes_are_a_page() {
     w.save("63-themes-nord-queue");
     w.desk().v.pane = Pane::None;
     w.go(Route::Themes).await;
-    w.scroll_up().await;
     // Only those that are here.
+    w.scroll_to("Color themes", 300.).await;
     w.click("Installed");
     w.wait().await;
-    assert!(!label(&w, "Dracula") && label(&w, "Nord") && label(&w, "Spotify"));
+    assert!(!label(&w, "Dracula") && label(&w, "Nord") && label(&w, "New color theme"));
     // Its page is behind the dots.
     let tile = w.node("Nord").unwrap().rect;
     w.at(tile.center());
@@ -7244,10 +7245,14 @@ async fn themes_are_a_page() {
         assert!(css::active().accent == Some(Color::hex(0x22ff44)) && w.desk().extra.theme.as_deref() == Some("ivy"));
     }
     assert!(!folder.join("ivy-2.css").exists());
-    // A theme may leave everything to its version and a color theme.
-    drop(&mut w, "/** @name Ivy\n * @base spotify\n * @colors nord */\n:root {}");
+    // What once was a theme of somebody else brings its colors, and only those.
+    drop(&mut w, "/** @name Ivy\n * @base glass\n * @colors nord */\n:root { --radius: 3px }");
     w.wait().await;
-    assert!(w.desk().extra.custom.as_deref() == Some("ivy-2") && css::active().accent == nord.accent);
+    assert!(w.desk().extra.theme.as_deref() == Some("ivy-2") && css::active().accent == nord.accent);
+    assert!(css::spotify() && w.desk().look == Look::usual(Skin::Spotify));
+    drop(&mut w, "/** @name Sharp\n * @base glass */\n:root { --radius: 3px }");
+    w.wait().await;
+    assert!(w.desk().extra.theme.as_deref() == Some("ivy-2") && !folder.join("ivy-3.css").exists(), "there is no color in it");
     let _ = std::fs::remove_dir_all(&dropped);
     // A new color theme changes nothing by itself.
     let shown = css::active();
@@ -7257,7 +7262,7 @@ async fn themes_are_a_page() {
     w.click("New color theme");
     w.wait().await;
     assert!(w.desk().route == Route::Theme("my-colors".into()) && css::active() == shown, "{}", std::fs::read_to_string(folder.join("my-colors.css")).unwrap());
-    w.desk().extra.custom = None;
+    assert!(label(&w, "Suggest for everyone"));
     w.app.0.use_theme_named(&mut w.host.ctx, "spotify-2");
     w.wait().await;
     assert_eq!(css::active().accent, Some(Color::hex(0x88aaff)));
@@ -7285,7 +7290,7 @@ async fn themes_are_a_page() {
     w.click("Themes");
     w.wait().await;
     w.save("63-themes-small");
-    w.scroll_to("New theme", 300.).await;
+    w.scroll_to("New color theme", 300.).await;
     w.save("63-themes-small-below");
     w.go(Route::Theme("spotify".into())).await;
     w.save("63-theme-page-small");
@@ -7431,6 +7436,32 @@ async fn the_line_above_the_page() {
     let field = w.desk().v.search_rect;
     assert!(field.width() > 90., "{field:?}");
 }
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn playlist_check_keeps_the_cancel_target_in_all_skins() {
+    let mut w = Walk::new(SMALL).await;
+    for (skin, name) in Skin::ALL {
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        let item = LibraryItem { name: "Road trip".into(), ..Default::default() };
+        let track = Track { title: "Test song".into(), ..Default::default() };
+        let menu = Menu::ConfirmAdd(item, Box::new(track), menus::AddState::Checking(42));
+        w.app.0.popup(&mut w.host.ctx, menu);
+        w.frames(20);
+        let cancel = w.find(tr("Don’t add")).expect("cancel during check");
+        assert!(w.find(tr("Add anyway")).is_none());
+        w.at(cancel);
+        w.app.0.finish_playlist_check(&mut w.host.ctx, 42, Some(true));
+        w.frames(3);
+        w.save(&format!("playlist-duplicate-{name}"));
+        assert_eq!(w.find(tr("Don’t add")), Some(cancel));
+        assert!(!w.node(tr("Add anyway")).unwrap().rect.contains(cancel));
+        w.press(cancel);
+        w.frames(20);
+        assert!(w.desk().v.menu.is_none());
+        assert!(w.desk().pending.is_none());
+    }
+}
+
 /// The buttons of the dialogs, at rest and under the finger. Red is for what cannot be undone.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
@@ -8381,6 +8412,60 @@ async fn apple_drawn_in_a_second() {
         whole.insert(scene, all);
     }
     assert!(whole["stage"] < FRAMES / 3, "{} frames draw the whole big player", whole["stage"]);
+}
+/// What a frame costs while a page is scrolled in a maximized window of a usual laptop, in every theme.
+/// It only prints the times, since they belong to the computer. With `RUST_GLASS_SOFTWARE=1` the processor
+/// draws, in a window of half the size, which shows how much work a frame is.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn what_a_scroll_costs() {
+    let soft = std::env::var_os("RUST_GLASS_SOFTWARE").is_some();
+    let mut w = if soft { Walk::scaled((960, 520), 0.53).await } else { Walk::scaled((1920, 1040), 1.06).await };
+    w.play("water", 1, 74_000, false).await;
+    for (skin, name) in [(Skin::Spotify, "Spotify"), (Skin::Glass, "Liquid Glass"), (Skin::Apple, "Apple Music")] {
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        for (route, page) in [(list("m_road"), "playlist"), (Route::home(), "home"), (Route::item("spotify:artist:juno"), "artist")] {
+            w.go(route).await;
+            w.wait().await;
+            w.at(vec2(1000., 500.));
+            w.wait().await;
+            let mut all: [Vec<f32>; 6] = Default::default();
+            let mut kept = 0;
+            for n in 0..if soft { 32 } else { 240 } {
+                // A turn of the wheel every few frames, down and up again.
+                let turn = if n / (if soft { 16 } else { 60 }) % 2 == 0 { -40. } else { 40. };
+                let events = if n % 4 == 0 { vec![E::Scroll(vec2(0., turn))] } else { vec![] };
+                let start = Instant::now();
+                w.host.step(&mut w.app, 1. / 120., &events);
+                let whole = start.elapsed().as_secs_f32() * 1000.;
+                let (last, gpu) = (w.host.info.last, w.host.info.gpu);
+                kept = gpu.kept.max(kept);
+                if n >= 8 {
+                    let row = [last.ui_ms, last.encode_ms, last.gpu_ms.unwrap_or(0.), gpu.redrawn_px as f32 / 1e6, gpu.passes as f32, whole];
+                    all.iter_mut().zip(row).for_each(|(a, v)| a.push(v))
+                }
+            }
+            let at = |v: &mut Vec<f32>, k: f32| {
+                v.sort_by(f32::total_cmp);
+                v[((v.len() - 1) as f32 * k) as usize]
+            };
+            let [ui, encode, gpu, px, passes, whole] = &mut all;
+            println!(
+                "SCROLL {name}, {page}, {kept} shapes kept: ui {:.2} ({:.2}), encode {:.2} ({:.2}), gpu {:.2} ({:.2}) ms, {:.2} million pixels, {} passes, {:.2} ms in all",
+                at(ui, 0.5), at(ui, 0.95), at(encode, 0.5), at(encode, 0.95), at(gpu, 0.5), at(gpu, 0.95), at(px, 0.5), at(passes, 0.5), at(whole, 0.5)
+            );
+            assert!(kept > 0 || skin == Skin::Apple, "{name}, {page}: the picture behind the page is painted again and again");
+            // The same moment, once as it is and once with nothing kept from the frames before.
+            w.host.step(&mut w.app, 0., &[]);
+            let quick = w.host.pixels();
+            w.host.set_full_redraw(true);
+            w.host.step(&mut w.app, 0., &[]);
+            w.host.set_full_redraw(false);
+            let off = quick.iter().zip(&w.host.pixels()).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(off <= Some(1), "{name}, {page}: {off:?} off");
+        }
+    }
+    w.app.0.set_skin(&mut w.host.ctx, Skin::Glass);
 }
 /// The names of the columns sort a record and a playlist: one way, the other way, and back.
 #[tokio::test(flavor = "multi_thread")]
