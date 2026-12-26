@@ -2020,8 +2020,10 @@ mod blends {
                     player.resume();
                 }
                 Then::SeekEarly | Then::SeekLate => {
-                    let (delay, target) = if then == Then::SeekEarly { (100, 2010) } else { (400, 1510) };
-                    after(&title, delay, || {
+                    let (delay, target): (usize, u64) = if then == Then::SeekEarly { (100, 2010) } else { (400, 1510) };
+                    // `wait` polls, so a busy runner may notice the start late; count from there.
+                    let elapsed = player.position_ms().saturating_sub(blend.enter_ms) as usize;
+                    after(&title, delay.saturating_sub(elapsed), || {
                         assert!(player.is_mixing() && player.take_handover(), "{title}");
                         player.seek_ms(target).unwrap();
                         assert!(!player.is_mixing());
