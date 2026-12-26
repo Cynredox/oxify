@@ -993,5 +993,11 @@
  "Check your connection and try again.": "Check your connection and try again.",
  "No listening activity": "No listening activity",
  "What the people you follow play on Spotify shows here.": "What the people you follow play on Spotify shows here.",
- "now": "now"
+ "now": "now",
+ "App icon": "App icon",
+ "Graphite": "Graphite",
+ "Silver": "Silver",
+ "Midnight": "Midnight",
+ "Classic": "Classic",
+ "The menu of apps keeps its icon, since this package can’t change it.": "The menu of apps keeps its icon, since this package can’t change it."
 }

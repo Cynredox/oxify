@@ -20,6 +20,7 @@ mod friends;
 mod glass;
 mod hotkeys;
 mod i18n;
+mod icons;
 mod instance;
 #[cfg(feature = "lab")]
 mod lab;
@@ -536,6 +537,7 @@ impl App for Oxify {
     fn sleep(&mut self, ctx: &mut Context) {
         self.glow = None;
         if let Some(d) = &mut self.desk {
+            d.v.app_icons = None;
             d.movie.release_video(ctx);
             d.v.mini_artwork.clear(ctx);
             d.art.sleep();
@@ -556,6 +558,7 @@ impl App for Oxify {
         chrome::native_frame(&w, true);
         chrome::follow_screen(&w);
         chrome::window_menu();
+        icons::follow(&w);
         tray::init(w.clone());
         tray::set_visible(true);
         #[cfg(windows)]
@@ -634,6 +637,7 @@ impl App for Oxify {
         css::apply_to_context(ctx, ACCENT);
         ctx.clear_color = ctx.clear_color.alpha(1.);
         if let Some(w) = self.window.as_deref() {
+            icons::follow(w);
             self.mini.observe(w);
             if !self.mini.active() {
                 chrome::match_skin(w)
@@ -836,6 +840,7 @@ fn run_app() -> Result<(), String> {
         .and_then(|b| serde_json::from_slice::<model::Extras>(&b).ok());
     css::set_colors(stored.as_ref().map_or_else(Default::default, |e| e.colors));
     css::set_backdrop(stored.as_ref().is_some_and(|e| e.theme_background), false);
+    icons::set(stored.as_ref().map_or_else(Default::default, |e| e.icon));
     if let Some(e) = &mut stored {
         themes::start(e.custom.as_deref(), e.theme.as_deref())
     }
@@ -864,7 +869,7 @@ fn run_app() -> Result<(), String> {
             visible: !app.start_minimized,
             title: user_data::OWN_NAME.unwrap_or(tr("Oxify")).into(),
             app_id: APP_ID.into(),
-            icon: Some(chrome::app_icon()),
+            icon: Some(icons::chosen().picture(64)),
             size: (1340. * USUAL, 844. * USUAL),
             min_size: MIN_SIZE,
             ..Default::default()
