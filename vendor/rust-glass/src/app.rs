@@ -618,7 +618,10 @@ impl<A: App> Host<A> {
         let cpu = cfg!(windows) && self.ctx.paint.software;
         config.present_mode =
             if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
-        config.desired_maximum_frame_latency = 1;
+        // With a third buffer the CPU prepares the next frame while the GPU finishes the current one, so
+        // high-refresh displays (120/180 Hz) do not halve to 60/90 fps on minor overlap. It shows every
+        // frame one refresh later, so only the Mac, where two buffers are too few, has it.
+        config.desired_maximum_frame_latency = if cfg!(target_os = "macos") { 2 } else { 1 };
         let corner = round_corners(window, &caps, &mut config, self.app.corner_radius(), self.app.see_through());
         if !cpu { surface.configure(&gpu.device, &config); }
         let renderer = (!cpu).then(|| Renderer::new(&gpu, format, self.app.see_through()));
@@ -1278,14 +1281,18 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let d = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => vec2(x, y) * 56.0,
+                let ev = match delta {
+                    // Also touchpads on Windows and X11, in parts of a line. They send fewer events than a
+                    // fast display has frames, so they glide like the wheel.
+                    MouseScrollDelta::LineDelta(x, y) => Event::Scroll(vec2(x, y) * 56.0),
                     MouseScrollDelta::PixelDelta(p) => {
                         let p = p.to_logical::<f32>(ppp);
-                        vec2(p.x, p.y)
+                        let d = vec2(p.x, p.y);
+                        // Only macOS sends one for every frame, with the inertia in it.
+                        if cfg!(target_os = "macos") { Event::ScrollPrecise(d) } else { Event::Scroll(d) }
                     }
                 };
-                self.events.push(Event::Scroll(d));
+                self.events.push(ev);
             }
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();

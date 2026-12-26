@@ -1130,8 +1130,8 @@ async fn apple_plays_below() {
         }
     }
 }
-/// The window of the app lets the desktop show below the sidebar, so it is drawn in other formats than
-/// those of the other checks here. On the usual color behind it both look the same.
+/// A window that lets the desktop show below the sidebar is drawn in other formats than those of the
+/// other checks here. On the usual color behind it both look the same.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
 async fn apple_see_through() {
@@ -3005,6 +3005,11 @@ async fn apple_artist_photo() {
         w.wait().await;
         w.save(&format!("am-86-photo-{n}"));
     }
+    // The energy saver has simpler glass. The names in the sidebar stay on soft ground.
+    w.desk().extra.eco = true;
+    w.events(&[E::Scroll(vec2(0., 240.))]);
+    w.wait().await;
+    w.save("am-86-photo-eco");
 }
 /// The covers of the categories stand with the same margin on all sides.
 #[tokio::test(flavor = "multi_thread")]
@@ -8458,7 +8463,7 @@ async fn what_a_scroll_costs() {
             w.wait().await;
             w.at(vec2(1000., 500.));
             w.wait().await;
-            let mut all: [Vec<f32>; 6] = Default::default();
+            let mut all: [Vec<f32>; 7] = Default::default();
             let mut kept = 0;
             for n in 0..if soft { 32 } else { 240 } {
                 // A turn of the wheel every few frames, down and up again.
@@ -8470,7 +8475,7 @@ async fn what_a_scroll_costs() {
                 let (last, gpu) = (w.host.info.last, w.host.info.gpu);
                 kept = gpu.kept.max(kept);
                 if n >= 8 {
-                    let row = [last.ui_ms, last.encode_ms, last.gpu_ms.unwrap_or(0.), gpu.redrawn_px as f32 / 1e6, gpu.passes as f32, whole];
+                    let row = [last.ui_ms, last.encode_ms, last.gpu_ms.unwrap_or(0.), gpu.redrawn_px as f32 / 1e6, gpu.captured_px as f32 / 1e6, gpu.passes as f32, whole];
                     all.iter_mut().zip(row).for_each(|(a, v)| a.push(v))
                 }
             }
@@ -8478,10 +8483,10 @@ async fn what_a_scroll_costs() {
                 v.sort_by(f32::total_cmp);
                 v[((v.len() - 1) as f32 * k) as usize]
             };
-            let [ui, encode, gpu, px, passes, whole] = &mut all;
+            let [ui, encode, gpu, px, captured, passes, whole] = &mut all;
             println!(
-                "SCROLL {name}, {page}, {kept} shapes kept: ui {:.2} ({:.2}), encode {:.2} ({:.2}), gpu {:.2} ({:.2}) ms, {:.2} million pixels, {} passes, {:.2} ms in all",
-                at(ui, 0.5), at(ui, 0.95), at(encode, 0.5), at(encode, 0.95), at(gpu, 0.5), at(gpu, 0.95), at(px, 0.5), at(passes, 0.5), at(whole, 0.5)
+                "SCROLL {name}, {page}, {kept} shapes kept: ui {:.2} ({:.2}), encode {:.2} ({:.2}), gpu {:.2} ({:.2}) ms, {:.2} million pixels, {:.2} behind glass, {} passes, {:.2} ms in all",
+                at(ui, 0.5), at(ui, 0.95), at(encode, 0.5), at(encode, 0.95), at(gpu, 0.5), at(gpu, 0.95), at(px, 0.5), at(captured, 0.5), at(passes, 0.5), at(whole, 0.5)
             );
             assert!(kept > 0 || skin == Skin::Apple, "{name}, {page}: the picture behind the page is painted again and again");
             // The same moment, once as it is and once with nothing kept from the frames before.
