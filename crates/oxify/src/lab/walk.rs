@@ -2645,7 +2645,7 @@ async fn apple_song_lines() {
     w.go(Route::item("spotify:album:mikro")).await;
     let Some(Page::Album(a)) = w.desk().pages.get(&Route::item("spotify:album:mikro")).map(|p| (**p).clone()) else { panic!("an album") };
     let songs = oxify_core::downloads::OfflinePlaylist::from_album(&a).download_uris();
-    w.desk().download = Some(offline::ActiveDownload { uri: a.uri, title: a.title, done: 2, total: songs.len(), canceling: false, cancel: Default::default(), songs });
+    w.desk().download = Some(offline::ActiveDownload { uri: a.uri, title: a.title, done: 2, total: songs.len(), current_track: None, completed_tracks: HashSet::new(), canceling: false, cancel: Default::default(), songs });
     w.frames(30);
     w.save("am-90-loads");
     w.go(apple::Place::Albums.route()).await;
