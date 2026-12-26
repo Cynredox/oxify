@@ -457,6 +457,7 @@ impl Desk {
             art: Art::default(),
             movie: Default::default(),
             mixer: Default::default(),
+            friends: Default::default(),
             themes: Default::default(),
             updater: Default::default(),
             news: if user_data::OWN_NAME.is_none() { updater::News::startup() } else { None },
@@ -2033,6 +2034,7 @@ impl Desk {
         self.remember_played();
         self.remember_heard();
         self.dj_tick(ctx);
+        self.friends_tick(ctx);
         self.sleep_poll(Some(ctx));
         ctx.quality = if self.extra.eco || self.pace.simple() && !self.extra.no_tune {
             Quality::Low
@@ -2051,6 +2053,7 @@ impl Desk {
                         self.jobs.dj_access()
                     }
                 }
+                Event::Friends(request, result) => self.friends_loaded(request, result),
                 Event::DjAccess(value) => {
                     if let Some(allowed) = value {
                         self.set_dj_access(allowed);

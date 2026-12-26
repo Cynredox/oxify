@@ -992,5 +992,13 @@
  "Every device plays its own music": "Tiap perangkat punya musiknya",
  "Oxify plays on its own": "Oxify memutar sendiri",
  "Other devices and the Spotify app can play something else at the same time. Turn the sync on to see them here and control them.": "Perangkat lain dan aplikasi Spotify bisa memutar hal lain pada saat yang sama. Nyalakan sinkronisasi untuk melihat dan mengontrolnya di sini.",
- "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.": "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer."
+ "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.": "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.",
+ "Listening activity": "Listening activity",
+ "Listening activity isn't available": "Listening activity isn't available",
+ "Spotify didn't let this account read what friends are playing.": "Spotify didn't let this account read what friends are playing.",
+ "Couldn't load listening activity": "Couldn't load listening activity",
+ "Check your connection and try again.": "Check your connection and try again.",
+ "No listening activity": "No listening activity",
+ "What the people you follow play on Spotify shows here.": "What the people you follow play on Spotify shows here.",
+ "now": "now"
 }

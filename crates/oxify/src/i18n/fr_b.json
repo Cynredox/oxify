@@ -984,5 +984,13 @@
  "Every device plays its own music": "Chaque appareil a sa musique",
  "Oxify plays on its own": "Oxify joue de son côté",
  "Other devices and the Spotify app can play something else at the same time. Turn the sync on to see them here and control them.": "Les autres appareils et l’app Spotify peuvent jouer autre chose en même temps. Activez la synchro pour les voir ici et les contrôler.",
- "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.": "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer."
+ "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.": "Custom CSS is for small changes of your own, such as another accent color. It lies over every theme and stays on this computer.",
+ "Listening activity": "Listening activity",
+ "Listening activity isn't available": "Listening activity isn't available",
+ "Spotify didn't let this account read what friends are playing.": "Spotify didn't let this account read what friends are playing.",
+ "Couldn't load listening activity": "Couldn't load listening activity",
+ "Check your connection and try again.": "Check your connection and try again.",
+ "No listening activity": "No listening activity",
+ "What the people you follow play on Spotify shows here.": "What the people you follow play on Spotify shows here.",
+ "now": "now"
 }

@@ -16,6 +16,7 @@ mod devices;
 mod dj;
 mod equalizer;
 mod feed;
+mod friends;
 mod glass;
 mod hotkeys;
 mod i18n;
@@ -953,6 +954,7 @@ struct Desk {
     art: Art,
     movie: playback::Movie,
     mixer: mixer::Mixer,
+    friends: friends::FriendsState,
     themes: themes::Themes,
     updater: updater::Updater,
     news: Option<updater::News>,

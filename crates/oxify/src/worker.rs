@@ -71,6 +71,11 @@ pub enum Event {
     /// The sound of a preview by its address.
     Clip(String, Option<Vec<u8>>),
     Readings(String, Vec<oxify_core::readings::LineReading>),
+    /// The listening activity list, with the request number it answers.
+    Friends(
+        u64,
+        Result<Vec<oxify_core::friends::FriendActivity>, oxify_core::friends::FriendsError>,
+    ),
     ConnectTracks(Vec<String>, Vec<Track>),
     DownloadProgress(String, String, usize, usize),
     DownloadTrackState(String, String, bool),
@@ -482,6 +487,19 @@ impl Jobs {
             }
             let grid = sp.grid(&uri).await.ok();
             let _ = tx.send(mixer::Loaded::Grid(uri, grid));
+        });
+    }
+    /// Reads what friends are listening to, off the render loop.
+    pub fn friends(&self, request: u64, cache: Arc<oxify_core::friends::FriendsCache>) {
+        let j = self.clone();
+        tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                Duration::from_secs(40),
+                oxify_core::friends::load(&j.api, &cache),
+            )
+            .await
+            .unwrap_or(Err(oxify_core::friends::FriendsError::Network));
+            j.send(Event::Friends(request, result));
         });
     }
     pub fn outputs(&self) {

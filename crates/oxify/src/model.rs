@@ -355,6 +355,8 @@ pub enum Pane {
     Connect,
     AudioOutput,
     Details,
+    /// What the people the listener follows are playing.
+    Friends,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum Transition {
