@@ -180,7 +180,7 @@ fn everywhere(icon: AppIcon) {
 #[cfg(all(unix, any(target_os = "linux", test)))]
 fn place(icon: AppIcon, theme: &std::path::Path) -> bool {
     // The script notes this in every picture, and the old one is from before that.
-    let ours = |png: &[u8]| png.windows(12).take(200).any(|w| w == b"Oxify icon") || png == AppIcon::Classic.large();
+    let ours = |png: &[u8]| png.windows(10).take(200).any(|w| w == b"Oxify icon") || png == AppIcon::Classic.large();
     let mut changed = false;
     for (size, png) in icon.pictures().chain([(512, icon.large())]) {
         // The theme has no such folders.
