@@ -39,6 +39,13 @@ const OFFICIAL: [(&str, Skin, &str); 3] = [
     ("liquid-glass", Skin::Glass, include_str!("../../../themes/liquid-glass.css")),
     ("music", Skin::Apple, include_str!("../../../themes/music.css")),
 ];
+/// Built-in color themes available offline alongside the user's own themes and the online gallery.
+const BUNDLED_PALETTES: [(&str, &str); 1] = [
+    ("apple-music-red", include_str!("../../../themes/apple-music-red.css")),
+];
+fn is_bundled_palette(id: &str) -> bool {
+    BUNDLED_PALETTES.iter().any(|p| p.0 == id)
+}
 /// Pictures of Music for as long as the gallery has none of it. The test `pictures_of_the_themes` takes them.
 const MUSIC: [&[u8]; 5] = [
     include_bytes!("../../../assets/themes/music/1.jpg"),
@@ -338,10 +345,9 @@ enum Load {
 }
 pub struct Themes {
     official: Vec<Rc<Theme>>,
+    palettes: Vec<Rc<Theme>>,
     mine: Vec<Rc<Theme>>,
     shared: Vec<Rc<Theme>>,
-    /// Stands for the colors that the theme brings along.
-    usual: Rc<Theme>,
     /// What [`files`] said when `mine` was read, and when that was asked.
     files: Vec<(String, Stamp)>,
     looked: f64,
@@ -377,9 +383,11 @@ impl Default for Themes {
                     Rc::new(theme)
                 })
                 .collect(),
+            palettes: std::iter::once(Rc::default())
+                .chain(BUNDLED_PALETTES.iter().map(|(id, css)| Rc::new(Theme::read(id, &css.replace("\r\n", "\n")))))
+                .collect(),
             mine: Vec::new(),
             shared: Vec::new(),
-            usual: Rc::default(),
             files: Vec::new(),
             looked: never,
             load: Load::Not,
@@ -460,14 +468,19 @@ impl Themes {
     }
     /// The one in the folder goes before the one in the gallery.
     fn find(&self, id: &str) -> Option<&Rc<Theme>> {
-        self.official.iter().find(|t| t.id == id).or(self.mine(id)).or(self.shared(id))
+        self.official
+            .iter()
+            .find(|t| t.id == id)
+            .or_else(|| self.palettes.iter().find(|t| !t.id.is_empty() && t.id == id))
+            .or_else(|| self.mine(id))
+            .or_else(|| self.shared(id))
     }
     /// What comes with the app, the listener's own ones, then the gallery in its order. Either the themes
     /// or the color themes.
     fn listed(&self, themes: bool) -> Vec<Rc<Theme>> {
-        let first = if themes { self.official.as_slice() } else { std::slice::from_ref(&self.usual) };
-        let own = self.mine.iter().filter(|t| self.shared(&t.id).is_none());
-        let shared = self.shared.iter().filter_map(|t| self.find(&t.id)).filter(|t| !self.only_mine || self.mine(&t.id).is_some());
+        let first = if themes { self.official.as_slice() } else { self.palettes.as_slice() };
+        let own = self.mine.iter().filter(|t| !is_bundled_palette(&t.id) && self.shared(&t.id).is_none());
+        let shared = self.shared.iter().filter(|t| !is_bundled_palette(&t.id)).filter_map(|t| self.find(&t.id)).filter(|t| !self.only_mine || self.mine(&t.id).is_some());
         first.iter().chain(own.chain(shared).filter(|t| t.base.is_some() == themes)).cloned().collect()
     }
     /// The colors of a theme where nothing else was chosen.
@@ -476,7 +489,7 @@ impl Themes {
         theme.colors.over(named.map_or_else(Default::default, |t| t.colors.colors_only()))
     }
     fn state(&self, theme: &Theme, chosen: &str) -> State {
-        let (fixed, shared) = (theme.id.is_empty() || is_official(&theme.id), self.shared(&theme.id));
+        let (fixed, shared) = (theme.id.is_empty() || is_official(&theme.id) || is_bundled_palette(&theme.id), self.shared(&theme.id));
         let here = fixed || self.mine(&theme.id).is_some();
         State {
             on: chosen == theme.id,
@@ -1662,7 +1675,7 @@ mod tests {
         all.fill(themes);
         let spotify = all.find("spotify").unwrap();
         assert_eq!((spotify.facts.pictures.len(), spotify.colors.radius), (1, Some(8.)));
-        assert_eq!((all.listed(true).len(), all.listed(false).len(), all.shared.len()), (OFFICIAL.len(), 3, 2));
+        assert_eq!((all.listed(true).len(), all.listed(false).len(), all.shared.len()), (OFFICIAL.len(), 3 + BUNDLED_PALETTES.len(), 2));
     }
     #[test]
     fn a_theme_is_proposed_with_its_text() {

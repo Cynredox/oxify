@@ -1,0 +1,25 @@
+/**
+ * @name Apple Music Red
+ * @author Cynredox
+ * @description Classic pre-2026 Apple Music crimson-red accents on a dark neutral canvas. Works with Music, Liquid Glass, and Spotify.
+ * @version 1.0.0
+ */
+:root {
+  --bg-top: #1c1214;
+  --bg-bottom: #120c0d;
+  --bg-glow: rgba(250, 36, 60, 0.16);
+
+  --accent: #fa243c;
+  --text: #f5f5f7;
+  --muted: #b0a8aa;
+  --faint: #8c8285;
+  --ink: #0f0a0b;
+
+  --surface-bg: rgba(255, 255, 255, 0.07);
+  --surface-border: rgba(255, 255, 255, 0.1);
+
+  --button-active-bg: #fa243c;
+  --button-active-color: #0f0a0b;
+  --play-bg: #fa243c;
+  --play-color: #0f0a0b;
+}
