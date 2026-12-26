@@ -1306,7 +1306,7 @@ impl Desk {
                 })
             });
             ui.painter().fill(rect(a.left(), foot, a.width() - 1., 1.), 0., Color::white(0.07));
-            let me = rect(a.left() + 10., foot + 8., a.width() - 20., 42.);
+            let me = rect(a.left() + 10., foot + 8., a.width() - 56., 42.);
             let (r, _) = hit(ui, "me", me, tr("Profile and settings"));
             if self.route == Route::Settings {
                 ui.painter().fill(me, 8., Color::white(0.13))
@@ -1316,10 +1316,11 @@ impl Desk {
                 _ => (ImageSet::default(), String::new()),
             };
             self.cover(ui, rect(a.left() + 18., foot + 15., 28., 28.), &art, true, Icon::User);
-            text(ui, rect(a.left() + 52., foot + 15., a.width() - 70., 28.), if name.is_empty() { tr("Settings") } else { &name }, 13., Weight::Medium, WHITE);
+            text(ui, rect(a.left() + 52., foot + 15., a.width() - 102., 28.), if name.is_empty() { tr("Settings") } else { &name }, 13., Weight::Medium, WHITE);
             if r.clicked() {
                 self.go(Route::Settings)
             }
+            self.friends_button(ui, rect(a.right() - 42., foot + 14., 30., 30.));
         })
     }
     /// Entries of one part of the sidebar in the order chosen there. They are dragged into another one, which
@@ -1918,7 +1919,7 @@ impl Desk {
         if loud < 0.5 {
             let opacity = ui.opacity;
             ui.opacity = opacity * (1. - loud * 2.);
-            for (n, z, i, label, pane) in [(177., 21., Icon::People, "Listening activity", Pane::Friends), (139., 22., Icon::Quote, "Lyrics", Pane::Lyrics), (101., 21., Icon::ListBullet, "Queue", Pane::Queue), (63., 20., Icon::Speaker, "Connect", Pane::Connect)] {
+            for (n, z, i, label, pane) in [(139., 22., Icon::Quote, "Lyrics", Pane::Lyrics), (101., 21., Icon::ListBullet, "Queue", Pane::Queue), (63., 20., Icon::Speaker, "Connect", Pane::Connect)] {
                 if glyph(ui, label, at(w - n), z, i, tr(label), 0.92, self.v.pane == pane).clicked() {
                     self.flip(pane)
                 }
@@ -1927,7 +1928,7 @@ impl Desk {
         }
         self.loud_apple(ui, a, loud);
 
-        let (left, right) = (lerp(110., lerp(152., 166., loose), all), w - 204.);
+        let (left, right) = (lerp(110., lerp(152., 166., loose), all), w - 166.);
         let Some(t) = song else {
             app_mark(ui, Rect::from_center_size(at((left + right) * 0.5), Vec2::splat(30.)));
             return;
