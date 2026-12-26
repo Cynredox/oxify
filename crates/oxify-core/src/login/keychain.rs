@@ -7,7 +7,10 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::io;
 use zeroize::Zeroizing;
 
-const SERVICE: &str = "com.oxify.Oxify";
+const SERVICE: &str = match crate::user_data::OWN_NAME {
+    Some(name) => name,
+    None => "com.oxify.Oxify",
+};
 #[cfg(not(test))]
 const ACCOUNT: &str = "session-key-v1";
 const AAD: &[u8] = b"oxify-session-keychain-v1";

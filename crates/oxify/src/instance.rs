@@ -366,7 +366,7 @@ mod imp {
         #[cfg(target_os = "macos")]
         {
             return Command::new("osascript")
-                .args(["-e", r#"tell application "Oxify" to activate"#])
+                .args(["-e", &format!("tell application \"{}\" to activate", oxify_core::user_data::OWN_NAME.unwrap_or("Oxify"))])
                 .output()
                 .is_ok_and(|out| out.status.success());
         }
