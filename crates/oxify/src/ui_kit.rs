@@ -1144,12 +1144,14 @@ pub fn bars(ui: &mut Ui, mid: Vec2, size: f32, playing: bool) {
 }
 pub fn bars_in(ui: &mut Ui, mid: Vec2, size: f32, playing: bool, color: Color) {
     let moving = playing && !ui.ctx.theme.reduce_motion;
-    if moving {
-        // The time of the song is drawn as often in any case.
-        let ms = if ui.ctx.quality == Quality::Low { 125 } else { 66 };
-        ui.ctx.request_repaint_after(Duration::from_millis(ms));
-    }
-    let time = (ui.ctx.time % 3600.) as f32;
+    // However small they are, each step has the system put the whole window on the screen again. They
+    // move at the pace of the app while it plays, and hold still while another window is in use.
+    let time = if moving && ui.ctx.input.focused {
+        ui.ctx.request_repaint_after(Duration::from_millis(125));
+        (ui.ctx.time % 3600.) as f32
+    } else {
+        0.
+    };
     let mut p = ui.painter();
     for (i, rest) in [0.35, 0.73, 1., 0.62, 0.34].into_iter().enumerate() {
         let k = if moving { rest * (0.62 + 0.38 * (time * 5.2 + i as f32 * 1.7).sin()) } else { rest * 0.8 };
@@ -2694,4 +2696,20 @@ fn a_title_breaks_between_words_and_only_where_they_fit() {
         assert_eq!(fold(ui, title, 15., |low| if low < 25. { long } else { long - 10. }), None);
     });
     ctx.end_frame();
+}
+#[test]
+fn the_bars_ask_for_frames_only_while_they_are_watched() {
+    use rust_glass::input::Event;
+    let mut ctx = Context::new();
+    let mut next = |time: f64, focused: bool, playing: bool| {
+        ctx.begin_frame(vec2(100., 100.), 1., time, &[Event::Focus(focused)]);
+        region(&mut ctx, "page", rect(0., 0., 100., 100.), |ui| bars(ui, vec2(50., 50.), 15., playing));
+        let at = ctx.repaint_deadline();
+        ctx.end_frame();
+        at.map(|at| ((at - time) * 1000.).round())
+    };
+    assert_eq!(next(1., true, true), Some(125.), "no more often than the app draws while it plays");
+    assert_eq!(next(2., false, true), None, "another window is in use");
+    assert_eq!(next(3., true, true), Some(125.), "back again");
+    assert_eq!(next(4., true, false), None, "paused");
 }
