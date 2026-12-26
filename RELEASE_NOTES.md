@@ -1,10 +1,10 @@
-# Oxify 0.2.6
+# Oxify 0.2.8
 
-Adds the classic pre-2026 **Apple Music Red** palette as a built-in, offline-selectable color theme.
+Fixes the **Apple Music Red** color theme reverting to default after 2 seconds.
 
 ## What’s new
 
-- **Apple Music Red color theme:** Bundled `themes/apple-music-red.css` directly into the app under **Themes → Color themes**. Use it on top of the **Music**, **Liquid Glass**, or **Spotify** theme to get classic crimson-red (`#fa243c`) accents while keeping the official 2026 Music theme as default.
+- **Persistent Apple Music Red selection:** `themes_tick()` no longer treats bundled color themes without a disk file as deleted, so **Apple Music Red** stays active instead of reverting after 2 seconds.
 
 ## Updating
 

@@ -46,6 +46,9 @@ const BUNDLED_PALETTES: [(&str, &str); 1] = [
 fn is_bundled_palette(id: &str) -> bool {
     BUNDLED_PALETTES.iter().any(|p| p.0 == id)
 }
+fn bundled_palette(id: &str) -> Option<Theme> {
+    BUNDLED_PALETTES.iter().find(|p| p.0 == id).map(|(id, css)| Theme::read(id, &css.replace("\r\n", "\n")))
+}
 /// Pictures of Music for as long as the gallery has none of it. The test `pictures_of_the_themes` takes them.
 const MUSIC: [&[u8]; 5] = [
     include_bytes!("../../../assets/themes/music/1.jpg"),
@@ -280,7 +283,7 @@ fn gallery(bytes: &[u8]) -> Option<Vec<Rc<Theme>>> {
 /// The colors of a color theme that another theme names. This also works before the gallery is there.
 fn named(id: &str) -> CustomTheme {
     let shared = || gallery(&std::fs::read(copy_of_gallery()).ok()?)?.into_iter().find(|t| t.id == id).map(|t| (*t).clone());
-    let theme = Some(id).filter(|id| !id.is_empty()).and_then(|id| open(id).or_else(shared)).filter(|t| t.base.is_none());
+    let theme = Some(id).filter(|id| !id.is_empty()).and_then(|id| open(id).or_else(|| bundled_palette(id)).or_else(shared)).filter(|t| t.base.is_none());
     theme.map_or_else(Default::default, |t| t.colors.colors_only())
 }
 /// All that the files of these two themes change. The color theme takes the place of the colors that the
@@ -720,7 +723,7 @@ impl Desk {
         self.themes.checked = ctx.time;
         let ids = [self.extra.custom.clone(), self.extra.theme.clone(), Some(self.themes.palette.clone()).filter(|id| !id.is_empty())];
         let now = ids.clone().map(|id| id.and_then(|id| stamp(&file(&id))));
-        let gone = ids[..2].iter().zip(&now).find_map(|(id, now)| id.clone().filter(|_| now.is_none()));
+        let gone = ids[..2].iter().zip(&now).find_map(|(id, now)| id.clone().filter(|id| now.is_none() && !is_bundled_palette(id)));
         // The gallery may have the one that the theme names.
         if gone.is_some() || now[2].is_none() && self.themes.shown.is_some_and(|s| s[2].is_some()) {
             // Some editors take the file away for a moment when they save it.
@@ -749,7 +752,7 @@ impl Desk {
         let draft = self.themes.draft.as_ref().map(|d| d.0.clone());
         let read = |id: Option<&str>| {
             let Some(id) = id else { return Ok(None) };
-            let theme = draft.as_ref().filter(|t| t.id == id).map(|t| (**t).clone()).or_else(|| open(id));
+            let theme = draft.as_ref().filter(|t| t.id == id).map(|t| (**t).clone()).or_else(|| open(id)).or_else(|| bundled_palette(id));
             if theme.is_none() && file(id).exists() { Err(()) } else { Ok(theme) }
         };
         let (Ok(custom), Ok(colors)) = (read(self.extra.custom.as_deref()), read(self.extra.theme.as_deref())) else { return false };
@@ -1532,6 +1535,14 @@ mod tests {
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
     /// Their files are what a new theme starts from, so the numbers have to be true.
+    #[test]
+    fn bundled_palette_loads_without_disk_file() {
+        let theme = bundled_palette("apple-music-red").expect("bundled palette");
+        assert!(theme.base.is_none() && theme.has_colors());
+        assert_eq!(theme.colors.accent, Some(Color::hex(0xfa243c)));
+        let colors = named("apple-music-red");
+        assert_eq!(colors.accent, Some(Color::hex(0xfa243c)));
+    }
     #[test]
     fn the_official_themes_say_what_the_app_does() {
         for (id, skin, css) in OFFICIAL {
