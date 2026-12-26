@@ -3,15 +3,18 @@
 use crate::accessibility::Role;
 use crate::animation::Tuning;
 use crate::color::Color;
-use crate::context::{Context, Cursor, Id, Response, Sense};
+use crate::context::{Context, Cursor, Id, Order, Response, Sense};
 use crate::geometry::{Rect, Vec2, vec2};
 use crate::icon::Icon;
 use crate::material::Glass;
 use crate::text::{TextStyle, Weight};
 use crate::ui::{Ui, Widget};
-use crate::widgets::popup::{popup, popup_presence, popup_progress};
+use crate::widgets::popup::{PopupFrom, popup, popup_cover, popup_presence, popup_progress, popup_shown};
 use crate::widgets::press::PressEffect;
-use crate::widgets::scroll::ScrollArea;
+use crate::widgets::scroll::{ScrollArea, restore_scroll_offset};
+
+/// Height of a [`MenuItem`].
+const ITEM: f32 = 36.0;
 
 /// Row inside a menu.
 pub struct MenuItem<'a> {
@@ -52,7 +55,7 @@ impl<'a> MenuItem<'a> {
 impl Widget for MenuItem<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let w = ui.available_width();
-        let mut r = ui.allocate_response(vec2(w, 36.0), Sense::Click);
+        let mut r = ui.allocate_response(vec2(w, ITEM), Sense::Click);
         ui.focusable(r.id);
         if let Some(n) = ui.access(r.id, Role::MenuItem, r.rect) {
             n.label(self.label);
@@ -170,20 +173,37 @@ impl<'a> MenuButton<'a> {
             n.label(if has_text { self.label } else { self.icon.map_or("Menu", Icon::name) }).expanded(open);
         }
         let t = popup_progress(ui.ctx, r.id);
+        let shown = popup_shown(ui.ctx, r.id);
         let gel = PressEffect::update(ui.ctx, &r, 1.0);
         let fade = 1.0 - popup_presence(t);
         let mut s = ui.surface;
         let corner = ui.ctx.theme.control_corner;
-        if ui.surface.is_glass() {
+        // The glass of the button becomes the menu: while the menu is shown
+        // the popup draws it, starting from the shape and look of the button.
+        // A button drawn as a fill on glass is lifted into the glass of the
+        // menu as it sets off, and comes back as the menu lands.
+        let from = if ui.surface.is_glass() {
             let c = s.fill_color();
-            ui.painter().fill(gel.rect, corner, c.fade(fade * (1.0 + 0.5 * gel.hover)));
+            let lifted = 1.0 - popup_cover(ui.ctx, r.id);
+            ui.painter().fill(gel.rect, corner, c.fade(lifted * (1.0 + 0.5 * gel.hover)));
+            PopupFrom::Fill { rect: gel.rect, corner }
         } else {
             let mut g = Glass::new(gel.rect, corner, ui.ctx.theme.regular);
-            s = ui.ctx.prepare_glass(r.id, &mut g, true).surface();
+            let a = ui.ctx.prepare_glass(r.id, &mut g, true);
+            s = a.surface();
             gel.apply(&mut g);
-            g.presence = fade;
-            ui.painter().glass(&g);
-        }
+            if !shown {
+                ui.painter().glass(&g);
+            }
+            PopupFrom::Glass { rect: gel.rect, corner, material: g.material, darkness: a.darkness, glow: g.glow }
+        };
+        ui.focus_ring(r.id, gel.rect, corner);
+        let width = self.width.max(gel.rect.width());
+        popup(ui.ctx, r.id, from, width, f);
+
+        // The label sits on the glass. While the menu has the glass, the
+        // label is drawn on top of it, so it stays sharp as the menu flows
+        // back into the button, as on iOS.
         let c = s.text_color().fade(fade);
         let content = l.size.x + iw + gap + cw;
         let k = gel.scale;
@@ -194,7 +214,16 @@ impl<'a> MenuButton<'a> {
         };
         let cy = gel.rect.center().y;
         let sec = s.secondary_color().fade(fade);
-        let mut p = ui.painter();
+        let mut p = if shown {
+            let (clip, mask, opacity) = (ui.clip, ui.mask, ui.opacity);
+            let layer = ui.ctx.layer(r.id.with("popup"), Order::Popup);
+            let mut p = ui.ctx.painter(layer, clip);
+            p.mask = mask;
+            p.opacity = opacity;
+            p
+        } else {
+            ui.painter()
+        };
         if let Some(i) = self.icon {
             p.icon(vec2(x + iw * k * 0.5, cy), 17.0 * k, i, c);
             x += (iw + gap) * k;
@@ -205,10 +234,6 @@ impl<'a> MenuButton<'a> {
         if self.chevron {
             p.icon(vec2(gel.rect.max.x - 18.0, cy), 15.0, Icon::ChevronsUpDown, sec);
         }
-        ui.focus_ring(r.id, gel.rect, corner);
-        let anchor = gel.rect;
-        let width = self.width.max(anchor.width());
-        popup(ui.ctx, r.id, anchor, width, f);
         r
     }
 }
@@ -232,7 +257,8 @@ impl<'a> ComboBox<'a> {
         self.width = width;
         self
     }
-    /// Caps the height of the option list; longer lists scroll inside it.
+    /// Caps the height of the option list; longer lists scroll inside it and
+    /// open at the selected option.
     pub fn max_height(mut self, height: f32) -> Self {
         self.max_height = Some(height);
         self
@@ -244,6 +270,7 @@ impl<'a> ComboBox<'a> {
         let label = self.options.get(now).copied().unwrap_or("");
         let mut pick = None;
         let max_height = self.max_height;
+        let placed = ui.make_id("combo-placed");
         let r =
             MenuButton::new(label).chevron().min_width(self.width).menu_width(self.width).show(ui, |ui| {
                 let mut draw = |ui: &mut Ui| {
@@ -254,6 +281,13 @@ impl<'a> ComboBox<'a> {
                     }
                 };
                 if let Some(height) = max_height {
+                    if !ui.ctx.get::<bool>(placed) {
+                        ui.ctx.set(placed, true);
+                        let row = ITEM + ui.spacing;
+                        let end = self.options.len() as f32 * row - ui.spacing - height;
+                        let at = now as f32 * row - (height - ITEM) * 0.5;
+                        restore_scroll_offset(ui, "combo-options", vec2(0.0, at.min(end).max(0.0)));
+                    }
                     ScrollArea::new()
                         .id("combo-options")
                         .height(height)
@@ -264,6 +298,9 @@ impl<'a> ComboBox<'a> {
                     draw(ui);
                 }
             });
+        if !popup_shown(ui.ctx, r.id) {
+            ui.ctx.set(placed, false);
+        }
         if let Some(i) = pick {
             ui.ctx.set_popup(r.id, false);
             *self.selected = i;
@@ -282,7 +319,7 @@ pub fn context_menu(ctx: &mut Context, target: &Response, width: f32, f: impl Fn
         ctx.set_popup(id, true);
     }
     let at: Vec2 = ctx.get(id);
-    popup(ctx, id, Rect::from_center_size(at, Vec2::splat(18.0)), width, f);
+    popup(ctx, id, PopupFrom::Point(at), width, f);
 }
 
 #[cfg(test)]
@@ -327,6 +364,73 @@ mod tests {
         frames(&mut ctx, &rest);
         let slide = [Event::PointerMoved(first.center()), Event::PointerDown, Event::PointerMoved(third.center()), Event::PointerUp];
         assert_eq!(frames(&mut ctx, &slide), 2);
+    }
+
+    #[test]
+    fn a_long_list_opens_at_what_is_selected() {
+        let names: Vec<String> = (0..40).map(|i| format!("Item {i}")).collect();
+        let options: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (mut ctx, mut selected) = (Context::new(), 0);
+        ctx.set_accessibility(true);
+        for want in [0, 20, 39] {
+            selected = want;
+            let mut frames = |ctx: &mut Context, events: &[Event]| {
+                for ev in events {
+                    ctx.begin_frame(vec2(400.0, 400.0), 1.0, ctx.time + 1.0 / 60.0, std::slice::from_ref(ev));
+                    region(ctx, "page", crate::geometry::rect(0.0, 0.0, 400.0, 400.0), |ui| {
+                        ComboBox::new(&mut selected, &options).max_height(180.0).show(ui);
+                    });
+                    ctx.end_frame();
+                }
+            };
+            let rest = vec![Event::Focus(true); 90];
+            frames(&mut ctx, &rest);
+            frames(&mut ctx, &[Event::PointerMoved(vec2(60.0, 15.0)), Event::PointerDown, Event::PointerUp]);
+            frames(&mut ctx, &rest);
+            let at = |ctx: &Context, i: usize| {
+                let label = format!("Item {i}");
+                ctx.access_nodes().iter().rfind(|n| n.role == Role::MenuItem && n.label == label).unwrap().rect
+            };
+            let (row, first) = (at(&ctx, want), at(&ctx, 0));
+            assert!(row.min.y > 0.0 && row.max.y < 240.0, "{want}: {row:?}");
+            // The wheel moves it from there, and it stays where the hand left it.
+            frames(&mut ctx, &[Event::PointerMoved(row.center()), Event::Scroll(vec2(0.0, if want == 0 { -72.0 } else { 72.0 }))]);
+            frames(&mut ctx, &rest);
+            assert!((at(&ctx, 0).min.y - first.min.y).abs() > 40.0, "{want}: the list scrolls");
+            frames(&mut ctx, &[Event::Key(Key::Escape)]);
+            frames(&mut ctx, &rest);
+        }
+    }
+
+    #[test]
+    fn a_combo_box_and_its_menu_are_one_piece_of_glass() {
+        let (mut ctx, mut selected) = (Context::new(), 0);
+        let mut frame = |ctx: &mut Context, ev: &[Event]| {
+            ctx.begin_frame(vec2(400.0, 400.0), 1.0, ctx.time + 1.0 / 120.0, ev);
+            region(ctx, "page", crate::geometry::rect(0.0, 0.0, 400.0, 400.0), |ui| {
+                ComboBox::new(&mut selected, &["One", "Two", "Three"]).show(ui);
+            });
+            ctx.end_frame();
+            // What only blurs an overlay that forms is painted as glass too.
+            let glass = ctx.paint.data.glasses.iter().filter(|g| g.inner_amount > 0.0);
+            glass.map(|g| (ctx.paint.data.gshapes[g.shape_start as usize].half, g.opacity)).collect::<Vec<_>>()
+        };
+        let rest = frame(&mut ctx, &[]);
+        assert_eq!(rest.len(), 1);
+        let shut = rest[0].0;
+        for ev in [Event::PointerMoved(vec2(60.0, 15.0)), Event::PointerDown, Event::PointerUp] {
+            frame(&mut ctx, &[ev]);
+        }
+        let mut tallest: f32 = 0.0;
+        for n in 0..240 {
+            let press = if n == 120 { vec![Event::Key(Key::Escape)] } else { vec![] };
+            let glass = frame(&mut ctx, &press);
+            assert!(glass.len() == 1 && glass[0].1 > 0.99, "frame {n}: {glass:?}");
+            tallest = tallest.max(glass[0].0[1] * 2.0);
+        }
+        assert!(tallest > 110.0, "it opens");
+        assert_eq!(frame(&mut ctx, &[])[0].0, shut, "and is the same button again");
+        assert!(!ctx.wants_repaint());
     }
 
     #[test]

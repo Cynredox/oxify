@@ -15,6 +15,7 @@ pub mod export_audio;
 pub mod local_files;
 pub mod login;
 pub mod lyrics;
+mod lyrics_timing;
 pub mod mix;
 pub mod ogg_tag;
 pub mod pathfinder;

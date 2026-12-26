@@ -153,6 +153,15 @@ pub struct BrowseCard {
     pub art: ImageSet,
 }
 
+/// What a tile of Browse opens: shelves of lists, and the pages below it.
+#[derive(Clone, Debug, Default)]
+pub struct GenrePage {
+    pub title: String,
+    pub color: Option<u32>,
+    pub shelves: Vec<HomeSection>,
+    pub more: Vec<BrowseCard>,
+}
+
 #[derive(Clone, Debug)]
 pub enum TopResult {
     Card(Card),
@@ -1141,6 +1150,21 @@ fn parse_recent_entity(wrapper: &Value) -> Option<Card> {
     })
 }
 
+/// Adds a shelf, or its cards to the one of that name after the first `skip`. Spotify sends some
+/// names twice, and a page tells its shelves apart by them.
+fn add_shelf(shelves: &mut Vec<HomeSection>, skip: usize, new: HomeSection) {
+    match shelves.iter_mut().skip(skip).find(|s| s.title == new.title) {
+        Some(shelf) => {
+            for c in new.cards {
+                if shelf.cards.iter().all(|o| o.uri != c.uri) {
+                    shelf.cards.push(c)
+                }
+            }
+        }
+        None => shelves.push(new),
+    }
+}
+
 pub fn parse_home(v: &Value) -> HomeData {
     let root = v.pointer("/data/home").unwrap_or(&Value::Null);
     let greeting = root
@@ -1212,11 +1236,8 @@ pub fn parse_home(v: &Value) -> HomeData {
                 }
             }
             if !cards.is_empty() {
-                sections.push(HomeSection {
-                    title,
-                    subtitle,
-                    cards,
-                });
+                // The first one is the grid at the top, which has no name.
+                add_shelf(&mut sections, 1, HomeSection { title, subtitle, cards });
             }
         }
     }
@@ -1227,46 +1248,47 @@ pub fn parse_home(v: &Value) -> HomeData {
     }
 }
 
+fn browse_cards(items: &[Value], out: &mut Vec<BrowseCard>) {
+    for it in items {
+        let content = it.get("content").unwrap_or(it);
+        let rep = match content
+            .pointer("/data/data/cardRepresentation")
+            .or_else(|| content.pointer("/data/cardRepresentation"))
+        {
+            Some(r) => r,
+            None => continue,
+        };
+        let title = rep
+            .pointer("/title/transformedLabel")
+            .and_then(|t| t.as_str())
+            .unwrap_or("")
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let color = rep
+            .pointer("/backgroundColor/hex")
+            .and_then(|h| h.as_str())
+            .and_then(parse_hex_color)
+            .unwrap_or(0x3B3B5C);
+        let art = image_set_from_sources(rep.get("artwork").unwrap_or(&Value::Null));
+        let uri = it
+            .get("uri")
+            .and_then(|u| u.as_str())
+            .or_else(|| content.get("uri").and_then(|u| u.as_str()))
+            .unwrap_or("")
+            .to_string();
+        out.push(BrowseCard {
+            uri,
+            title,
+            color,
+            art,
+        });
+    }
+}
+
 pub fn parse_browse(v: &Value) -> Vec<BrowseCard> {
     let mut out = Vec::new();
-    let push_from_items = |items: &[Value], out: &mut Vec<BrowseCard>| {
-        for it in items {
-            let content = it.get("content").unwrap_or(it);
-            let rep = match content
-                .pointer("/data/data/cardRepresentation")
-                .or_else(|| content.pointer("/data/cardRepresentation"))
-            {
-                Some(r) => r,
-                None => continue,
-            };
-            let title = rep
-                .pointer("/title/transformedLabel")
-                .and_then(|t| t.as_str())
-                .unwrap_or("")
-                .to_string();
-            if title.is_empty() {
-                continue;
-            }
-            let color = rep
-                .pointer("/backgroundColor/hex")
-                .and_then(|h| h.as_str())
-                .and_then(parse_hex_color)
-                .unwrap_or(0x3B3B5C);
-            let art = image_set_from_sources(rep.get("artwork").unwrap_or(&Value::Null));
-            let uri = it
-                .get("uri")
-                .and_then(|u| u.as_str())
-                .or_else(|| content.get("uri").and_then(|u| u.as_str()))
-                .unwrap_or("")
-                .to_string();
-            out.push(BrowseCard {
-                uri,
-                title,
-                color,
-                art,
-            });
-        }
-    };
     if let Some(sections) = v
         .pointer("/data/browseStart/sections/items")
         .and_then(|s| s.as_array())
@@ -1277,11 +1299,40 @@ pub fn parse_browse(v: &Value) -> Vec<BrowseCard> {
                 .or_else(|| s.pointer("/data/sectionItems/items"))
                 .and_then(|i| i.as_array())
             {
-                push_from_items(items, &mut out);
+                browse_cards(items, &mut out);
             }
         }
     }
     out
+}
+
+pub fn parse_genre(v: &Value) -> Option<GenrePage> {
+    let label = |v: &Value| v.pointer("/title/transformedLabel").and_then(Value::as_str).unwrap_or_default().to_string();
+    let root = v.pointer("/data/browse").filter(|b| b.get("sections").is_some())?;
+    let head = root.get("header")?;
+    let mut page = GenrePage {
+        title: label(head),
+        color: head.pointer("/color/hex").and_then(Value::as_str).and_then(parse_hex_color),
+        ..Default::default()
+    };
+    for section in root.pointer("/sections/items").and_then(Value::as_array)? {
+        let Some(items) = section.pointer("/sectionItems/items").and_then(Value::as_array) else {
+            continue;
+        };
+        browse_cards(items, &mut page.more);
+        let cards: Vec<Card> = items.iter().filter_map(|i| parse_card(i.get("content")?)).collect();
+        let mut title = label(section.get("data").unwrap_or(&Value::Null));
+        if title.is_empty() {
+            title = page.title.clone()
+        }
+        if cards.is_empty() {
+            continue;
+        }
+        add_shelf(&mut page.shelves, 0, HomeSection { title, subtitle: String::new(), cards });
+    }
+    let mut seen = std::collections::HashSet::new();
+    page.more.retain(|c| seen.insert(c.uri.clone()));
+    Some(page)
 }
 
 /// Finds the first image `sources` set anywhere inside a nested value.
@@ -2007,6 +2058,14 @@ pub async fn load_home_tz(
 pub async fn load_browse(pf: &Pathfinder) -> Result<Vec<BrowseCard>, SpotifyError> {
     let v = pf.browse_all().await?;
     Ok(parse_browse(&v))
+}
+
+pub async fn load_genre(pf: &Pathfinder, uri: &str) -> Result<GenrePage, SpotifyError> {
+    let v = pf.browse_page(uri).await?;
+    parse_genre(&v).ok_or_else(|| SpotifyError::Status {
+        status: 404,
+        body: "browsePage returned no page".into(),
+    })
 }
 
 pub async fn load_search(pf: &Pathfinder, query: &str) -> Result<SearchData, SpotifyError> {
@@ -3513,6 +3572,45 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn genre_has_shelves_and_pages_below() {
+        let list = |id: &str| json!({"uri": id, "content": {"__typename": "PlaylistResponseWrapper", "data": {"__typename": "Playlist", "uri": id, "name": id}}});
+        let tile = |id: &str| json!({"uri": id, "content": {"__typename": "BrowseSectionContainerWrapper", "data": {"__typename": "BrowseSectionContainer", "data": {"cardRepresentation": {"title": {"transformedLabel": id}, "backgroundColor": {"hex": "#1f1f1f"}, "artwork": null}}}}});
+        let section = |title: Value, items: Vec<Value>| json!({"data": {"title": title}, "sectionItems": {"items": items}});
+        let page = parse_genre(&json!({"data": {"browse": {
+            "header": {"title": {"transformedLabel": "Jazz"}, "color": {"hex": "#DC148C"}},
+            "sections": {"items": [
+                section(Value::Null, vec![list("spotify:playlist:a")]),
+                section(json!({"transformedLabel": "New"}), vec![list("spotify:playlist:b"), json!({"uri": "spotify:page:x", "content": {"__typename": "UnknownType"}})]),
+                section(json!({"transformedLabel": "Empty"}), vec![json!({"uri": "spotify:page:y", "content": {"__typename": "UnknownType"}})]),
+                section(Value::Null, vec![list("spotify:playlist:c")]),
+                section(json!({"transformedLabel": "Browse all"}), vec![tile("spotify:page:p"), tile("spotify:page:p"), tile("spotify:page:q")]),
+            ]},
+        }}})).expect("a page");
+        assert_eq!((page.title.as_str(), page.color), ("Jazz", Some(0xDC148C)));
+        let shelves: Vec<_> = page.shelves.iter().map(|s| (s.title.as_str(), s.cards.len())).collect();
+        assert_eq!(shelves, [("Jazz", 2), ("New", 1)]);
+        assert_eq!(page.more.iter().map(|c| c.uri.as_str()).collect::<Vec<_>>(), ["spotify:page:p", "spotify:page:q"]);
+        assert!(parse_genre(&json!({"data": {"browse": {"__typename": "GenericError"}}})).is_none());
+    }
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "Uses a signed-in Spotify session"]
+    async fn live_genres() {
+        let session = crate::AuthSession::from_default().await.ok().unwrap();
+        let pf = Pathfinder::new(ApiClient::from_session(&session));
+        let all = load_browse(&pf).await.unwrap();
+        let mut bare = Vec::new();
+        for c in &all {
+            let g = load_genre(&pf, &c.uri).await.unwrap_or_else(|e| panic!("{} {}: {e}", c.title, c.uri));
+            println!("{}: {:?}, {} below", g.title, g.shelves.iter().map(|s| (s.title.as_str(), s.cards.len())).collect::<Vec<_>>(), g.more.len());
+            if g.shelves.is_empty() && g.more.is_empty() {
+                bare.push(&c.title)
+            }
+        }
+        println!("{} pages, with nothing: {bare:?}", all.len());
+        assert!(bare.len() * 5 < all.len());
+    }
+
+    #[test]
     fn best_url_only_rewrites_known_addresses() {
         let best = |url: &str| ImageSet { sources: vec![ImageSource { url: url.into(), width: None, height: None }] }.best_url();
         let hash = "2c5b24ecfa39523a75c993c4";
@@ -3580,6 +3678,24 @@ mod tests {
             cards[2].art.pick(300).as_deref(),
             Some("https://misc.scdn.co/liked-songs/liked-songs-300.png")
         );
+    }
+
+    #[test]
+    fn home_shelves_of_one_name_are_one() {
+        let shelf = |title: Option<&str>, ids: &[&str]| {
+            let cards: Vec<_> = ids.iter().map(|id| json!({"content": {"__typename": "AlbumResponseWrapper", "data": {"__typename": "Album", "uri": format!("spotify:album:{id}"), "name": id}}})).collect();
+            json!({"data": {"title": title.map(|t| json!({"transformedLabel": t}))}, "sectionItems": {"items": cards}})
+        };
+        let items = [
+            shelf(None, &["a", "b"]),
+            shelf(Some("Recommended for today"), &["a", "c"]),
+            shelf(Some("Recents"), &["a"]),
+            shelf(Some("Recommended for today"), &["c", "d"]),
+            shelf(None, &["e"]),
+        ];
+        let home = parse_home(&json!({"data": {"home": {"sectionContainer": {"sections": {"items": items}}}}}));
+        let got: Vec<_> = home.sections.iter().map(|s| (s.title.as_str(), s.cards.iter().map(|c| c.title.as_str()).collect::<String>())).collect();
+        assert_eq!(got, [("Listen now", "ab".into()), ("Recommended for today", "acd".into()), ("Recents", "a".into()), ("Listen now", "e".to_string())]);
     }
 
     #[test]

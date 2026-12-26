@@ -260,8 +260,6 @@ const ROW_H: f32 = 38.;
 const DIVIDER_H: f32 = 9.;
 const MENU_PAD: f32 = 10.;
 const PICK_W: f32 = 300.;
-/// Size of the drop that a menu under the pointer grows from.
-const DROP: f32 = 28.;
 
 enum PickAction {
     Back,
@@ -650,16 +648,14 @@ impl Desk {
                     }
                     _ => u.clone(),
                 };
-                list.push(Entry::new(
-                    Icon::Play,
-                    tr("Play"),
-                    Do::Play(Route::item(&u)),
-                ));
-                list.push(Entry::new(
-                    Icon::ChevronRight,
-                    tr("Open"),
-                    Do::Open(Route::item(&u)),
-                ));
+                let route = if u.starts_with("spotify:author:") {
+                    Route::Search(name.clone())
+                } else {
+                    let route = Route::link(&u).filter(|r| matches!(r, Route::Genre(_))).unwrap_or_else(|| Route::item(&u));
+                    list.push(Entry::new(Icon::Play, tr("Play"), Do::Play(route.clone())));
+                    route
+                };
+                list.push(Entry::new(Icon::ChevronRight, tr("Open"), Do::Open(route)));
                 if let Some(i) = item {
                     list.push(Entry::new(
                         Icon::Pin,
@@ -1121,7 +1117,7 @@ impl Desk {
         let mut plain_hover = false;
         let shown = picture(&entries);
         let id = Id::new(("options", self.v.menu_time.to_bits()));
-        let anchor = self.v.menu_anchor.unwrap_or_else(|| Rect::from_center_size(self.v.menu_pos, Vec2::splat(DROP)));
+        let from = self.v.menu_anchor.map_or(PopupFrom::Point(self.v.menu_pos), PopupFrom::from);
         let content = |ui: &mut Ui| {
                 if dialog && closing || close {
                     freeze_menu(ui);
@@ -1352,8 +1348,9 @@ impl Desk {
                                     Weight::Medium,
                                     text_color,
                                 );
-                                // A pointer that only lies there does not argue with the keyboard.
-                                let still = ui.ctx.key_focus().is_some() && ui.ctx.input.delta == Vec2::ZERO;
+                                // A pointer that only lies there does not argue with the keyboard, and lines
+                                // that pass under it while the menu grows open nothing.
+                                let still = ui.ctx.input.delta == Vec2::ZERO;
                                 if r.hovered && !still {
                                     if let Some(kind) = entry.submenu.clone() {
                                         open_sub = Some((kind, b, r.id));
@@ -1381,7 +1378,7 @@ impl Desk {
                 .padding(pad)
                 .corner(24.)
                 .show(ctx, content)
-        } else if (Bubble { id, anchor, full: area, open: !closing, pad }).show(ctx, content).is_none() {
+        } else if (Bubble { id, from, full: area, open: !closing, pad }).show(ctx, content).is_none() {
             self.v.menu_exit = None;
             ctx.request_repaint();
             return;
@@ -1435,7 +1432,7 @@ impl Desk {
             let mark = ctx.focus_mark();
             let bubble = Bubble {
                 id: Id::new(("submenu", self.v.submenu_time.to_bits())),
-                anchor: self.v.submenu_anchor,
+                from: self.v.submenu_anchor.into(),
                 full: Rect::from_min_size(pos, size),
                 open: !closing && !self.v.submenu_leaves,
                 pad: MENU_PAD,
@@ -1957,7 +1954,7 @@ fn submenu_divider(ui: &mut Ui, label: &str, danger: bool) -> bool {
 fn freeze_menu(ui: &mut Ui) {
     ui.enabled = false;
     // Cancel rust-glass's disabled tint; the panel already fades its contents.
-    ui.opacity /= 0.4;
+    ui.opacity /= OFF;
 }
 
 fn sign_out_dialog(

@@ -302,6 +302,7 @@ impl Desk {
         player.send(PlayerCommand::SetOutput(extra.output.clone()));
         player.set_auto_advance(prefs.auto_advance);
         player.set_blocked_artists(extra.blocked_artists.clone());
+        player.set_transpose(extra.transpose.clone());
         player.set_shuffle(prefs.shuffle);
         player.set_repeat(match prefs.repeat.as_str() {
             "track" => RepeatMode::Track,
@@ -337,6 +338,7 @@ impl Desk {
             pace: Default::default(),
             jobs,
             rx,
+            waiting: Default::default(),
             player,
             audio: audio.clone(),
             local: audio,
@@ -640,9 +642,10 @@ impl Desk {
         }
     }
     pub fn switch(&mut self, r: Route) {
+        // The page that is left lies under the lyrics or the big player. It does not show up again
+        // only to go.
+        let covered = self.v.expanded || css::spotify() && self.v.pane == Pane::Lyrics;
         self.v.menu = None;
-        self.v.strip_drag = None;
-        self.v.strip_inertia = None;
         self.v.selecting = false;
         self.v.selected_tracks.clear();
         self.v.selection_uri.clear();
@@ -668,6 +671,12 @@ impl Desk {
             .v
             .next_transition
             .take()
+            .filter(|t| !covered || match t {
+                Transition::None => true,
+                // A cover may still fly in from the library.
+                Transition::Morph => self.v.cover_morph.as_ref().is_some_and(|m| !m.reverse),
+                _ => false,
+            })
             .unwrap_or(Transition::Reveal);
         if !(matches!(transition, Transition::None)
             && matches!((&old_route, &r), (Route::Home(_), Route::Home(_))))
@@ -685,7 +694,8 @@ impl Desk {
         if matches!(
             transition,
             Transition::Slide(_) | Transition::SlideX(_) | Transition::Morph | Transition::Unfold
-        ) {
+        ) && !covered
+        {
             self.v.prev_route = Some(old_route.clone());
             self.v.prev_page = old_page;
         } else {
@@ -1608,6 +1618,9 @@ impl Desk {
             }
             return;
         }
+        // A genre is no list itself.
+        let list = self.pages.get(&r).and_then(|p| p.first_list()).and_then(Route::link);
+        let r = list.unwrap_or(r);
         self.dj.cancel();
         if self.audio.is_context_active(r.uri()) && self.audio.error.is_none() {
             self.toggle();
@@ -1658,6 +1671,13 @@ impl Desk {
         self.v.pending_play = None;
         self.v.restore = None;
         let p = self.pages.get(&r).cloned();
+        if let Some(list) = p.as_deref().and_then(Page::first_list) {
+            // It may have been playing before anyone knew that the genre begins with it.
+            if !self.playing(list) {
+                self.play_route(ctx, r)
+            }
+            return;
+        }
         let data = match p.as_deref() {
             Some(Page::List(l)) => Some((
                 l.title.clone(),
@@ -1705,7 +1725,20 @@ impl Desk {
             )
         }
     }
+    /// Pictures are as large as they are shown, and would wait in memory for a window that is closed.
+    pub fn drop_pictures(&mut self) {
+        if !self.art.away {
+            return;
+        }
+        while let Ok(event) = self.rx.try_recv() {
+            match event {
+                Event::Art(url, ..) => self.art.forget(&url),
+                event => self.waiting.push_back(event),
+            }
+        }
+    }
     pub fn tick(&mut self, ctx: &mut Context) {
+        self.art.away = false;
         self.themes_tick(ctx);
         #[cfg(windows)]
         setup::handoff(ctx, &mut self.setup_child);
@@ -1754,7 +1787,7 @@ impl Desk {
         };
         ctx.theme.reduce_motion = self.extra.reduce;
         for _ in 0..10 {
-            let Ok(evt) = self.rx.try_recv() else { break };
+            let Some(evt) = self.waiting.pop_front().or_else(|| self.rx.try_recv().ok()) else { break };
             match evt {
                 Event::Outputs(list) => self.v.outputs = Some(list),
                 Event::Account(plan, market) => {

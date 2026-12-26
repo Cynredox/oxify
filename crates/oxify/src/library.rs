@@ -287,6 +287,84 @@ impl Desk {
             self.save()
         }
     }
+    /// Highlights the library panel while a saveable card is dragged and saves it on drop.
+    pub fn library_drop_target(&mut self, ctx: &mut Context, shelf: Rect, corner: f32) {
+        let dragged = ctx.dragged::<LibraryItem>();
+        let over = ctx.drag_over::<LibraryItem>(shelf);
+        self.v.library_drop_over = over;
+        let hint = ctx.animate_bool(Id::new("library-drop-hint"), dragged.is_some(), Tuning::SNAP).clamp(0., 1.);
+        let hot = ctx.animate_bool(Id::new("library-drop-over"), over, Tuning::SNAP).clamp(0., 1.);
+        if hint > 0.005 || hot > 0.005 {
+            let layer = ctx.layer(Id::new("library-drop"), Order::Bar);
+            let mut p = ctx.painter(layer, shelf.expand(4.));
+            let accent = accent_color();
+            if hot > 0.005 {
+                p.fill(shelf, corner, accent.fade(0.12 * hot));
+            }
+            p.stroke(shelf, corner, lerp(1.5, 2.0, hot), accent.fade(0.28 * hint + 0.52 * hot));
+        }
+        if let Some(item) = ctx.take_drop::<LibraryItem>(shelf) {
+            self.v.library_drop_over = false;
+            if self.saved(&item.uri) {
+                ctx.toast(
+                    Some(Icon::Check),
+                    if item.kind == LibraryKind::Artist {
+                        tr("Following|done")
+                    } else {
+                        tr("Saved to Your Library")
+                    },
+                );
+            } else {
+                self.change(ctx, changes::Change::Save(item, true));
+            }
+        }
+    }
+    /// Floating preview that follows the pointer while a saveable card is dragged.
+    pub fn drag_preview(&mut self, ctx: &mut Context) {
+        let Some(item) = ctx.dragged::<LibraryItem>() else { return };
+        let Some(p) = ctx.input.pointer else { return };
+        ctx.cursor = rust_glass::context::Cursor::Grab;
+        let s = ctx.screen;
+        let w = 236f32.min((s.width() - 16.).max(140.));
+        let h = 56.;
+        let x = (p.x + 14.).clamp(s.left() + 8., (s.right() - w - 8.).max(s.left() + 8.));
+        let y = (p.y - h * 0.5).clamp(s.top() + 8., (s.bottom() - h - 8.).max(s.top() + 8.));
+        let a = rect(x, y, w, h);
+        let already = self.saved(&item.uri);
+        let over = self.v.library_drop_over;
+        let layer = ctx.layer(Id::new("library-drag-preview"), Order::Tooltip);
+        let mut ui = Ui::new(ctx, layer, Id::new("library-drag-preview"), a);
+        if css::spotify() {
+            let edge = if over { accent_color().fade(0.85) } else { Color::white(0.18) };
+            ui.painter().fill(a, 10., spotify::card_color());
+            ui.painter().stroke(a, 10., 1.2, edge);
+        } else {
+            let mut g = rust_glass::material::Glass::new(a, Corner::Radius(16.), ui.ctx.theme.thick);
+            ui.ctx.prepare_glass(Id::new("library-drag-glass"), &mut g, true);
+            ui.painter().glass(&g);
+            if over {
+                ui.painter().stroke(a, 16., 1.5, accent_color().fade(0.75));
+            }
+        }
+        self.cover(&mut ui, sub(a, 9., 9., 38., 38.), &item.art, item.kind == LibraryKind::Artist, item_icon(&item));
+        text(&mut ui, sub(a, 56., 9., w - 92., 20.), item_title(&item.uri, &item.name), 13.5, Weight::Semibold, WHITE);
+        let (status, status_color) = if already {
+            (if item.kind == LibraryKind::Artist { tr("Following|done") } else { tr("Saved to Your Library") }.to_string(), accent_color())
+        } else if over {
+            (if item.kind == LibraryKind::Artist { tr("Follow") } else { tr("Save") }.to_string(), accent_color())
+        } else if item.subtitle.is_empty() {
+            (tr("Your Library").to_string(), MUTED)
+        } else {
+            (i18n::subtitle(&item.subtitle), MUTED)
+        };
+        text(&mut ui, sub(a, 56., 29., w - 92., 18.), &status, 12., Weight::Regular, status_color);
+        let (ic, ic_color) = if already {
+            (Icon::Check, accent_color())
+        } else {
+            (Icon::Plus, if over { accent_color() } else { MUTED })
+        };
+        ui.painter().icon(vec2(a.right() - 22., a.center().y), 16., ic, ic_color);
+    }
     /// The library column: the places, everything saved, and the settings.
     pub fn shelf(&mut self, ui: &mut Ui) {
         let a = ui.available();
@@ -295,15 +373,16 @@ impl Desk {
         // the page.
         let tall = a.height() >= TALL;
         self.v.liked_apart = tall;
-        let mut y = 10.;
+        let round = self.nested(8., PLACE);
+        let mut y = if tall { 8. } else { 10. };
         if tall {
             self.place_rows(ui, sub(a, 8., y, a.width() - 16., PLACE * 5.));
             y += PLACE * 5. + 8.;
             let b = sub(a, 8., a.height() - PLACE - 8., a.width() - 16., PLACE);
             let on = self.route == Route::Settings;
             let t = ui.ctx.animate_bool(ui.make_id("settings-on"), on, Tuning::SNAP).clamp(0., 1.);
-            ui.painter().fill(b, 12., accent_color().fade(0.16 * t));
-            if place(ui, b, Icon::Gear, "Settings", on) {
+            ui.painter().fill(b, round, accent_color().fade(0.16 * t));
+            if place(ui, b, round, Icon::Gear, "Settings", on) {
                 self.visit(Route::Settings)
             }
         } else {
@@ -331,7 +410,7 @@ impl Desk {
         let whole = self.route == Route::library();
         if !tall {
             let t = ui.ctx.animate_bool(ui.make_id("library-on"), whole, Tuning::SNAP).clamp(0., 1.);
-            ui.painter().fill(b, 12., accent_color().fade(0.16 * t));
+            ui.painter().fill(b, round, accent_color().fade(0.16 * t));
         }
         self.library_line(ui, b, whole);
         y += PLACE + 6.;
@@ -350,7 +429,7 @@ impl Desk {
         // Whole pixels, so that all that moves keeps its distance.
         let ppp = ui.ctx.pixels_per_point;
         let gone = ((w - 92.) * t * ppp).round() / ppp;
-        let name = place_moved(ui, a, Icon::Books, "Library", whole, (!on, gone, 1. - smoothstep(0.1, 0.75, t)));
+        let name = place_moved(ui, a, self.nested(8., PLACE), Icon::Books, "Library", whole, (!on, gone, 1. - smoothstep(0.1, 0.75, t)));
         // The second click of a double click on the cross is not meant for the name that comes back.
         if name && t < 0.5 {
             self.visit(Route::library())
@@ -366,6 +445,10 @@ impl Desk {
             self.popup(ui.ctx, Menu::Create)
         }
     }
+    /// Corners of a line `inset` points inside a panel, around the same center as those of the panel.
+    fn nested(&self, inset: f32, height: f32) -> f32 {
+        (self.look.radius - inset).clamp(4., height * 0.5)
+    }
     /// The places as lines. The mark of the open one slides from line to line, and to the library
     /// below them.
     fn place_rows(&mut self, ui: &mut Ui, a: Rect) {
@@ -379,9 +462,10 @@ impl Desk {
         let y = ui.ctx.animate(ui.make_id("place-at"), to, Tuning::SNAP);
         let shown = ui.ctx.animate_bool(ui.make_id("place-shown"), at.is_some(), Tuning::SNAP).clamp(0., 1.);
         let mark = sub(a, 0., y, a.width(), PLACE);
-        ui.painter().fill(mark, 12., accent_color().fade(0.16 * shown));
+        let round = self.nested(8., PLACE);
+        ui.painter().fill(mark, round, accent_color().fade(0.16 * shown));
         for (n, (i, label, route)) in self.places().into_iter().enumerate().take(6).skip(1) {
-            if place(ui, sub(a, 0., (n - 1) as f32 * PLACE, a.width(), PLACE), i, label, at == Some(n)) {
+            if place(ui, sub(a, 0., (n - 1) as f32 * PLACE, a.width(), PLACE), round, i, label, at == Some(n)) {
                 self.visit(route)
             }
         }
@@ -489,11 +573,10 @@ impl Desk {
         let pad = if spare < 14. { 22. } else { spare.min(28.) };
         let widths: Vec<f32> = words.iter().map(|w| w + pad).collect();
         let at = flow(&widths, 4., a.width());
-        for (n, i) in shown.into_iter().enumerate() {
-            let on = self.v.kind == Some(i);
-            if chip(ui, ("kind", i), sub(a, at[n].0, at[n].1 as f32 * 32., widths[n], 28.), tr(KINDS[i]), size, on) {
-                self.v.kind = (!on).then_some(i)
-            }
+        let items: Vec<_> = shown.iter().enumerate().map(|(n, i)| (sub(a, at[n].0, at[n].1 as f32 * 32., widths[n], 28.), tr(KINDS[*i]))).collect();
+        let on = shown.iter().position(|i| self.v.kind == Some(*i));
+        if let Some(n) = ui.in_rect("kinds", a, |ui| choose(ui, Choices::Chips, &items, size, on)) {
+            self.v.kind = (on != Some(n)).then_some(shown[n])
         }
         28. + 32. * at.last().map_or(0, |p| p.1) as f32
     }
@@ -602,7 +685,8 @@ impl Desk {
         let plays = self.audio.is_context_active(route.as_ref().map_or(&i.uri, |r| r.uri()));
         let downloaded = i.kind == LibraryKind::Album && self.downloads.get(&i.uri).is_some();
         let flat = css::spotify();
-        ui.painter().fill(c, if flat { 6. } else { 12. }, Color::white(0.14 * t + 0.07 * h * (1. - t)));
+        let round = if flat { 6. } else { self.nested(8., PLACE) };
+        ui.painter().fill(c, round, Color::white(0.14 * t + 0.07 * h * (1. - t)));
         let color = if plays { accent_color() } else { WHITE };
         let line = item_line(i);
         match shape {
@@ -701,12 +785,13 @@ impl Desk {
         let a = ui.available();
         let at = sidebar_index(&self.route);
         self.v.liked_apart = true;
+        let round = self.nested((a.width() - 44.) * 0.5, 34.);
         let line = |ui: &mut Ui, y: f32, i: Icon, label: &'static str, on: bool| {
             let b = sub(a, a.width() * 0.5 - 22., y, 44., 34.);
             let (r, h) = hit(ui, label, b, tr(label));
             let t = ui.ctx.animate_bool(r.id.with("on"), on, Tuning::SNAP);
-            ui.painter().fill(b, 12., Color::white(0.07 * h * (1. - t)));
-            ui.painter().fill(b, 12., accent_color().fade(0.16 * t));
+            ui.painter().fill(b, round, Color::white(0.07 * h * (1. - t)));
+            ui.painter().fill(b, round, accent_color().fade(0.16 * t));
             ui.painter().icon(b.center(), 19., i, place_color(i, h, t));
             if r.hovered {
                 beside(ui, r.id, b, tr(label))
@@ -1548,6 +1633,7 @@ impl Desk {
             }
             draw_note(ui, &self.v.stream_note, if self.v.stream_note_at > 0. { ease } else { 1. });
         }
+        self.transpose_settings(ui);
         if !searching { group(ui, tr("Downloads")); }
         if let Some(b) = self.setting(ui, tr("Download quality")) {
             let mut quality = self.extra.download_quality.index();
@@ -1727,9 +1813,7 @@ impl Desk {
             )
         }
         if self.setting_switch(ui, tr("Spotify Connect (beta)"), !self.extra.no_connect) {
-            self.extra.no_connect ^= true;
-            self.connect.enable(!self.extra.no_connect);
-            self.save();
+            self.sync_devices(self.extra.no_connect)
         }
         if !self.extra.no_connect {
             note(ui, tr(&self.connect.status()));
@@ -1739,6 +1823,8 @@ impl Desk {
                     tr("Connect uses a private Spotify session, so Discord shows only Oxify."),
                 );
             }
+        } else {
+            note(ui, tr("Oxify plays on its own"))
         }
         if !searching { group(ui, tr("Appearance")); }
         if settings_hit_any(&q, &["Appearance", "Themes", "skin", "Spotify", "Liquid Glass", "interface", "Color themes"]) {
@@ -2314,12 +2400,12 @@ impl Desk {
     }
 }
 /// One line of the places. `label` is not translated yet.
-fn place(ui: &mut Ui, a: Rect, i: Icon, label: &'static str, on: bool) -> bool {
-    place_moved(ui, a, i, label, on, (true, 0., 1.))
+fn place(ui: &mut Ui, a: Rect, round: f32, i: Icon, label: &'static str, on: bool) -> bool {
+    place_moved(ui, a, round, i, label, on, (true, 0., 1.))
 }
 /// [`place`], with whether it can be pressed, how far its name has gone to the left, and how much of
 /// that can still be seen.
-fn place_moved(ui: &mut Ui, a: Rect, i: Icon, label: &'static str, on: bool, (live, gone, shown): (bool, f32, f32)) -> bool {
+fn place_moved(ui: &mut Ui, a: Rect, round: f32, i: Icon, label: &'static str, on: bool, (live, gone, shown): (bool, f32, f32)) -> bool {
     let id = ui.make_id(label);
     let (clicked, h, down) = if live {
         let (r, h) = hit(ui, label, a, tr(label));
@@ -2330,12 +2416,12 @@ fn place_moved(ui: &mut Ui, a: Rect, i: Icon, label: &'static str, on: bool, (li
         (false, h, down)
     };
     let t = ui.ctx.animate_bool(id.with("on"), on, Tuning::SNAP).clamp(0., 1.);
-    ui.painter().fill(a.shrink(down * 2.), 12., Color::white(0.07 * h * (1. - t)));
+    ui.painter().fill(a.shrink(down * 2.), round, Color::white(0.07 * h * (1. - t)));
     if shown > 0.001 {
         let (opacity, mask) = (ui.opacity, ui.mask);
         if gone > 0. {
             ui.opacity = opacity * shown;
-            ui.mask = ui.painter().add_mask(a, 12., false, rust_glass::paint::Feather { left: 12., ..Default::default() })
+            ui.mask = ui.painter().add_mask(a, round, false, rust_glass::paint::Feather { left: 12., ..Default::default() })
         }
         let b = a.translate(vec2(-gone, 0.));
         ui.painter().icon(vec2(b.left() + 22., b.center().y), 19. - down * 2., i, place_color(i, h, t));
@@ -2392,7 +2478,7 @@ fn control_width(ui: &Ui) -> f32 {
     (ui.available_width() * 0.47).clamp(190., 266.)
 }
 /// A settings line with a control of `size` points at its end.
-fn setting_row(ui: &mut Ui, label: &str, size: f32) -> Rect {
+pub fn setting_row(ui: &mut Ui, label: &str, size: f32) -> Rect {
     let w = ui.available_width();
     let l = ui.layout_text(label, &TextStyle::new(15.).weight(Weight::Medium).wrap(w - size - 35.));
     let a = row(ui, (l.size.y + 24.).max(48.).round());
@@ -2407,7 +2493,7 @@ fn setting_row(ui: &mut Ui, label: &str, size: f32) -> Rect {
 }
 
 /// A settings row with a hex label, color swatch and per-color reset.
-fn color_row(ui: &mut Ui, key: &'static str, label: &str, value: &mut Option<u32>, fallback: Color) -> bool {
+pub fn color_row(ui: &mut Ui, key: &'static str, label: &str, value: &mut Option<u32>, fallback: Color) -> bool {
     let control = setting_row(ui, label, 168.);
     let mut swatch = value.map(Color::hex).unwrap_or(fallback);
     let before = *value;
@@ -2419,9 +2505,13 @@ fn color_row(ui: &mut Ui, key: &'static str, label: &str, value: &mut Option<u32
         muted_color(),
     );
     let pick = rect(control.left() + 68., control.top() + 2., 46., 30.);
-    let changed = ui
-        .in_rect(("color-pick", key), pick, |ui| ui.add(ColorPicker::new(&mut swatch)))
-        .changed();
+    let r = ui.in_rect(("color-pick", key), pick, |ui| ui.add(ColorPicker::new(&mut swatch)));
+    ui.ctx.access_label(r.id, label);
+    if css::spotify() {
+        // Flat, a color like that of the line could not be seen.
+        ui.painter().stroke(r.rect, Corner::Capsule, 1., text_color().fade(0.2))
+    }
+    let changed = r.changed();
     if changed {
         *value = Some(swatch.to_hex() & 0xffffff);
     }

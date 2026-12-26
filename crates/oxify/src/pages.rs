@@ -3,7 +3,7 @@ use super::*;
 use changes::Change;
 use library::{readable, Rows};
 use menus::Menu;
-use rust_glass::widgets::scroll::{restore_scroll_offset, scroll_offset, scroll_position, scroll_to, set_scroll_offset};
+use rust_glass::widgets::scroll::{restore_scroll_offset, scroll_offset, scroll_position, scroll_to};
 use std::hash::Hash;
 
 /// Lines of a table get no longer than this on a very wide window.
@@ -17,6 +17,9 @@ const TIGHT_HEAD: f32 = 112.;
 const ENTRY: f32 = 58.;
 /// Below this width a page gives its covers up to keep names readable.
 pub const TIGHT: f32 = 440.;
+/// How long the parts of a page take to change places, and when the old one has left.
+const SWAP: f64 = 0.24;
+const LEFT: f64 = 0.26;
 const SEARCH_FILTERS: &[&str] = &[
     "All",
     "Tracks",
@@ -145,17 +148,7 @@ pub fn day(stamp: &str, year: bool) -> String {
         return String::new();
     }
     if i18n::current() != Language::English {
-        return if matches!(i18n::current(), Language::Spanish | Language::French) {
-            if year {
-                format!("{d:02}/{m:02}/{y}")
-            } else {
-                format!("{d:02}/{m:02}")
-            }
-        } else if year {
-            format!("{d:02}.{m:02}.{y}")
-        } else {
-            format!("{d:02}.{m:02}")
-        };
+        return i18n::format_date(year.then_some(y), m, d);
     }
     let month = MONTHS[m - 1];
     if year { format!("{month} {d}, {y}") } else { format!("{month} {d}") }
@@ -174,6 +167,34 @@ fn inside(ui: &Ui, a: Rect) -> bool {
 fn fallback(c: &Card) -> Icon {
     if is_liked(&c.uri) { Icon::Heart } else { Icon::Music }
 }
+/// Builds a saveable [`LibraryItem`] from a card when its URI can live in Your Library.
+pub fn card_library_item(c: &Card) -> Option<LibraryItem> {
+    let uri = canonical_uri(&c.uri);
+    let kind = if uri.starts_with("spotify:playlist:") {
+        LibraryKind::Playlist
+    } else if uri.starts_with("spotify:album:") {
+        LibraryKind::Album
+    } else if uri.starts_with("spotify:artist:") {
+        LibraryKind::Artist
+    } else if uri.starts_with("spotify:show:") {
+        LibraryKind::Show
+    } else if uri.starts_with("spotify:audiobook:") {
+        LibraryKind::Audiobook
+    } else if uri.starts_with("spotify:episode:") {
+        LibraryKind::Episode
+    } else {
+        return None;
+    };
+    Some(LibraryItem {
+        uri,
+        kind,
+        name: c.title.clone(),
+        subtitle: strip_html(&c.subtitle),
+        art: c.art.clone(),
+        color: c.color,
+        ..Default::default()
+    })
+}
 /// The one entry that is playing now: the last play of the song, or else of the list it comes
 /// from. An evening with one record leaves both in the history many times over.
 fn playing_now(items: &[RecentItem], song: &str, list: &str) -> Option<usize> {
@@ -183,7 +204,7 @@ fn playing_now(items: &[RecentItem], song: &str, list: &str) -> Option<usize> {
 
 impl Desk {
     pub fn page(&mut self, ui: &mut Ui, route: &Route, p: Option<&Page>) {
-        let covers = matches!((route, p), (Route::Home(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::User(_) | Page::Cards(_))));
+        let covers = matches!((route, p), (Route::Home(_), _) | (_, Some(Page::Library(_) | Page::Search(..) | Page::Recent(_) | Page::Browse(_) | Page::Genre(_) | Page::User(_) | Page::Cards(_))));
         let draw = |ui: &mut Ui| match (route, p) {
             (Route::Settings, _) => self.settings(ui),
             (Route::Themes, _) => self.themes_page(ui),
@@ -195,7 +216,13 @@ impl Desk {
             (_, Some(p)) => match p {
                 Page::Library(_) => self.library_page(ui, route),
                 Page::Search(s) => self.results(ui, s),
-                Page::Browse(cards) => self.browse(ui, cards),
+                Page::Browse(cards) => {
+                    ui.spacing = 0.;
+                    page_title(ui, tr("Browse"));
+                    ui.space(12.);
+                    self.browse(ui, cards)
+                }
+                Page::Genre(g) => self.genre(ui, g),
                 Page::List(_) | Page::Album(_) | Page::Artist(_) | Page::Track(_) | Page::Show(..) => self.collection(ui, p),
                 Page::Episode(e) => self.episode(ui, e),
                 Page::User(u) => self.user(ui, route, u),
@@ -213,43 +240,28 @@ impl Desk {
         ui.vertical(w, draw)
     }
     fn search_filters(&self, ui: &mut Ui) -> usize {
-        let mut selected = self.v.search_filter;
-        let full = ui.available_width();
-        let gap = 8.;
-        let mut lines: Vec<Vec<(usize, f32)>> = Vec::new();
-        let mut line = Vec::new();
-        let mut used = 0.;
-        for (i, label) in SEARCH_FILTERS.iter().enumerate() {
-            let w = ui.ctx.measure(tr(label), 13.5, Weight::Semibold).x + 26.;
-            if !line.is_empty() && used + w > full {
-                lines.push(std::mem::take(&mut line));
-                used = 0.;
-            }
-            used += w + gap;
-            line.push((i, w));
+        let labels: Vec<_> = SEARCH_FILTERS.iter().map(|l| tr(l)).collect();
+        let widths: Vec<f32> = labels.iter().map(|l| ui.ctx.measure(l, 13.5, Weight::Semibold).x + 26.).collect();
+        let at = flow(&widths, 8., ui.available_width());
+        let a = row(ui, 34. * (1 + at.last().map_or(0, |p| p.1)) as f32);
+        let items: Vec<_> = labels.into_iter().enumerate().map(|(n, l)| (sub(a, at[n].0, at[n].1 as f32 * 34. + 1., widths[n], 32.), l)).collect();
+        // A search that slides out next to the new one has buttons of its own.
+        let twin = self.v.rendering_old && matches!(self.route, Route::Search(_));
+        let on = self.v.search_filter;
+        choose(&mut steady(ui, Id::new(("search-filters", twin)), a), Choices::Buttons, &items, 14., Some(on)).unwrap_or(on)
+    }
+    /// How far what was there `at` that time has left, and how far the next has come.
+    fn swap(&self, ctx: &mut Context, at: f64) -> (f32, f32) {
+        if self.extra.reduce || ctx.theme.reduce_motion {
+            return (1., 1.);
         }
-        if !line.is_empty() {
-            lines.push(line);
+        let ease_out = |v: f32| 1. - (1. - v.clamp(0., 1.)).powi(3);
+        let x = ((ctx.time - at) / SWAP) as f32;
+        if x < 1. {
+            ctx.request_repaint()
         }
-        for line in lines {
-            let r = row(ui, 34.);
-            let mut x = r.left();
-            for (i, w) in line {
-                let b = rect(x, r.top() + 1., w, 32.);
-                if pill(
-                    ui,
-                    ("search-filter", i),
-                    b,
-                    tr(SEARCH_FILTERS[i]),
-                    None,
-                    self.v.search_filter == i,
-                ) {
-                    selected = i;
-                }
-                x += w + gap;
-            }
-        }
-        selected
+        // The same timing as page switches: the old one leaves first.
+        (ease_out(x / LEFT as f32), ease_out((x - 0.20) / 0.80))
     }
     /// The page of `route` in its scroll area. Search keeps its filters above
     /// the area, and every filter scrolls on its own. Returns how far the
@@ -264,8 +276,57 @@ impl Desk {
         fade: (f32, f32),
     ) -> f32 {
         let search = matches!(route, Route::Search(q) if !q.is_empty());
-        let filter = if search { self.v.search_filter } else { 0 };
-        let key = (route.clone(), filter);
+        if !search {
+            return self.page_body(ui, route, p, area, insets, fade);
+        }
+        let filter = self.v.search_filter;
+        let (selected, top) = ui.in_rect("search-line", area, |ui| {
+            ui.spacing = 0.;
+            ui.space(insets.0);
+            let selected = self.search_filters(ui);
+            ui.space(6.);
+            (selected, ui.next_pos().y)
+        });
+        let area = Rect { min: vec2(area.left(), top), max: area.max };
+        let insets = (4., insets.1);
+        let (opacity, enabled, mut by) = (ui.opacity, ui.enabled, 0.);
+        if let Some((from, at)) = self.v.filter_swap.filter(|_| !self.v.rendering_old && p.is_some()) {
+            let (out, inn) = self.swap(ui.ctx, at);
+            let dir = if filter > from { 1. } else { -1. };
+            if out < 1. {
+                (ui.opacity, ui.enabled) = (opacity * (1. - out) / OFF, false);
+                (self.v.search_filter, self.v.rendering_old) = (from, true);
+                self.page_body(ui, route, p, area.translate(vec2(-dir * 8. * out, 0.)), insets, fade);
+                (self.v.search_filter, self.v.rendering_old) = (filter, false);
+                ui.enabled = enabled
+            }
+            if inn >= 1. {
+                self.v.filter_swap = None
+            }
+            by = dir * 16. * (1. - inn);
+            ui.opacity = opacity * inn
+        }
+        let position = self.page_body(ui, route, p, area.translate(vec2(by, 0.)), insets, fade);
+        ui.opacity = opacity;
+        if selected != filter && !self.v.rendering_old {
+            self.v.search_filter = selected;
+            self.v.filter_swap = Some((filter, ui.ctx.time));
+            ui.ctx.request_repaint();
+        }
+        position
+    }
+    /// The part of [`Self::page_view`] that scrolls.
+    fn page_body(
+        &mut self,
+        ui: &mut Ui,
+        route: &Route,
+        p: Option<&Page>,
+        area: Rect,
+        insets: (f32, f32),
+        fade: (f32, f32),
+    ) -> f32 {
+        let search = matches!(route, Route::Search(q) if !q.is_empty());
+        let key = (route.clone(), if search { self.v.search_filter } else { 0 });
         let column = if css::spotify() && !search {
             if *route == Route::Settings {
                 area.width()
@@ -275,18 +336,10 @@ impl Desk {
         } else {
             0.
         };
-        let mut selected = filter;
         let mut position = 0.;
         ui.in_rect(&key, area, |ui| {
-            let mut top_inset = insets.0;
-            let mut view_top = area.top() + insets.0;
             if search {
                 ui.spacing = 0.;
-                ui.space(insets.0);
-                selected = self.search_filters(ui);
-                ui.space(6.);
-                top_inset = 4.;
-                view_top = ui.next_pos().y;
                 if let Some(place) = self.v.search_scroll.get_mut(&key).filter(|_| p.is_some()) {
                     if place.resized(area.width()) || scroll_offset(ui, "page").y == 0. {
                         restore_scroll_offset(ui, "page", vec2(0., place.y));
@@ -298,7 +351,7 @@ impl Desk {
                 .id("page")
                 .height(ui.available_height())
                 .fade(fade.0, fade.1)
-                .insets(top_inset, insets.1);
+                .insets(insets.0, insets.1);
             if column > 0. {
                 scroll = scroll.content_width(column);
             }
@@ -313,7 +366,7 @@ impl Desk {
                     let list = self
                         .v
                         .search_list
-                        .map(|(k, top)| (k, top - view_top + position));
+                        .map(|(k, top)| (k, top - area.top() + position));
                     let place = self.v.search_scroll.entry(key.clone()).or_default();
                     place.scrolled(y);
                     if place.laid_out(list, area.width()) {
@@ -325,11 +378,6 @@ impl Desk {
                 }
             }
         });
-        // The scroll area keeps its original filter's widget ID for this frame.
-        if selected != filter && !self.v.rendering_old {
-            self.v.search_filter = selected;
-            ui.ctx.request_repaint();
-        }
         position
     }
     /// What a route shows before its page is there: the reason it failed, or its outline.
@@ -569,8 +617,11 @@ impl Desk {
                 self.go(Route::User(format!("spotify:user:{}", h.owner_id)))
             }
         }
-        let more = if x > 0. && !h.facts.is_empty() { ", " } else { "" };
-        text(ui, sub(b, x, y, w - x, 20.), &format!("{more}{}", h.facts.join(", ")), 14., Weight::Regular, MUTED);
+        if x > 0. && !h.facts.is_empty() {
+            text(ui, sub(b, x, y, w - x, 20.), ", ", 14., Weight::Regular, MUTED);
+            x += ui.ctx.measure(", ", 14., Weight::Regular).x;
+        }
+        text(ui, sub(b, x, y, w - x, 20.), &h.facts.join(", "), 14., Weight::Regular, MUTED);
         self.actions(ui, sub(b, 0., z - 44., w, 44.), h, order);
     }
     /// The head of a page without songs: a cover and a name, in one of two `sizes`. Returns what is
@@ -779,7 +830,7 @@ impl Desk {
             let (r, _) = hit(ui, ("episode", &e.uri), b, &e.name);
             let on = self.current(&e.uri);
             let h = ui.ctx.animate_bool(r.id.with("inside"), r.hovered || self.over(ui, b), Tuning::SNAP);
-            ui.painter().fill(b, 14., Color::white(0.075 * h).lerp(accent_color().fade(0.13), on as u8 as f32));
+            ui.painter().fill(b, 12., Color::white(0.075 * h).lerp(accent_color().fade(0.13), on as u8 as f32));
             self.cover(ui, sub(b, 8., 7., 52., 52.), &e.art, false, Icon::Mic);
             let w = b.width() - 76. - 64.;
             text(ui, sub(b, 76., 12., w, 22.), &e.name, 15., Weight::Semibold, if on { accent_color() } else { WHITE });
@@ -907,8 +958,10 @@ impl Desk {
         }
         let labels: Vec<_> = chips.iter().map(|c| c.1.as_str()).collect();
         let active = chips.iter().position(|c| c.0 == id).unwrap_or(0);
-        if let Some(n) = self.choices(ui, "facets", &labels, active) {
-            let target = Route::Home(chips[n].0.clone());
+        let picked = self.choices(ui, "facets", &labels, active);
+        ui.space(16.);
+        self.home_cards(ui, route, h);
+        if let Some(n) = picked {
             if let Some(h) = h {
                 self.v.home_prev = Some(h.clone());
                 self.v.home_dir = if n >= active { 1. } else { -1. };
@@ -916,41 +969,36 @@ impl Desk {
             }
             // Only the cards below slide: the facet buttons stay still.
             self.v.next_transition = Some(Transition::None);
-            self.go(target);
-            return;
+            self.go(Route::Home(chips[n].0.clone()));
         }
-        ui.space(16.);
-        let Some(h) = h else { return self.pending(ui, route) };
+    }
+    fn home_cards(&mut self, ui: &mut Ui, route: &Route, h: Option<&HomeData>) {
+        let w = ui.available_width();
+        let top = ui.next_pos().y;
+        let Some(h) = h else {
+            if let Some(prev) = self.v.home_prev.clone() {
+                // The cards leave at once, and the next ones come in when they are there.
+                let (out, _) = self.swap(ui.ctx, self.v.home_at);
+                if out < 1. {
+                    let entered = std::mem::replace(&mut self.v.entered, f64::NEG_INFINITY);
+                    self.home_layer(ui, &prev, vec2(-self.v.home_dir * 8. * out, 0.), 1. - out, top, w, 0);
+                    self.v.entered = entered
+                }
+                self.v.home_at = self.v.home_at.max(ui.ctx.time - SWAP * LEFT);
+            }
+            return self.pending(ui, route);
+        };
         if h.sections.is_empty() {
             self.v.home_prev = None;
             state(ui, Icon::Music, tr("Nothing in this category yet"), tr("Choose another one above"), None);
             return;
         }
-        let w = ui.available_width();
-        let top = ui.next_pos().y;
-        let reduce = self.extra.reduce || ui.ctx.theme.reduce_motion;
         let switching = self.v.home_prev.is_some();
         let dir = if self.v.home_dir == 0. { 1. } else { self.v.home_dir };
-        let x = if switching && !reduce {
-            ((ui.ctx.time - self.v.home_at) / 0.24).clamp(0., 1.) as f32
-        } else {
-            1.
-        };
-        if x < 1. {
-            ui.ctx.request_repaint();
-        }
-        let ease_out = |v: f32| {
-            let v = v.clamp(0., 1.);
-            1. - (1. - v).powi(3)
-        };
-        // The same timing as page switches: the old body leaves first and the
-        // new one slides in from the side the chosen button points at.
-        let out = ease_out(x / 0.26);
-        let inn = ease_out((x - 0.20) / 0.80);
-        let old_dx = if switching && !reduce { -dir * 8. * out } else { 0. };
-        let new_dx = if switching && !reduce { dir * 16. * (1. - inn) } else { 0. };
-        let old_alpha = if switching && !reduce { 1. - out } else { 0. };
-        let new_alpha = if switching && !reduce { inn } else { 1. };
+        // The new body slides in from the side the chosen button points at.
+        let (out, inn) = if switching { self.swap(ui.ctx, self.v.home_at) } else { (1., 1.) };
+        let (old_dx, new_dx) = (-dir * 8. * out, dir * 16. * (1. - inn));
+        let (old_alpha, new_alpha) = (1. - out, inn);
         let entered = self.v.entered;
         if switching {
             self.v.entered = f64::NEG_INFINITY;
@@ -964,7 +1012,7 @@ impl Desk {
         let new_h = self.home_layer(ui, h, vec2(new_dx, 0.), new_alpha, top, w, 1);
         self.v.entered = entered;
         ui.allocate(vec2(w, new_h.max(old_h)));
-        if x >= 1. {
+        if inn >= 1. {
             self.v.home_prev = None;
         }
     }
@@ -1002,26 +1050,22 @@ impl Desk {
         );
         dui.clip = clip;
         dui.mask = mask;
-        dui.opacity = opacity * alpha;
         dui.surface = surface;
         dui.spacing = 0.;
-        dui.enabled = tag == 1;
+        dui.enabled = ui.enabled && tag == 1;
+        // A page that goes is switched off as a whole, and its opacity makes up for that already.
+        dui.opacity = opacity * alpha / if dui.enabled || !ui.enabled { 1. } else { OFF };
         self.home_body(&mut dui, h);
         dui.used().height()
     }
     /// A line of choices, one of them taken. Returns another one when it is pressed.
-    fn choices(&mut self, ui: &mut Ui, key: &'static str, labels: &[&str], on: usize) -> Option<usize> {
+    fn choices(&self, ui: &mut Ui, key: &'static str, labels: &[&str], on: usize) -> Option<usize> {
         let widths: Vec<f32> = labels.iter().map(|l| ui.ctx.measure(l, 13.5, Weight::Semibold).x + 28.).collect();
         let at = flow(&widths, 8., ui.available_width());
         let a = row(ui, 32. + 40. * at.last().map_or(0, |p| p.1) as f32);
-        let mut picked = None;
-        for (n, label) in labels.iter().enumerate() {
-            let b = sub(a, at[n].0, at[n].1 as f32 * 40., widths[n], 32.);
-            if chip(ui, (key, label), b, label, 13.5, n == on) && n != on {
-                picked = Some(n)
-            }
-        }
-        picked
+        let items: Vec<_> = labels.iter().enumerate().map(|(n, l)| (sub(a, at[n].0, at[n].1 as f32 * 40., widths[n], 32.), *l)).collect();
+        let twin = self.v.rendering_old && matches!(self.route, Route::Home(_));
+        choose(&mut steady(ui, Id::new((key, twin)), a), Choices::Chips, &items, 13.5, Some(on)).filter(|n| *n != on)
     }
     /// What was played, day by day.
     fn recents(&mut self, ui: &mut Ui, from: u64, r: &RecentsPage) {
@@ -1249,10 +1293,30 @@ impl Desk {
 
     // ----- search -----
 
-    fn browse(&mut self, ui: &mut Ui, cards: &[BrowseCard]) {
+    /// What a genre has: its lists, and below them the genres next to it.
+    fn genre(&mut self, ui: &mut Ui, g: &GenrePage) {
         ui.spacing = 0.;
-        page_title(ui, tr("Browse"));
-        ui.space(12.);
+        page_title(ui, i18n::label(&g.title));
+        match &g.shelves[..] {
+            [] if g.more.is_empty() => {
+                state(ui, Icon::Music, tr("Nothing in this category yet"), "", None);
+            }
+            [one] if g.more.is_empty() => {
+                ui.space(16.);
+                self.tile_grid(ui, "genre", &one.cards, (one.title != g.title).then_some(&one.title))
+            }
+            shelves => {
+                for s in shelves {
+                    self.shelf_strip(ui, &s.title, &s.cards);
+                }
+            }
+        }
+        if !g.more.is_empty() {
+            ui.space(24.);
+            self.browse(ui, &g.more)
+        }
+    }
+    fn browse(&mut self, ui: &mut Ui, cards: &[BrowseCard]) {
         let cols = (ui.available_width() / 236.).floor().max(2.) as usize;
         for (i, b) in cells(ui, cards.len(), cols, vec2(12., 12.), 96.) {
             let c = &cards[i];
@@ -1265,7 +1329,7 @@ impl Desk {
             self.cover(ui, sub(b, b.width() - 80., 16., 64., 64.), &c.art, false, Icon::Music);
             text(ui, sub(b, 16., 12., b.width() - 108., 28.), title, 17., Weight::Bold, WHITE);
             if r.clicked() {
-                self.go(Route::Search(c.title.clone()))
+                self.go(Route::link(&c.uri).unwrap_or_else(|| Route::Search(c.title.clone())))
             }
         }
     }
@@ -1539,15 +1603,29 @@ impl Desk {
     fn card(&mut self, ui: &mut Ui, key: impl Hash, b: Rect, c: &Card, menu: Menu, art: (Rect, bool), draw: impl FnOnce(&mut Self, &mut Ui, &Response, f32) -> bool) {
         self.v.right_targets.push((b, menu.clone()));
         let (r, _) = hit(ui, key, b, item_title(&c.uri, &c.title));
-        let inside = r.held || r.hovered || self.over(ui, b);
+        if r.held && ui.ctx.dragged_id().is_none() && !matches!(self.route, Route::Library(_)) {
+            if let Some(p) = r.pointer.filter(|p| (*p - ui.ctx.input.press_origin).length() > 6.0) {
+                if let Some(item) = card_library_item(c) {
+                    ui.ctx.start_drag(r.id, Box::new(item), p - b.min, b.size());
+                }
+            }
+        }
+        let dragging = ui.ctx.dragged_id() == Some(r.id);
+        let inside = !dragging && (r.held || r.hovered || self.over(ui, b));
         let h = ui.ctx.animate_bool(r.id.with("inside"), inside, Tuning::SNAP).clamp(0., 1.);
-        if draw(self, ui, &r, h) {
+        let old = ui.opacity;
+        if dragging {
+            ui.opacity *= 0.5;
+        }
+        let played = draw(self, ui, &r, h);
+        ui.opacity = old;
+        if played {
             self.choose(ui.ctx, c, true)
-        } else if r.clicked() {
+        } else if r.clicked() && !dragging {
             if !self.morph_card(c, art, fallback(c)) {
                 self.choose(ui.ctx, c, false)
             }
-        } else if r.secondary_clicked {
+        } else if r.secondary_clicked && !dragging {
             self.popup(ui.ctx, menu)
         }
     }
@@ -1701,104 +1779,6 @@ impl Desk {
         }
         ui.space(28.);
     }
-    /// Drag and momentum scrolling for a horizontal shelf. Returns its current offset.
-    fn strip_scroll(&mut self, ui: &mut Ui, key: &str, view: Rect, max: f32) -> f32 {
-        let mut x = scroll_offset(ui, "strip").x;
-        let time = ui.ctx.time;
-        let dt = ui.ctx.dt;
-        let pointer = ui.ctx.input.pointer;
-        let down = ui.ctx.input.down;
-        let pressed = ui.ctx.input.pressed;
-        let origin = ui.ctx.input.press_origin;
-        if let Some(mut inertia) = self.v.strip_inertia.take() {
-            if inertia.key != key {
-                self.v.strip_inertia = Some(inertia);
-            } else if (x - inertia.scroll).abs() > 0.5 {
-                // Scrolled elsewhere (wheel or arrows) while coasting.
-            } else if max > 1.0 && !ui.ctx.theme.reduce_motion {
-                let moved = inertia.step(dt, max);
-                if moved != x {
-                    x = moved;
-                    set_scroll_offset(ui, "strip", vec2(x, 0.0));
-                    ui.ctx.request_repaint();
-                }
-                if inertia.moving() {
-                    ui.ctx.request_repaint();
-                    self.v.strip_inertia = Some(inertia);
-                }
-            }
-        }
-        if down {
-            if let Some(p) = pointer {
-                if let Some(drag) = self.v.strip_drag.as_mut().filter(|d| d.key == key) {
-                    if !drag.active {
-                        let (dx, dy) = (p.x - drag.origin.x, p.y - drag.origin.y);
-                        if dx.abs() > 6.0 && dx.abs() >= dy.abs() * 0.8 && max > 1.0 {
-                            drag.active = true;
-                            drag.start_scroll = x;
-                            drag.last_x = p.x;
-                            drag.last_time = time;
-                            drag.velocity = 0.0;
-                            ui.ctx.cancel_press();
-                        }
-                    }
-                    if drag.active {
-                        let nx = (drag.start_scroll - (p.x - drag.origin.x)).clamp(0.0, max);
-                        let dx = p.x - drag.last_x;
-                        if dx.abs() > 0.01 && dt > 0.0001 {
-                            let inst = -dx / dt;
-                            drag.velocity = drag.velocity * 0.4 + inst * 0.6;
-                            drag.last_x = p.x;
-                            drag.last_time = time;
-                        }
-                        x = nx;
-                        set_scroll_offset(ui, "strip", vec2(nx, 0.0));
-                        ui.ctx.request_repaint();
-                    }
-                } else if pressed
-                    && max > 1.0
-                    && origin.x >= view.left()
-                    && origin.x <= view.right()
-                    && origin.y >= view.top()
-                    && origin.y <= view.bottom() - 14.0
-                    && self.over(ui, view)
-                {
-                    if self.v.strip_inertia.as_ref().is_some_and(|i| i.key == key) {
-                        self.v.strip_inertia = None;
-                    }
-                    self.v.strip_drag = Some(StripDrag {
-                        key: key.to_string(),
-                        active: false,
-                        origin,
-                        start_scroll: x,
-                        last_x: origin.x,
-                        last_time: time,
-                        velocity: 0.0,
-                    });
-                }
-            }
-        } else if self.v.strip_drag.as_ref().is_some_and(|d| d.key == key) {
-            if let Some(drag) = self.v.strip_drag.take().filter(|d| d.active) {
-                x = scroll_offset(ui, "strip").x;
-                let velocity = if time - drag.last_time <= 0.12 {
-                    drag.velocity.clamp(-6000.0, 6000.0)
-                } else {
-                    0.0
-                };
-                if velocity.abs() > 20.0 && max > 1.0 && !ui.ctx.theme.reduce_motion {
-                    self.v.strip_inertia = Some(StripInertia {
-                        key: key.to_string(),
-                        scroll: x,
-                        velocity,
-                    });
-                    ui.ctx.request_repaint();
-                }
-            }
-        } else if self.v.strip_drag.as_ref().is_some_and(|d| !d.active) {
-            self.v.strip_drag = None;
-        }
-        x
-    }
     /// A titled row of tiles that scrolls sideways. `bleed` lets it run past the column on both sides.
     /// Returns whether the row is scrolled all the way to its end.
     fn strip(&mut self, ui: &mut Ui, title: &str, subtitle: Option<&str>, cards: &[Card], w: f32, bleed: (f32, f32)) -> bool {
@@ -1834,7 +1814,6 @@ impl Desk {
         let view = rect(a.left() - bleed.0, a.top(), a.width() + bleed.0 + bleed.1, a.height());
         let max = (content - a.width()).max(0.);
         ui.in_rect(("strip", title), view, |ui| {
-            self.strip_scroll(ui, title, view, max);
             ScrollArea::horizontal().id("strip").height(view.height()).show(ui, |ui| {
                 ui.spacing = 0.;
                 let area = ui.allocate(vec2(content + bleed.0 + bleed.1, view.height()));
@@ -1853,7 +1832,7 @@ impl Desk {
                 && content > a.width()
                 && x + a.width() >= content - 4. * (w + gap);
             if max > 1. {
-                let hovered = self.over(ui, view) || self.v.strip_drag.as_ref().is_some_and(|d| d.key == title && d.active);
+                let hovered = self.over(ui, view);
                 let arrows_id = ui.make_id(("strip-arrows", title));
                 let shown = ui.ctx.animate_bool(arrows_id, hovered, Tuning::SNAP);
                 if shown > 0.01 {
@@ -2177,12 +2156,11 @@ impl Desk {
                 self.toggle()
             } else if let Some(r) = Route::link(&c.uri) {
                 self.play_route(ctx, r)
-            } else if c.uri.starts_with("spotify:author:") || c.uri.starts_with("spotify:genre:") {
-                self.go(Route::Search(c.title.clone()))
             } else {
                 self.open(ctx, &c.uri)
             }
-        } else if c.uri.starts_with("spotify:author:") || c.uri.starts_with("spotify:genre:") {
+        } else if c.uri.starts_with("spotify:author:") {
+            // They have no page. Their name finds their books.
             self.go(Route::Search(c.title.clone()));
         } else {
             self.open(ctx, &c.uri)
@@ -2190,13 +2168,24 @@ impl Desk {
     }
     /// 1 while the card plays, 0 otherwise.
     fn plays(&self, c: &Card) -> f32 {
-        self.playing(if is_liked(&c.uri) { LIKED } else { &c.uri }) as u8 as f32
+        self.playing(self.source(c)) as u8 as f32
+    }
+    /// What the play button of a card starts.
+    fn source<'a>(&'a self, c: &'a Card) -> &'a str {
+        if is_liked(&c.uri) {
+            return LIKED;
+        }
+        let genre = Route::link(&c.uri).filter(|r| matches!(r, Route::Genre(_)));
+        genre.and_then(|r| self.pages.get(&r)?.first_list()).unwrap_or(&c.uri)
     }
     /// The play button of a card, as visible as `shown` says.
     fn card_play(&self, ui: &mut Ui, id: Id, b: Rect, c: &Card, shown: f32) -> bool {
+        if c.uri.starts_with("spotify:author:") {
+            return false;
+        }
         // Register the same target on every frame, even when the overlay is transparent.
-        let u = if is_liked(&c.uri) { LIKED } else { &c.uri };
-        let busy = self.v.pending_play.as_ref().is_some_and(|r| r.uri() == u);
+        let u = self.source(c);
+        let busy = self.v.pending_play.as_ref().is_some_and(|r| r.uri() == u || Route::link(u).as_ref() == Some(r));
         let old = ui.opacity;
         let key = id.with("play-overlay");
         if !busy {
@@ -2297,4 +2286,29 @@ fn the_flying_cover_lands_where_the_head_draws_it() {
     let wide = rect(0., 0., PAGE + 200., 900.);
     assert_eq!(Desk::hero_slot_in(wide, 0., false).left(), 0.);
     assert_eq!(Desk::hero_slot_in(rect(0., 0., TIGHT - 1., 500.), 0., false).width(), TIGHT_HEAD);
+}
+#[test]
+fn card_library_item_accepts_only_saveable_kinds() {
+    let card = |uri: &str, subtitle: &str| Card {
+        uri: uri.into(),
+        kind: EntityKind::Other,
+        title: "Title".into(),
+        subtitle: subtitle.into(),
+        art: ImageSet::default(),
+        color: None,
+        round: false,
+        track: None,
+    };
+    let playlist = card_library_item(&card("spotify:playlist:abc", "<b>Spotify</b>")).unwrap();
+    assert_eq!(playlist.kind, LibraryKind::Playlist);
+    assert_eq!(playlist.subtitle, "Spotify");
+    assert_eq!(card_library_item(&card("spotify:album:1", "")).unwrap().kind, LibraryKind::Album);
+    assert_eq!(card_library_item(&card("spotify:artist:1", "")).unwrap().kind, LibraryKind::Artist);
+    assert_eq!(card_library_item(&card("spotify:show:1", "")).unwrap().kind, LibraryKind::Show);
+    assert_eq!(card_library_item(&card("spotify:audiobook:1", "")).unwrap().kind, LibraryKind::Audiobook);
+    assert_eq!(card_library_item(&card("spotify:episode:1", "")).unwrap().kind, LibraryKind::Episode);
+    assert!(card_library_item(&card("spotify:track:1", "")).is_none());
+    assert!(card_library_item(&card("spotify:user:1", "")).is_none());
+    assert!(card_library_item(&card(LIKED_SONGS_URI, "")).is_none());
+    assert!(card_library_item(&card("", "")).is_none());
 }

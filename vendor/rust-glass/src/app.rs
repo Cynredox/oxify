@@ -280,6 +280,16 @@ struct Live {
     ime: Option<Rect>,
 }
 
+/// What draws in a window, all of it made with the same device.
+struct Graphics {
+    gpu: Gpu,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    renderer: Option<Renderer>,
+    raster: Option<crate::raster::Raster>,
+    corner: f32,
+}
+
 /// What outlives a destroyed window, so that images and glyphs are still there in the next one.
 struct Parked {
     gpu: Gpu,
@@ -422,8 +432,10 @@ struct Host<A: App> {
     paced: Paced,
     /// The window may have lost what it shows, so the next frame is presented in any case.
     exposed: bool,
-    /// A redraw that this loop asked for is on its way. Any other one comes from the system.
-    asked: bool,
+    /// Since when a redraw that this loop asked for is on its way. Any other one comes from the system.
+    asked: Option<Instant>,
+    /// It has been on its way for so long that nobody can see the window.
+    unseen: bool,
     /// When the refresh rate of the display is read again.
     look_at: Instant,
     error: Option<String>,
@@ -461,7 +473,8 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         was_animating: false,
         paced: Paced::No,
         exposed: true,
-        asked: false,
+        asked: None,
+        unseen: false,
         look_at: start,
         error: None,
         asleep: false,
@@ -526,11 +539,16 @@ impl<A: App> Host<A> {
 
     fn create(&mut self, el: &ActiveEventLoop) -> Result<Live, String> {
         let (window, access) = self.open_window(el, false, false)?;
-        let o = &self.options;
         let proxy = self.proxy.clone();
         self.ctx.set_waker(Waker(Arc::new(move || {
             let _ = proxy.send_event(HostEvent::Wake);
         })));
+        let Graphics { gpu, surface, config, renderer, raster, corner } = self.graphics(&window)?;
+        Ok(Live { window, gpu, surface, config, renderer, raster, corner, cursor: Cursor::Default, access, ime: None })
+    }
+
+    fn graphics(&mut self, window: &Arc<Window>) -> Result<Graphics, String> {
+        let o = &self.options;
         let open = |instance: wgpu::Instance, software: bool| {
             let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
             let gpu = if software {
@@ -594,13 +612,49 @@ impl<A: App> Host<A> {
         config.present_mode =
             if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         config.desired_maximum_frame_latency = 1;
-        let corner = round_corners(&window, &caps, &mut config, self.app.corner_radius());
+        let corner = round_corners(window, &caps, &mut config, self.app.corner_radius());
         if !cpu { surface.configure(&gpu.device, &config); }
         let renderer = (!cpu).then(|| Renderer::new(&gpu, format));
         let raster = cpu.then(crate::raster::Raster::default);
         log::info!("rendering on {}", gpu.describe());
         self.ctx.graphics = format!("{}, {:?}, {:?}, driver {} {}", info.name, info.device_type, info.backend, info.driver, info.driver_info).trim_end().trim_end_matches(", driver").into();
-        Ok(Live { window, gpu, surface, config, renderer, raster, corner, cursor: Cursor::Default, access, ime: None })
+        Ok(Graphics { gpu, surface, config, renderer, raster, corner })
+    }
+
+    /// Replaces a graphics device that is gone, for example after a driver update, and all that was
+    /// made with it. A driver that restarts takes a moment, so this tries for some seconds.
+    fn restore(&mut self) -> bool {
+        let Some(live) = self.live.take() else { return false };
+        let Live { window, access, gpu, surface, renderer, cursor, ime, .. } = live;
+        // The window takes a new surface only when the old one is gone.
+        drop((renderer, surface));
+        // Overlays such as RivaTuner go on using the queue they saw first, and crash without it.
+        std::mem::forget(gpu);
+        let mut made = self.graphics(&window);
+        for _ in 0..20 {
+            // While the driver is away there may be a software one to be had.
+            if made.as_ref().is_ok_and(|g| g.raster.is_none()) {
+                break;
+            }
+            drop(made);
+            std::thread::sleep(Duration::from_millis(250));
+            made = self.graphics(&window);
+        }
+        match made {
+            Ok(Graphics { gpu, surface, config, renderer, raster, corner }) => {
+                self.live = Some(Live { window, gpu, surface, config, renderer, raster, corner, cursor, access, ime });
+                self.ctx.forget_drawing();
+                self.app.sleep(&mut self.ctx);
+                self.app.awake(&mut self.ctx);
+                self.exposed = true;
+                self.redraw = true;
+                true
+            }
+            Err(e) => {
+                self.error = Some(e);
+                false
+            }
+        }
     }
 
     /// Gives back what only a window in sight needs.
@@ -614,6 +668,10 @@ impl<A: App> Host<A> {
         if let Some(renderer) = renderer {
             send_images(renderer, &mut self.ctx);
             renderer.rest();
+        }
+        if let Some(raster) = self.live.as_mut().and_then(|l| l.raster.as_mut()) {
+            raster.upload(&mut self.ctx);
+            raster.rest()
         }
     }
 
@@ -647,6 +705,9 @@ impl<A: App> Host<A> {
     fn wake(&mut self) -> bool {
         let Some(live) = self.live.as_mut().filter(|_| self.asleep) else { return false };
         self.asleep = false;
+        if live.gpu.lost() {
+            return self.restore();
+        }
         if live.raster.is_none() {
             live.renderer = Some(Renderer::new(&live.gpu, live.config.format))
         }
@@ -675,6 +736,7 @@ impl<A: App> Host<A> {
         self.ctx.set_accessibility(false);
         self.window_dark = None;
         self.was_animating = false;
+        (self.asked, self.unseen) = (None, false);
     }
 
     /// Opens the window again after [`Self::hide`] destroyed it.
@@ -707,9 +769,10 @@ impl<A: App> Host<A> {
     fn frame(&mut self) {
         let Some(live) = self.live.as_mut().filter(|_| !self.asleep) else { return };
         let PhysicalSize { width, height } = live.window.inner_size();
-        if width == 0 || height == 0 {
+        if width == 0 || height == 0 || live.gpu.lost() && !self.restore() {
             return;
         }
+        let Some(live) = &mut self.live else { return };
         if (width, height) != (live.config.width, live.config.height) {
             live.config.width = width;
             live.config.height = height;
@@ -736,6 +799,10 @@ impl<A: App> Host<A> {
         self.paced = Paced::No;
 
         if let Some(renderer) = &mut live.renderer { self.ctx.apply_stats(renderer.poll_stats()); }
+        if live.gpu.lost() {
+            self.redraw = true;
+            return;
+        }
         let scale = live.window.scale_factor();
         let ppp = pixels_per_point(PhysicalSize { width, height }, scale, self.app.zoom(), self.options.min_size);
         let size = vec2(width as f32, height as f32) / ppp;
@@ -825,6 +892,8 @@ impl<A: App> Host<A> {
                 let pixels = raster.draw(&self.ctx, width as usize, height as usize);
                 live.window.pre_present_notify();
                 crate::raster::present(&live.window, pixels, width, height);
+                // Drawn in full, and how long that took is in `encode_ms`.
+                self.info.gpu = crate::FrameStats { redrawn_px: u64::from(width) * u64::from(height), ..Default::default() };
             }
         }
         let encode_ms = enc.elapsed().as_secs_f32() * 1000.0;
@@ -1161,7 +1230,8 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
             }
             WindowEvent::RedrawRequested => {
                 self.redraw = false;
-                self.exposed |= !std::mem::take(&mut self.asked);
+                self.exposed |= self.asked.take().is_none();
+                self.unseen = false;
                 self.frame();
                 dirty = false;
             }
@@ -1211,6 +1281,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     ctrl: s.control_key(),
                     alt: s.alt_key(),
                     command: if cfg!(target_os = "macos") { s.super_key() } else { s.control_key() },
+                    system: !cfg!(target_os = "macos") && s.super_key(),
                 }));
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
@@ -1272,6 +1343,9 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.run_commands(el);
+        if self.error.is_some() {
+            el.exit();
+        }
         if el.exiting() {
             return;
         }
@@ -1320,9 +1394,14 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     return;
                 }
             }
-            self.asked = true;
+            let rest_at = *self.asked.get_or_insert(now) + REST_AFTER;
             live.window.request_redraw();
-            el.set_control_flow(ControlFlow::Wait);
+            // Wayland does not tell that a window is minimized or covered, but it gets no frames.
+            if !self.unseen && now >= rest_at {
+                self.unseen = true;
+                self.rest();
+            }
+            el.set_control_flow(if self.unseen { ControlFlow::Wait } else { ControlFlow::WaitUntil(rest_at) });
             return;
         }
         // Nothing to draw, but measurements may still be on their way.
@@ -1330,7 +1409,7 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         if let Some(renderer)=&mut live.renderer && renderer.stats_pending() {
             let stats = renderer.poll_stats();
             if self.ctx.apply_stats(stats) {
-                self.asked = true;
+                self.asked.get_or_insert(now);
                 live.window.request_redraw();
             }
             let soon = now + Duration::from_millis(8);

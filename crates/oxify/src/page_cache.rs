@@ -41,7 +41,7 @@ impl CachedPage {
             Page::Recent(r) => Self::Recent(r.clone()),
             Page::Profile(p) => Self::Profile(p.clone()),
             Page::User(u) => Self::User(u.clone()),
-            Page::Search(_) | Page::Show(..) | Page::Episode(_) | Page::Files(_) | Page::Lyrics(_) | Page::Cards(_) => {
+            Page::Genre(_) | Page::Search(_) | Page::Show(..) | Page::Episode(_) | Page::Files(_) | Page::Lyrics(_) | Page::Cards(_) => {
                 return None;
             }
         })
@@ -72,7 +72,7 @@ fn route_key(route: &Route) -> Option<String> {
         Route::User(id) => Some(format!("user:{id}")),
         Route::Recents(offset) => Some(format!("recents:{offset}")),
         Route::Profile => Some("profile".into()),
-        Route::Search(_) | Route::Files | Route::Downloads | Route::Settings | Route::Themes | Route::Theme(_) | Route::Lyrics(_) | Route::Cards(_) => None,
+        Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Settings | Route::Themes | Route::Theme(_) | Route::Lyrics(_) | Route::Cards(_) => None,
     }
 }
 

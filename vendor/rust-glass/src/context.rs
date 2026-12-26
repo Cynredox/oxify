@@ -329,6 +329,8 @@ pub struct Context {
     scroll_energy: f32,
     toasts: Vec<crate::widgets::toast::ToastState>,
     open_popups: HashMap<Id, bool>,
+    /// The popup that the press going on now has closed.
+    dismissed: Option<Id>,
     access: Access,
     drawn: Vec<usize>,
     drag: Option<Drag>,
@@ -414,6 +416,7 @@ impl Context {
             scroll_energy: 0.0,
             toasts: Vec::new(),
             open_popups: HashMap::new(),
+            dismissed: None,
             access: Access::default(),
             drawn: Vec::new(),
             drag: None,
@@ -550,6 +553,7 @@ impl Context {
         };
         crate::widgets::toast::show_toasts(self);
         if self.input.released || !self.input.down {
+            self.dismissed = None;
             self.active = None;
             if self.drag.take().is_some() {
                 self.repaint = true;
@@ -708,6 +712,14 @@ impl Context {
         let (b, used, at) = self.states.get_mut(&(id, TypeId::of::<T>()))?;
         (*used, *at) = (f, now);
         b.downcast_ref::<T>().cloned()
+    }
+    /// Like [`Self::get`], for what is in motion. A widget that was not shown
+    /// in the last frame starts from the default, at rest, so a value that
+    /// changed out of sight shows in place instead of travelling there.
+    pub(crate) fn motion<T: Clone + Default + 'static>(&mut self, id: Id) -> T {
+        let last = self.frame.saturating_sub(1);
+        let seen = self.states.get(&(id, TypeId::of::<T>())).is_some_and(|s| s.1 >= last);
+        if seen { self.get(id) } else { T::default() }
     }
     /// Moves the state out, leaving nothing stored. Cheaper than [`Self::get`] for
     /// large state. Put it back with [`Self::set`].
@@ -1429,7 +1441,11 @@ impl Context {
     }
     /// Opens or closes the popup `id`.
     pub fn set_popup(&mut self, id: Id, open: bool) {
-        self.open_popups.insert(id, open);
+        if open {
+            self.open_popups.insert(id, true);
+        } else {
+            self.open_popups.remove(&id);
+        }
         self.repaint = true;
     }
     /// Closes every open popup. Returns whether any popup was open.
@@ -1446,15 +1462,35 @@ impl Context {
         }
         any
     }
-    /// Opens the popup `id` if it is closed, and closes it if it is open.
+    /// Opens the popup `id` if it is closed, and closes it if it is open. One that the same press
+    /// has closed already stays closed.
     pub fn toggle_popup(&mut self, id: Id) {
-        let o = !self.popup_open(id);
+        let o = !self.popup_open(id) && self.dismissed != Some(id);
         self.set_popup(id, o);
     }
+    /// Closes the popup `id` for a press outside of it.
+    pub(crate) fn dismiss_popup(&mut self, id: Id) {
+        self.set_popup(id, false);
+        self.dismissed = Some(id);
+    }
 
-    /// Returns `true` if the pointer was pressed this frame outside `rect`.
+    /// Returns `true` if nothing drew the popup `id` since the frame `seen`
+    /// names, as when the app showed another page. It starts over then, and
+    /// closes unless the app opened it again meanwhile. `seen` also says
+    /// whether it was open in that frame.
+    pub(crate) fn popup_left(&mut self, id: Id, seen: (u64, bool)) -> bool {
+        let left = seen.0 + 1 < self.frame;
+        if left && seen.1 {
+            self.set_popup(id, false);
+        }
+        left
+    }
+
+    /// Returns `true` if the pointer was pressed this frame outside `rect`,
+    /// with either button.
     pub fn pressed_outside(&self, rect: Rect) -> bool {
-        self.input.pressed && self.input.pointer.is_some_and(|p| !rect.contains(p))
+        (self.input.pressed || self.input.secondary_clicked)
+            && self.input.pointer.is_some_and(|p| !rect.contains(p))
     }
 
     /// Returns the pointer position, or `fallback` while the pointer is outside

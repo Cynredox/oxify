@@ -1,11 +1,12 @@
-# Oxify 0.2.1
+# Oxify 0.2.2
 
-Updates branding across the installer, welcome/login screens, update popup, and drive picker to the new Oxify glass ring icon and sonar resonance animation.
+Major update adding 32 new languages, genre pages, a live theme editor, song transpose, a resizable inspector panel, drag-to-library cards, unified Liquid Glass radii, and audio/lyrics/security fixes.
 
 ## What’s new
 
-- **New ring icon & wave animation:** Replaced the old purple five-bar mark in Setup (Install/Reinstall/Uninstall), Login, Connecting, Proxy settings, and the What’s new popup with the glowing cyan-to-magenta Oxify ring and animated expanding sonar arcs.
-- **Matching drive picker icons:** Replaced the embossed five-bar mark on the internal and USB drive icons in Windows Setup with an embossed Oxify ring.
+- **Languages, genres & library:** Added 32 more UI languages (38 total), playable genre pages from Search, dragging cards straight into Your Library, and a resizable right inspector panel in Liquid Glass. Also unified concentric corner radii across Liquid Glass surfaces and improved menu/field return animations.
+- **Themes, transpose & Connect:** Added a built-in theme editor, song key transpose controls, a refreshed Connect device picker with a toggle to play separately from other devices, and smoother shelf/menu behavior.
+- **Lyrics, playback & fixes:** Improved LRCLIB word-timing bounds and voice syncing, prevented page flashes when leaving a page or opening lyrics, continued Mix seamlessly into autoplay, guarded audio tag parsing and recursive CSS variables against excessive memory use, and tightened release workflow write permissions.
 
 ## Updating
 

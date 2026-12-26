@@ -19,6 +19,7 @@ impl App for Demo {
         zoom(self.0.extra.zoom).min(self.2)
     }
     fn update(&mut self, ctx: &mut Context, info: &FrameInfo) {
+        ctx.text.set_locale(i18n::current().glyphs());
         self.0.pump_hotkeys(ctx);
         self.0.tick(ctx);
         self.0.shell(ctx, self.1);
@@ -179,11 +180,13 @@ impl Walk {
         out.dedup();
         out.into_iter().map(|n| n.2).collect()
     }
+    /// The edge of the page, where no slider takes the wheel.
+    fn margin(&self) -> Vec2 {
+        vec2(if css::spotify() { self.app.0.v.library_edge.right() + 14. } else { self.page().left() + 2. }, 200.)
+    }
     /// Scrolls the page until the control is `y` below the top of the window.
     async fn scroll_to(&mut self, label: &str, y: f32) {
-        // At the edge of the page, where no slider takes the wheel.
-        let at = self.page().left() + 2.;
-        self.at(vec2(at, 200.));
+        self.at(self.margin());
         // What is far below is not drawn yet.
         for _ in 0..20 {
             if self.host.ctx.access_nodes().iter().any(|n| n.label == label) {
@@ -201,8 +204,7 @@ impl Walk {
     }
     /// Scrolls the page back to its beginning.
     async fn scroll_up(&mut self) {
-        let edge = self.page().left() + 2.;
-        self.at(vec2(edge, 200.));
+        self.at(self.margin());
         self.events(&[E::Scroll(vec2(0., 50_000.))]);
         self.wait().await;
         self.at(Vec2::ZERO);
@@ -268,6 +270,7 @@ async fn every_page() {
         ("13-episode", Route::item("spotify:episode:pod_city0")),
         ("14-song", Route::item("spotify:track:arcade1")),
         ("15-browse", Route::Search(String::new())),
+        ("15-genre", Route::Genre("spotify:page:water".into())),
         ("16-recents", Route::Recents(0)),
         ("17-folder", Route::Library("spotify:user:mira:folder:trips".into())),
         ("18-listener", Route::User("spotify:user:loop".into())),
@@ -293,6 +296,36 @@ async fn every_page() {
     // Everything that can be pressed has a name for a screen reader.
     let nameless: Vec<_> = w.host.ctx.access_nodes().iter().filter(|n| n.role.clickable() && n.label.is_empty()).map(|n| n.rect).collect();
     assert!(nameless.is_empty(), "controls without a name at {nameless:?}");
+}
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn every_language() {
+    let mut w = Walk::playing(NORMAL).await;
+    w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
+    for language in i18n::Language::ALL {
+        i18n::set(language);
+        w.desk().extra.language = Some(language);
+        let tag = format!("70-{:02}-{language:?}", language.index());
+        for (name, route) in [("home", Route::home()), ("playlist", list("m_road")), ("album", Route::item("spotify:album:water")), ("settings", Route::Settings)] {
+            w.go(route).await;
+            w.save(&format!("{tag}-{name}"));
+        }
+        // The list opens at the language that is on.
+        let name = language.native_name();
+        w.click(name);
+        w.wait().await;
+        w.save(&format!("{tag}-picker"));
+        let nodes = w.host.ctx.access_nodes();
+        let items: Vec<_> = nodes.iter().filter(|n| n.role == Role::MenuItem).collect();
+        let (first, last) = (items.first().unwrap().rect.top(), items.last().unwrap().rect.bottom());
+        let on = items.iter().find(|n| n.label == name).unwrap_or_else(|| panic!("no {name} in the list")).rect;
+        let button = nodes.iter().find(|n| n.role == Role::ComboBox && n.label == name).unwrap().rect;
+        assert!((on.center().y - button.center().y).abs() < 260., "{name} is out of sight: {on:?}, {first} to {last}, {button:?}");
+        w.tap(Key::Escape);
+        w.wait().await;
+    }
+    i18n::set(i18n::Language::English);
+    css::set_skin(Skin::Glass);
 }
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
@@ -969,6 +1002,56 @@ fn the_first_start_asks_for_a_version() {
         assert_eq!(app.0, Some(Skin::Spotify));
     }
 }
+/// The best match for "Jazz" is the genre: it plays where it is, and opens its own page.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_genre_plays_and_opens() {
+    for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify)] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        let found = Route::Search("jazz".into());
+        w.go(found.clone()).await;
+        let card = w.node("Jazz").expect("the genre").rect;
+        let button = |w: &Walk, label: &str| w.host.ctx.access_nodes().iter().find(|n| n.label == label && card.contains(n.rect.center())).map(|n| n.rect.center());
+        w.at(card.center());
+        w.wait().await;
+        w.save(&format!("44-{tag}-genre-found"));
+        let play = button(&w, "Play").expect("a play button");
+        w.press(play);
+        w.wait().await;
+        assert_eq!(w.desk().route, found, "{tag}: it stays where it is");
+        assert_eq!(w.desk().v.query, "jazz");
+        let list = w.desk().audio.context_uri.clone();
+        assert!(w.desk().audio.is_playing() && list.starts_with("spotify:playlist:"), "{tag}: {list}");
+        w.press(button(&w, "Pause").expect("it plays"));
+        w.wait().await;
+        assert!(!w.desk().audio.is_playing(), "{tag}: the same button pauses");
+        w.press(button(&w, "Play").expect("it is paused"));
+        w.wait().await;
+        assert!(w.desk().audio.is_playing() && w.desk().audio.context_uri == list, "{tag}: and goes on");
+        w.press(card.min + vec2(40., 40.));
+        w.wait().await;
+        assert_eq!(w.uri(), "spotify:page:hills");
+        assert!(w.desk().v.query.is_empty(), "{tag}: opening it is no search");
+        w.save(&format!("45-{tag}-genre"));
+        w.scroll_to("City pop", 300.).await;
+        w.save(&format!("46-{tag}-genre-below"));
+        w.click("City pop");
+        w.wait().await;
+        assert_eq!(w.uri(), "spotify:page:rain");
+        w.save(&format!("47-{tag}-one-shelf"));
+        w.go(Route::Search(String::new())).await;
+        w.click("Indie");
+        w.wait().await;
+        assert_eq!(w.uri(), "spotify:page:water", "{tag}: Browse opens it too");
+        w.go(found).await;
+        w.right_press(w.find("Jazz").expect("the genre"));
+        w.wait().await;
+        w.click("Open");
+        w.wait().await;
+        assert_eq!(w.uri(), "spotify:page:hills", "{tag}: so does its menu");
+    }
+}
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
 async fn search_answers_twice() {
@@ -1271,6 +1354,143 @@ async fn pointer_and_menus() {
     let (b, bar) = (w.desk().dj.bounds, w.desk().v.floating[0]);
     assert!(b.top() >= 0. && b.bottom() <= bar.top() && b.left() >= 0. && b.right() <= 1340., "{b:?}");
     w.save("57-dj");
+}
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn the_inspector_resizes() {
+    let mut w = Walk::playing(NORMAL).await;
+    w.go(list("m_rain")).await;
+    assert!(w.find("Panel width").is_none(), "nothing to drag while it is closed");
+    w.desk().v.pane = Pane::Queue;
+    w.wait().await;
+    let usual = w.desk().look.side;
+    let drag = |w: &mut Walk, dx: f32| {
+        let p = w.find("Panel width").expect("an edge to drag");
+        w.at(p);
+        w.events(&[E::PointerDown]);
+        for n in 1..=12 {
+            w.at(p + vec2(dx * n as f32 / 12., 0.))
+        }
+        w.events(&[E::PointerUp]);
+    };
+    w.at(w.find("Panel width").unwrap());
+    w.wait().await;
+    w.save("64-inspector-edge");
+    assert!(w.host.ctx.cursor == rust_glass::context::Cursor::ResizeHorizontal);
+    let page = w.page();
+    drag(&mut w, -60.);
+    w.wait().await;
+    assert!((w.desk().extra.side_width - (usual + 60.)).abs() < 1.5, "it follows the pointer: {}", w.desk().extra.side_width);
+    assert!((page.right() - w.page().right() - 60.).abs() < 1.5, "and the page makes room");
+    for (dx, width, name) in [(-900., 420., "wide"), (900., 280., "narrow")] {
+        drag(&mut w, dx);
+        w.wait().await;
+        assert_eq!(w.desk().extra.side_width, width, "{name}");
+        for (pane, tag) in [(Pane::Queue, "queue"), (Pane::Lyrics, "lyrics"), (Pane::Details, "details"), (Pane::Connect, "devices")] {
+            w.desk().v.pane = pane;
+            w.wait().await;
+            w.save(&format!("65-inspector-{name}-{tag}"));
+        }
+        w.desk().v.pane = Pane::Queue;
+        w.wait().await;
+    }
+    let edge = w.node("Panel width").expect("an edge").id;
+    w.host.ctx.set_focus(Some(edge));
+    for (key, width) in [(Key::Left, 300.), (Key::Right, 280.), (Key::Right, 280.)] {
+        w.tap(key);
+        w.frames(2);
+        assert_eq!(w.desk().extra.side_width, width, "{key:?}");
+    }
+    // The library next to it can still be as wide as the page allows.
+    w.host.ctx.set_focus(None);
+    drag(&mut w, -900.);
+    w.wait().await;
+    w.pull(1200.).await;
+    assert!((w.page().width() - 420.).abs() < 1.5, "the page keeps its share: {:?}", w.page());
+    w.save("66-inspector-and-library");
+}
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_card_is_dragged_to_the_library() {
+    for (skin, tag) in [(Skin::Glass, "glass"), (Skin::Spotify, "sp")] {
+        for fold in [false, true] {
+            let mut w = Walk::playing(NORMAL).await;
+            w.app.0.set_skin(&mut w.host.ctx, skin);
+            w.desk().extra.compact = fold;
+            w.go(Route::home()).await;
+            let card = w.find("Daily Mix 2").expect("a card");
+            let has = |w: &mut Walk| w.desk().library().iter().any(|i| i.name == "Daily Mix 2");
+            assert!(!has(&mut w));
+            let go = |w: &mut Walk, from: Vec2, to: Vec2| {
+                for n in 1..=16 {
+                    w.at(from + (to - from) * (n as f32 / 16.));
+                }
+                w.frames(30);
+            };
+            // Let go of on the page, it does nothing, and it does not open either.
+            w.at(card);
+            w.events(&[E::PointerDown]);
+            go(&mut w, card, card + vec2(90., 40.));
+            w.save(&format!("67-card-{tag}-{fold}-drag"));
+            w.events(&[E::PointerUp]);
+            w.wait().await;
+            assert!(!has(&mut w) && w.desk().route == Route::home(), "{tag}: {:?}", w.desk().route);
+            // The row stays where it was: a drag moves the card and not what it lies in.
+            assert_eq!(w.find("Daily Mix 2"), Some(card), "{tag}");
+            let shelf = vec2(40., 420.);
+            w.at(card);
+            w.events(&[E::PointerDown]);
+            go(&mut w, card, shelf);
+            w.save(&format!("67-card-{tag}-{fold}-over"));
+            w.events(&[E::PointerUp]);
+            w.frames(6);
+            w.save(&format!("67-card-{tag}-{fold}-dropped"));
+            // The made-up Spotify refuses it a moment later, and it goes again.
+            assert!(has(&mut w) && w.desk().route == Route::home(), "{tag}: it is in the library");
+            w.wait().await;
+            w.click("Daily Mix 3");
+            w.wait().await;
+            assert!(w.desk().route != Route::home(), "{tag}: a click still opens a card");
+        }
+    }
+    css::set_skin(Skin::Glass);
+}
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_page_under_the_lyrics_does_not_come_back() {
+    for (skin, tag) in [(Skin::Spotify, "sp"), (Skin::Glass, "glass")] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        for back in [false, true] {
+            w.go(Route::home()).await;
+            w.go(list("m_rain")).await;
+            if skin == Skin::Spotify {
+                w.desk().v.pane = Pane::Lyrics
+            } else {
+                w.desk().v.expanded = true
+            }
+            w.wait().await;
+            w.save(&format!("71-covered-{tag}-{back}-0"));
+            if back {
+                w.desk().history_back()
+            } else {
+                w.desk().navigate_side(Route::home(), 0)
+            }
+            assert!(w.desk().v.prev_route.is_none() && w.desk().v.prev_page.is_none(), "{tag} {back}");
+            for n in 1..=6 {
+                w.frames(2);
+                w.save(&format!("71-covered-{tag}-{back}-{n}"));
+            }
+            w.wait().await;
+            assert!(w.desk().route == Route::home() && !w.desk().v.expanded && w.desk().v.pane != Pane::Lyrics);
+        }
+        // One that is in sight still goes as it did.
+        w.go(list("m_rain")).await;
+        w.desk().navigate_side(Route::home(), 0);
+        assert!(w.desk().v.prev_route == Some(list("m_rain")), "{tag}");
+        w.wait().await;
+    }
+    css::set_skin(Skin::Glass);
 }
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
@@ -2092,11 +2312,24 @@ async fn devices_get_names() {
         w.desk().v.pane = Pane::Connect;
         w.wait().await;
         w.save(&format!("25-names-{tag}"));
+        // The keyboard gets to every pencil, and shows it.
         let line = w.node("9f3c51d2e8a94b7c9f3c51d2e8a94b7c9f3c51d2").unwrap().rect;
+        let pencil = |w: &Walk, line: Rect| {
+            let all = w.host.ctx.access_nodes().iter().filter(|n| n.label == "Rename");
+            all.map(|n| n.rect.center()).find(|p| p.y > line.top() && p.y < line.bottom()).expect("a pencil")
+        };
+        let id = w.node("9f3c51d2e8a94b7c9f3c51d2e8a94b7c9f3c51d2").unwrap().id;
+        w.host.ctx.set_focus(Some(id));
+        w.tap(Key::Tab);
+        w.frames(40);
+        assert_eq!(w.on(), "Rename", "right after the line");
+        w.save(&format!("25-names-{tag}-keyboard"));
+        w.host.ctx.set_focus(None);
         w.at(line.center());
         w.frames(40);
         w.save(&format!("25-names-{tag}-pencil"));
-        w.click("Rename");
+        let at = pencil(&w, line);
+        w.press(at);
         for n in 1..=4 {
             w.frames(9);
             w.save(&format!("25-names-{tag}-opens-{n}"));
@@ -2118,7 +2351,8 @@ async fn devices_get_names() {
         let line = w.node("Kitchen").unwrap().rect;
         w.at(line.center());
         w.frames(40);
-        w.click("Rename");
+        let at = pencil(&w, line);
+        w.press(at);
         w.wait().await;
         w.host.step(&mut w.app, 0.016, &[E::Text("!".into())]);
         w.tap(Key::Escape);
@@ -2126,7 +2360,8 @@ async fn devices_get_names() {
         assert!(w.desk().v.pane == Pane::Connect && label(&w, "Kitchen") && !label(&w, "Save"));
         w.at(line.center());
         w.frames(40);
-        w.click("Rename");
+        let at = pencil(&w, line);
+        w.press(at);
         w.wait().await;
         w.tap(Key::Backspace);
         w.wait().await;
@@ -2134,6 +2369,89 @@ async fn devices_get_names() {
         w.tap(Key::Enter);
         w.wait().await;
         assert!(w.desk().extra.device_names.is_empty());
+    }
+    css::set_skin(Skin::Glass);
+}
+/// The switch below the devices lets Oxify play something else than they do. The song here goes
+/// on, and the settings have the same switch.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn devices_play_on_their_own() {
+    use crate::connect::{ClusterView, ConnectState, DeviceKind, DeviceView};
+    let label = |w: &Walk, s: &str| w.host.ctx.access_nodes().iter().any(|n| n.label == s);
+    let (sync, again) = ("Sync with Connect", "Try again");
+    for (skin, size, tag) in [(Skin::Glass, NORMAL, "glass"), (Skin::Spotify, NORMAL, "spotify"), (Skin::Glass, SMALL, "small")] {
+        let mut w = Walk::new(size).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.play("water", 1, 74_000, false).await;
+        w.desk().extra.no_connect = false;
+        let me = w.desk().v.connect.local_id.clone();
+        let device = |id: &str, name: &str, kind| DeviceView { id: id.into(), name: name.into(), kind, can_play: true, can_transfer: true, ..Default::default() };
+        let devices = vec![DeviceView { is_self: true, ..device(&me, crate::connect::device_name(), DeviceKind::Computer) }, device("phone", "Phone", DeviceKind::Phone), device("tv", "Living room", DeviceKind::Tv)];
+        let cluster = ClusterView { active_device_id: me.clone(), devices, ..Default::default() };
+        let state = ConnectState { enabled: true, connected: true, local_id: me, cluster: Some(cluster), ..Default::default() };
+        w.desk().v.connect = state.clone();
+        w.desk().v.pane = Pane::Connect;
+        w.wait().await;
+        assert!(label(&w, "Phone") && label(&w, "Don't see your device?"));
+        w.save(&format!("27-sync-{tag}-on"));
+        let place = w.find(sync).expect("a switch");
+        w.press(place);
+        for n in 1..=4 {
+            w.frames(6);
+            w.save(&format!("27-sync-{tag}-goes-{n}"));
+        }
+        w.at(Vec2::ZERO);
+        w.wait().await;
+        assert!(w.desk().extra.no_connect && !label(&w, "Phone") && !label(&w, "Don't see your device?"));
+        assert!(w.desk().audio.is_playing(), "the song here goes on");
+        assert_eq!(w.find(sync), Some(place), "the switch stays under the pointer");
+        w.save(&format!("27-sync-{tag}-off"));
+        // The keyboard turns it on, and the devices are not there at once.
+        let id = w.node(sync).unwrap().id;
+        w.host.ctx.set_focus(Some(id));
+        w.tap(Key::Enter);
+        w.wait().await;
+        assert!(!w.desk().extra.no_connect && !label(&w, again));
+        assert!(w.desk().audio.is_playing(), "and still does");
+        w.save(&format!("27-sync-{tag}-connecting"));
+        w.host.ctx.set_focus(None);
+        w.desk().v.connect = ConnectState { cluster: None, connected: false, status: "Connection timed out".into(), ..state.clone() };
+        w.wait().await;
+        assert!(label(&w, again));
+        w.save(&format!("27-sync-{tag}-failed"));
+        // No translation is too long for its line.
+        for language in i18n::Language::ALL.into_iter().filter(|_| tag == "small") {
+            i18n::set(language);
+            for off in [false, true] {
+                w.desk().extra.no_connect = off;
+                w.wait().await;
+                w.save(&format!("27-sync-{tag}-{}-{off}", language.index()));
+            }
+        }
+        i18n::set(i18n::Language::English);
+        w.desk().extra.no_connect = false;
+        w.desk().v.connect = state;
+        w.wait().await;
+        assert!(label(&w, "Phone") && !label(&w, again));
+        w.desk().v.outputs = Some(["Speakers (Realtek)", "Headphones"].map(|n| (n.to_string(), n.to_string())).into());
+        w.desk().v.pane = Pane::AudioOutput;
+        w.wait().await;
+        w.click("Headphones");
+        w.wait().await;
+        assert_eq!(w.desk().extra.output.as_deref(), Some("Headphones"));
+        w.save(&format!("27-sync-{tag}-output"));
+        w.click("System default");
+        w.desk().v.pane = Pane::Connect;
+        w.wait().await;
+        // The settings say the same, whichever of the two is used.
+        w.click(sync);
+        w.go(Route::Settings).await;
+        w.scroll_to("Spotify Connect (beta)", 200.).await;
+        w.save(&format!("27-sync-{tag}-settings"));
+        w.click("Spotify Connect (beta)");
+        w.wait().await;
+        assert!(!w.desk().extra.no_connect);
     }
     css::set_skin(Skin::Glass);
 }
@@ -2490,6 +2808,105 @@ async fn glass_layout() {
     }
 }
 
+/// Pages take turns without a flash: on the way it is never brighter than at either end, and one
+/// that has to load first comes in bit by bit.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn pages_change_without_a_flash() {
+    for (skin, tag) in [(Skin::Glass, "glass"), (Skin::Spotify, "sp")] {
+        for (name, loaded) in [("Recents", true), ("Recents", false), ("Local files", true), ("Daily Mix 2", false), ("Daily Mix 2", true), ("Show all", true)] {
+            let mut w = Walk::playing(NORMAL).await;
+            w.app.0.set_skin(&mut w.host.ctx, skin);
+            w.wait().await;
+            if w.find(name).is_none() {
+                continue;
+            }
+            let route = match name {
+                "Recents" => Some(Route::Recents(0)),
+                "Daily Mix 2" => Some(list("mix1")),
+                _ => None,
+            };
+            if let Some(route) = route.filter(|_| loaded) {
+                w.go(route).await;
+                w.go(Route::home()).await;
+                w.wait().await;
+            }
+            let left = w.desk().v.library_edge.right() + 30.;
+            let body = Rect { min: vec2(left, 130.), max: vec2(NORMAL.0 as f32 - 60., NORMAL.1 as f32 - 120.) };
+            let light = |w: &Walk| {
+                let (pixels, wide) = (w.host.pixels(), w.size.0 as usize);
+                let (mut sum, mut n) = (0u64, 0u64);
+                for y in (body.top() as usize..body.bottom() as usize).step_by(2) {
+                    for x in (body.left() as usize..body.right() as usize).step_by(2) {
+                        let at = (y * wide + x) * 4;
+                        sum += pixels[at..at + 3].iter().map(|c| *c as u64).sum::<u64>();
+                        n += 3
+                    }
+                }
+                sum as f32 / n as f32
+            };
+            let p = w.top(name);
+            w.at(p);
+            w.wait().await;
+            let mut seen = vec![light(&w)];
+            w.events(&[E::PointerDown]);
+            w.events(&[E::PointerUp]);
+            for n in 0..260 {
+                w.host.step(&mut w.app, 1. / 120., &[]);
+                seen.push(light(&w));
+                if n < 24 && n % 3 == 0 {
+                    w.save(&format!("98-{tag}-{}-{loaded}-{:02}", name.replace(' ', "-"), n));
+                }
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+            let (first, last) = (seen[0], seen[seen.len() - 1]);
+            let most = seen.iter().copied().fold(0., f32::max);
+            let least = seen.iter().copied().fold(f32::MAX, f32::min);
+            let step = seen.windows(2).map(|s| s[1] - s[0]).fold(0., f32::max);
+            println!("{tag} {name} {loaded}: {first:.1} -> {last:.1}, {least:.1}..{most:.1}, step {step:.1}");
+            // The cover that flies and the colors of the next page add a little light of their own.
+            assert!(most < first.max(last) + 12., "{tag} {name} {loaded}: a flash: {seen:.1?}");
+            assert!(loaded || step < (last - least) * 0.4 + 0.6, "{tag} {name} {loaded}: it pops in: {seen:.1?}");
+        }
+    }
+}
+
+/// A menu can be read without blur too: hardly anything of the page shows through it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn menus_read_without_blur() {
+    use crate::glass::GlassStyle;
+    let bare = GlassStyle { blur: Some(0), ..Default::default() };
+    for (style, tag) in [(GlassStyle::default(), "usual"), (GlassStyle::PRESETS[0].1, "clear"), (bare, "bare"), (GlassStyle { clear: Some(100), ..bare }, "bare-clear")] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.desk().extra.glass = style;
+        w.go(list("m_road")).await;
+        w.right_press(vec2(345., 520.));
+        w.wait().await;
+        w.save(&format!("99-{tag}-menu"));
+        // The names of the songs below lie under the empty ends of these lines.
+        let lines = w.node("Move up").expect("the menu of a song").rect.union(w.node("Move down").expect("its end").rect);
+        let (pixels, wide) = (w.host.pixels(), w.size.0 as usize);
+        let inside = (lines.top() as usize..lines.bottom() as usize).flat_map(|y| (lines.left() as usize + 145..lines.right() as usize - 40).map(move |x| (x, y)));
+        let light = inside.map(|(x, y)| pixels[(y * wide + x) * 4 + 1]).max().unwrap();
+        println!("{tag}: {light}");
+        assert!(light < 100, "{tag}: {light}");
+        w.tap(Key::Escape);
+        w.wait().await;
+        w.click("Mix");
+        w.wait().await;
+        let first = w.top("Transition: Auto");
+        w.press(first);
+        w.wait().await;
+        w.click("EQ");
+        w.wait().await;
+        w.save(&format!("99-{tag}-mix"));
+        w.desk().toggle_mix("spotify:playlist:m_road");
+        w.desk().extra.glass = Default::default();
+        w.wait().await;
+    }
+}
+
 /// Covers are as large in one version as in the other, and a page that is scrolled does not run
 /// into the search.
 #[tokio::test(flavor = "multi_thread")]
@@ -2661,16 +3078,22 @@ async fn keys_for_other_windows() {
     w.events(&[E::Modifiers(Modifiers::default())]);
     w.wait().await;
     assert!(w.node("Mute, Ctrl+Shift+1").is_some() && w.desk().v.recording.is_none() && w.desk().hotkeys.is_some());
-    // The same keys in the window stay as they are.
+    // The same keys in the window would not get there any more, so they are given up.
+    let count = |w: &Walk, s: &str| w.host.ctx.access_nodes().iter().filter(|n| n.label == s).count();
+    assert_eq!(count(&w, "Next track, Ctrl+→"), 1);
     w.click("Next track, Ctrl+Alt+Shift+→");
     w.key(Key::Right, true, false);
     w.wait().await;
     w.save("94-other-changed");
-    assert_eq!(w.host.ctx.access_nodes().iter().filter(|n| n.label == "Next track, Ctrl+→").count(), 2);
-    w.scroll_to("Default keys", 500.).await;
-    w.click("Default keys");
-    w.wait().await;
-    assert!(w.node("Default keys").is_none() && w.node("Mute, No keys").is_some());
+    assert_eq!((count(&w, "Next track, Ctrl+→"), count(&w, "Next track, No keys")), (1, 1));
+    // Both lists go back to what they were.
+    for left in [1, 0] {
+        w.scroll_to("Default keys", 500.).await;
+        w.click("Default keys");
+        w.wait().await;
+        assert_eq!(count(&w, "Default keys"), left);
+    }
+    assert!(w.node("Mute, No keys").is_some() && count(&w, "Next track, Ctrl+→") == 1);
 
     let bound = vec![(Action::GlobalPlay, "Ctrl+Alt+Shift+Space".to_owned()), (Action::GlobalMute, "Meta+M".to_owned())];
     let lines = |w: &Walk| w.node("Mute, No keys").is_some() || w.node("Mute, Meta+M").is_some();
@@ -2935,7 +3358,7 @@ async fn themes_are_a_page() {
     // The page of a theme has pictures, the author and the days.
     w.click("Liquid Glass");
     w.wait().await;
-    assert!(w.desk().route == Route::Theme("liquid-glass".into()) && !label(&w, "Edit theme") && !label(&w, "Use theme"));
+    assert!(w.desk().route == Route::Theme("liquid-glass".into()) && !label(&w, "Open file") && !label(&w, "Use theme"));
     w.save("63-theme-page");
     if label(&w, "Next picture") {
         w.click("Next picture");
@@ -3020,7 +3443,7 @@ async fn themes_are_a_page() {
     w.click("Remove theme");
     w.wait().await;
     assert!(!folder.join("nord.css").exists() && w.desk().extra.theme.is_none());
-    assert!(label(&w, "Use theme") && !label(&w, "Edit theme"), "it can be had again");
+    assert!(label(&w, "Use theme") && !label(&w, "Open file"), "it can be had again");
     w.save("63-theme-page-use");
     w.click("Use theme");
     w.wait().await;
@@ -3037,6 +3460,21 @@ async fn themes_are_a_page() {
     assert!(text.contains("@base glass") && text.contains("@colors nord") && text.contains("--radius: 26px"), "{text}");
     let extra = w.desk().extra.clone();
     assert_eq!((extra.custom.as_deref(), extra.theme, css::active().accent), (Some("my-theme"), None, nord.accent));
+    // It is changed on its page.
+    assert!(w.desk().route == Route::Theme("my-theme".into()));
+    w.save("63-theme-page-new");
+    w.scroll_to("Corners of the panels", 400.).await;
+    w.save("63-theme-editor");
+    let slider = w.host.ctx.access_nodes().iter().rev().find(|n| n.label == "Corners of the panels" && n.rect.width() > 60.).map(|n| n.rect).expect("a slider");
+    w.press(vec2(slider.right() - 4., slider.center().y));
+    let radius = w.desk().look.radius;
+    assert!(radius > 38. && std::fs::read_to_string(&mine).unwrap() == text, "it is shown before it is written: {radius}");
+    w.wait().await;
+    assert!(std::fs::read_to_string(&mine).unwrap().contains(&format!("--radius: {radius:.0}px")));
+    w.scroll_to("Accent", 400.).await;
+    w.save("63-theme-editor-colors");
+    std::fs::write(&mine, &text).unwrap();
+    w.go(Route::Themes).await;
     let sharp = text.replace("--radius: 26px", "--radius: 4px").replace("--button-radius: 24px", "--button-radius: 5px").replace("--cover-radius: 8px", "--cover-radius: 0px");
     let sharp = sharp.replace("--gap: 12px", "--gap: 6px").replace("--library-width: 304px", "--library-width: 260px").replace("--row-height: 48px", "--row-height: 60px").replace("--cover-size: 155px", "--cover-size: 210px");
     std::fs::write(&mine, sharp.replace("--edge-light: 1;", "--edge-light: 1;\n  --shadow: 3px;\n  --muted: #444444;")).unwrap();
@@ -3050,11 +3488,31 @@ async fn themes_are_a_page() {
     for _ in 0..3 {
         w.wait().await;
     }
+    // So does the file of the color theme it names. An empty one is still being written.
+    let nord_file = folder.join("nord.css");
+    let nord_text = std::fs::read_to_string(&nord_file).unwrap();
+    std::fs::write(&nord_file, format!("{nord_text}\n:root {{ --accent: #ff8800; }}\n")).unwrap();
+    for _ in 0..3 {
+        w.wait().await;
+    }
+    assert_eq!(css::active().accent, Some(Color::hex(0xff8800)));
+    for file in [&mine, &nord_file] {
+        std::fs::write(file, "").unwrap();
+        for _ in 0..3 {
+            w.wait().await;
+        }
+        assert!(css::active().accent == Some(Color::hex(0xff8800)) && w.desk().look.radius == 4., "{file:?}");
+        std::fs::write(file, if file == &mine { &sharp } else { &nord_text }).unwrap();
+        for _ in 0..3 {
+            w.wait().await;
+        }
+    }
+    assert_eq!(css::active().accent, nord.accent);
     w.scroll_up().await;
     w.save("63-themes-own");
     w.click("My theme");
     w.wait().await;
-    assert!(label(&w, "Suggest for everyone") && label(&w, "Edit theme"));
+    assert!(label(&w, "Suggest for everyone") && label(&w, "Open file"));
     w.save("63-theme-page-own");
     for (name, route, pane) in [("list", list("m_rain"), Pane::Queue), ("home", Route::home(), Pane::None), ("settings", Route::Settings, Pane::None)] {
         w.go(route).await;
@@ -3081,6 +3539,8 @@ async fn themes_are_a_page() {
     w.go(list("m_rain")).await;
     w.save("63-own-spotify");
     w.go(Route::Theme("my-theme".into())).await;
+    w.scroll_up().await;
+    w.save("63-theme-page-own-spotify");
     w.click("Remove theme");
     w.wait().await;
     assert!(!mine.exists() && folder.join("removed/my-theme.css").is_file(), "work of one's own is kept");
@@ -3094,9 +3554,42 @@ async fn themes_are_a_page() {
         let Walk { app, host, .. } = &mut w;
         app.0.add_theme(&mut host.ctx, &file);
     }
-    let _ = std::fs::remove_dir_all(&dropped);
     w.wait().await;
     assert!(css::active().accent == Some(Color::hex(0x88aaff)) && w.desk().extra.theme.as_deref() == Some("spotify-2"));
+    // One for a newer Oxify changes nothing. The same file with a byte order mark is still the same.
+    let file = dropped.join("ivy.css");
+    let mut drop = |w: &mut Walk, css: &str| {
+        std::fs::write(&file, css).unwrap();
+        let Walk { app, host, .. } = w;
+        app.0.add_theme(&mut host.ctx, &file);
+    };
+    drop(&mut w, "/** @name Ivy\n * @needs 99.0.0 */\n:root { --accent: #22ff44 }");
+    w.wait().await;
+    assert!(css::active().accent == Some(Color::hex(0x88aaff)) && !folder.join("ivy.css").exists());
+    w.save("63-themes-too-new");
+    for _ in 0..2 {
+        drop(&mut w, "\u{feff}/** @name Ivy */\r\n:root { --accent: #22ff44 }");
+        w.wait().await;
+        assert!(css::active().accent == Some(Color::hex(0x22ff44)) && w.desk().extra.theme.as_deref() == Some("ivy"));
+    }
+    assert!(!folder.join("ivy-2.css").exists());
+    // A theme may leave everything to its version and a color theme.
+    drop(&mut w, "/** @name Ivy\n * @base spotify\n * @colors nord */\n:root {}");
+    w.wait().await;
+    assert!(w.desk().extra.custom.as_deref() == Some("ivy-2") && css::active().accent == nord.accent);
+    let _ = std::fs::remove_dir_all(&dropped);
+    // A new color theme changes nothing by itself.
+    let shown = css::active();
+    w.desk().v.pane = Pane::None;
+    w.go(Route::Themes).await;
+    w.scroll_to("New color theme", 700.).await;
+    w.click("New color theme");
+    w.wait().await;
+    assert!(w.desk().route == Route::Theme("my-colors".into()) && css::active() == shown, "{}", std::fs::read_to_string(folder.join("my-colors.css")).unwrap());
+    w.desk().extra.custom = None;
+    w.app.0.use_theme_named(&mut w.host.ctx, "spotify-2");
+    w.wait().await;
+    assert_eq!(css::active().accent, Some(Color::hex(0x88aaff)));
     w.go(Route::home()).await;
     w.click("Themes");
     w.wait().await;
@@ -3491,8 +3984,10 @@ async fn menus_grow_and_flow_back() {
         w.wait().await;
         let dots = w.host.ctx.access_nodes().iter().find(|n| n.label == "Song options" && (n.rect.center().y - row.y).abs() < 40.).expect("three dots in the line").rect;
         w.press(dots.center());
-        w.frames(5);
-        w.save(&format!("menu-0-{tag}-row"));
+        for n in 0..8 {
+            w.frames(3);
+            w.save(&format!("menu-0-{tag}-row-{n}"));
+        }
         w.wait().await;
         assert_eq!(w.desk().v.menu_anchor, Some(dots), "{tag}");
         w.save(&format!("menu-1-{tag}-row"));
@@ -3512,19 +4007,298 @@ async fn menus_grow_and_flow_back() {
         let queued = |w: &mut Walk| w.desk().audio.upcoming.iter().filter(|u| matches!(u.source, oxify_player::UpcomingSource::UserQueue(_))).count();
         let before = queued(&mut w);
         w.click("Add to queue");
-        w.frames(4);
-        w.save(&format!("menu-4-{tag}-chosen"));
-        assert!(w.desk().menu_leaves(), "{tag}: it flows back after a choice");
+        for n in 0..4 {
+            w.frames(2);
+            w.save(&format!("menu-4-{tag}-chosen-{n}"));
+            assert!(w.desk().menu_leaves(), "{tag}: it flows back after a choice");
+        }
         // On its way out it is in nobody's way: another menu opens at once.
         w.right_press(row);
         w.frames(6);
         w.save(&format!("menu-5-{tag}-again"));
         w.wait().await;
         assert!(w.desk().v.menu.is_some() && !w.desk().menu_leaves() && w.desk().v.menu_anchor.is_none(), "{tag}: a second menu");
+        assert!(w.desk().v.submenu.is_none(), "{tag}: lines that grew past the pointer open nothing");
         assert_eq!(queued(&mut w), before + 1, "{tag}: one press adds one song");
         w.tap(Key::Escape);
         w.wait().await;
         assert!(w.desk().v.menu.is_none() && w.desk().v.menu_exit.is_none(), "{tag}: nothing is left");
+    }
+}
+/// The menu of the player goes back into its button bit by bit, up to the last frame.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn the_menu_of_the_player_flows_back() {
+    use rust_glass::widgets::popup::popup_cover;
+    for (skin, tag) in [(Skin::Glass, "glass"), (Skin::Spotify, "sp")] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.wait().await;
+        w.click("More controls");
+        w.wait().await;
+        w.save(&format!("more-{tag}-open"));
+        w.tap(Key::Escape);
+        let mut covers = vec![1.];
+        for n in 0..40 {
+            w.save(&format!("more-{tag}-back-{n:02}"));
+            covers.push(popup_cover(&mut w.host.ctx, Desk::more_id()));
+            w.frames(1);
+        }
+        let step = covers.windows(2).map(|c| c[0] - c[1]).fold(0., f32::max);
+        assert!(covers.last() == Some(&0.) && step < 0.25, "{tag}: it goes at once: {covers:?}");
+        assert!(covers.windows(2).all(|c| c[1] <= c[0]), "{tag}: it comes back: {covers:?}");
+        // One that is asked for on its way back does not flash.
+        w.click("More controls");
+        w.wait().await;
+        w.tap(Key::Escape);
+        w.frames(9);
+        let left = popup_cover(&mut w.host.ctx, Desk::more_id());
+        assert!(left > 0. && left < 1., "{tag}: {left}");
+        w.click("More controls");
+        for n in 0..8 {
+            w.save(&format!("more-{tag}-again-{n}"));
+            w.frames(1);
+        }
+        w.wait().await;
+        assert_eq!(popup_cover(&mut w.host.ctx, Desk::more_id()), 1.);
+        w.tap(Key::Escape);
+        w.wait().await;
+    }
+}
+/// The key on the player opens a menu that moves the song, or all songs, into another key.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_song_goes_into_another_key() {
+    use crate::transpose::MusicKey;
+    for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify)] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.wait().await;
+        let song = w.desk().audio.now_playing.clone().expect("a song");
+        let tempo = w.desk().tempo(&song.uri).cloned().expect("the bar asked for the tempo");
+        let own = MusicKey::camelot(&tempo.key).expect("a key");
+        let on_bar = |key: MusicKey| format!("{:.0} BPM, {} {}", tempo.bpm, tr("Key"), key.place());
+        let shift = |w: &mut Walk| w.desk().extra.transpose.of(&song.uri);
+        w.click(&on_bar(own));
+        for f in 0..6 {
+            w.save(&format!("key-{tag}-open-{f}"));
+            w.frames(4);
+        }
+        w.wait().await;
+        w.save(&format!("key-{tag}-0"));
+        assert!(w.node(&own.name()).is_some(), "the piano names its keys");
+        // A press on the bar below it closes it, also where there is nothing, and next to the key.
+        let bar = w.node(&on_bar(own)).expect("the key on the bar").rect;
+        let empty = |p: &Vec2| w.host.ctx.access_nodes().iter().all(|n| !n.role.clickable() || !n.rect.expand(3.).contains(*p));
+        let player = w.desk_ref().v.floating[0];
+        let places = (0..400).map(|n| vec2(player.left() + (n % 100) as f32 * player.width() / 100., player.bottom() - 6. - (n / 100) as f32 * 8.));
+        let below = places.filter(empty).min_by(|a, b| (a.x - bar.center().x).abs().total_cmp(&(b.x - bar.center().x).abs())).expect("an empty place");
+        for at in [below, bar.min + vec2(4., 4.), bar.max - vec2(6., 6.)] {
+            assert!(w.host.ctx.popup_open(Desk::key_menu_id()));
+            w.press(at);
+            w.wait().await;
+            assert!(!w.host.ctx.popup_open(Desk::key_menu_id()), "still open after a press at {at:?}, the key is at {bar:?}");
+            w.click(&on_bar(own));
+            w.wait().await;
+        }
+
+        w.click(&own.moved(2).name());
+        w.wait().await;
+        assert_eq!(shift(&mut w), 2);
+        assert!(w.node(&on_bar(own.moved(2))).is_some(), "the player shows the new key");
+        w.save(&format!("key-{tag}-1"));
+        w.click(tr("A semitone lower"));
+        w.click(tr("A semitone lower"));
+        w.click(tr("A semitone lower"));
+        w.wait().await;
+        assert_eq!(shift(&mut w), -1);
+        assert_eq!(w.desk().extra.transpose.all, 0);
+        w.click(tr("For all songs"));
+        w.wait().await;
+        assert_eq!((w.desk().extra.transpose.all, w.desk().extra.transpose.songs.len()), (-1, 0));
+        w.save(&format!("key-{tag}-2"));
+        w.click(tr("A semitone higher"));
+        assert_eq!((w.desk().extra.transpose.all, shift(&mut w)), (0, 0));
+        w.click(&own.moved(-5).name());
+        w.click(tr("Auto"));
+        w.wait().await;
+        assert_eq!((shift(&mut w), w.desk().extra.transpose.songs.len()), (0, 0));
+        for _ in 0..14 {
+            w.click(tr("A semitone higher"));
+        }
+        assert_eq!(shift(&mut w), 12, "an octave is the end");
+        w.wait().await;
+        w.save(&format!("key-{tag}-3"));
+        w.tap(Key::Escape);
+        for f in 0..6 {
+            w.save(&format!("key-{tag}-close-{f}"));
+            w.frames(4);
+        }
+        w.wait().await;
+        assert!(w.node(tr("For all songs")).is_none());
+
+        // The other way in, for songs whose key nobody knows.
+        w.desk().mixer.tempos.clear();
+        w.click(tr("More controls"));
+        w.wait().await;
+        w.click(tr("Key"));
+        w.wait().await;
+        assert!(w.node(tr("A semitone lower")).is_some() && w.node(&own.name()).is_none(), "no piano without a key");
+        w.save(&format!("key-{tag}-4"));
+        w.click(tr("Auto"));
+        w.tap(Key::Escape);
+        w.go(Route::Settings).await;
+        w.scroll_to(tr("A semitone higher"), 400.).await;
+        w.save(&format!("key-{tag}-5"));
+    }
+}
+/// The mark of the chosen filter runs to the next one, and nothing else in the line lights up.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn the_mark_runs_between_filters() {
+    for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify)] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.go(Route::Search("vera".into())).await;
+        // Where the mark is, by the color that only it has in the line.
+        let mark = |w: &Walk, y: f32| {
+            let (px, wide) = (w.host.pixels(), w.size.0 as usize);
+            let line = &px[(y as usize - 12) * wide * 4..][..wide * 4];
+            let blue: Vec<usize> = (0..wide).filter(|x| line[x * 4 + 2] > 200 && line[x * 4] < 90).collect();
+            (blue.first().copied().unwrap_or(0) as f32, blue.last().copied().unwrap_or(0) as f32)
+        };
+        let mut before = w.node("All").expect("a filter").rect;
+        for (n, name) in ["Albums", "Tracks", "Playlists", "Tracks"].iter().enumerate() {
+            let a = w.node(name).expect("a filter").rect;
+            w.at(a.center());
+            w.frames(8);
+            w.events(&[E::PointerDown]);
+            w.frames(6);
+            w.events(&[E::PointerUp]);
+            for f in 0..8 {
+                w.save(&format!("filter-{tag}-{n}-{f}"));
+                w.frames(2);
+                if tag == "glass" && f == 1 {
+                    let (l, r) = mark(&w, a.center().y);
+                    let mid = (l + r) * 0.5;
+                    assert!((mid - before.center().x) * (mid - a.center().x) < 0., "{name}: it is on its way, {l} {r}");
+                }
+            }
+            w.wait().await;
+            w.save(&format!("filter-{tag}-{n}-end"));
+            if tag == "glass" {
+                let (l, r) = mark(&w, a.center().y);
+                assert!(l > a.left() - 4. && r < a.right() + 4. && r - l > a.width() * 0.6, "{name}: it has arrived, {l} {r} in {a:?}");
+            }
+            before = a;
+        }
+        w.go(Route::home()).await;
+        for (n, name) in ["Audiobooks", "Podcasts", "All"].iter().enumerate() {
+            let p = w.host.ctx.access_nodes().iter().filter(|x| x.label == *name && x.rect.left() > 330.).map(|x| x.rect.center()).min_by(|a, b| a.y.total_cmp(&b.y)).expect("a facet");
+            w.at(p);
+            w.frames(8);
+            let old = w.host.pixels();
+            w.press(p);
+            // The cards leave step by step and are not gone in the frame of the click.
+            let (new, wide) = (w.host.pixels(), w.size.0 as usize);
+            let from = (p.y as usize + 40) * wide * 4;
+            let changed = old[from..].iter().zip(&new[from..]).filter(|(a, b)| a.abs_diff(**b) > 24).count();
+            assert!(changed * 100 < old.len() - from, "{name}: {changed} of {} jumped", old.len() - from);
+            for f in 0..8 {
+                w.save(&format!("facet-{tag}-{n}-{f}"));
+                w.frames(2);
+            }
+            w.wait().await;
+            w.save(&format!("facet-{tag}-{n}-end"));
+        }
+    }
+}
+/// Only what changed is drawn again, and it looks as if everything was.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn partial_frames_match_full_ones() {
+    for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify)] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        for (n, route) in [Route::home(), list("m_rain"), Route::item("spotify:artist:juno"), Route::library(), Route::Themes].into_iter().enumerate() {
+            w.go(route).await;
+            for p in [vec2(420., 240.), vec2(90., 420.), vec2(700., 400.)] {
+                w.at(p);
+                w.frames(9);
+            }
+            w.host.step(&mut w.app, 0., &[]);
+            let part = w.host.pixels();
+            w.host.set_full_redraw(true);
+            w.host.step(&mut w.app, 0., &[]);
+            let full = w.host.pixels();
+            w.host.set_full_redraw(false);
+            let worst = part.iter().zip(&full).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            let many = part.iter().zip(&full).filter(|(a, b)| a != b).count();
+            assert!(worst <= 1, "{tag}, page {n}: {many} values differ by up to {worst}");
+        }
+        // While music plays only the seek line and the marks of the song move.
+        w.go(list("m_rain")).await;
+        w.desk().player.send(PlayerCommand::SetPaused(false));
+        w.wait().await;
+        let mut px = 0;
+        for _ in 0..60 {
+            w.frames(1);
+            px += w.host.info.gpu.redrawn_px;
+        }
+        let share = px as f32 / 60. / (w.size.0 * w.size.1) as f32;
+        assert!(share < 0.3, "{tag}: {share}");
+    }
+}
+/// The glass of a field turns into its choices and back into the field, as one piece all the way.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn select_fields_flow_back() {
+    for (skin, tag) in [(Skin::Glass, "glass"), (Skin::Spotify, "sp")] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.go(Route::Settings).await;
+        let fields = |w: &Walk| w.host.ctx.access_nodes().iter().filter(|n| n.role == Role::ComboBox).map(|n| n.rect).collect::<Vec<_>>();
+        // Below the language is the quality of the stream.
+        let at = w.page().left() + 2.;
+        w.at(vec2(at, 200.));
+        w.events(&[E::Scroll(vec2(0., -300.))]);
+        w.wait().await;
+        let field = fields(&w)[1];
+        w.press(field.center());
+        for n in 0..10 {
+            w.save(&format!("field-{tag}-open-{n}"));
+            w.frames(2);
+        }
+        w.wait().await;
+        w.save(&format!("field-{tag}-open"));
+        let rows = |w: &Walk| w.host.ctx.access_nodes().iter().filter(|n| n.role == Role::MenuItem).map(|n| n.rect.center()).collect::<Vec<_>>();
+        let choice = rows(&w)[1];
+        w.press(choice);
+        for n in 0..14 {
+            w.save(&format!("field-{tag}-shut-{n}"));
+            w.frames(2);
+        }
+        assert!(rows(&w).is_empty(), "{tag}: nothing can be picked on the way back");
+        w.wait().await;
+        assert!(!w.host.ctx.wants_repaint(), "{tag}: it comes to rest");
+        w.save(&format!("field-{tag}-shut"));
+        // It opens again from the middle of its way back.
+        w.press(field.center());
+        w.wait().await;
+        w.tap(Key::Escape);
+        w.frames(4);
+        w.press(field.center());
+        w.wait().await;
+        assert!(!rows(&w).is_empty(), "{tag}: a second press opens it");
+        let first = rows(&w)[0];
+        w.press(first);
+        w.wait().await;
+        w.press(field.center());
+        w.wait().await;
+        // A page that is left takes its menu along.
+        w.go(list("m_rain")).await;
+        w.go(Route::Settings).await;
+        assert!(rows(&w).is_empty(), "{tag}: it does not wait on the page");
     }
 }
 /// The editor of a transition next to the page, over it in a small window, and expanded.

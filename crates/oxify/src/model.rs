@@ -20,6 +20,8 @@ pub enum Route {
     Profile,
     Lyrics(String),
     User(String),
+    /// A page of Browse, always as `spotify:page:<id>`. Search calls the same ones genres.
+    Genre(String),
     /// A grid of cards opened from a shelf's "Show all" button.
     Cards(String),
 }
@@ -39,7 +41,7 @@ impl Route {
     }
     pub fn uri(&self) -> &str {
         match self {
-            Self::Item(u, _) | Self::Library(u) => u,
+            Self::Item(u, _) | Self::Library(u) | Self::Genre(u) => u,
             Self::Downloads => "oxify:downloads",
             Self::Files => LOCAL,
             _ => "",
@@ -80,6 +82,9 @@ impl Route {
         }
         if k == "user" && parts.next() == Some("folder") {
             return Some(Self::Library(uri));
+        }
+        if matches!(k, "genre" | "page" | "section") {
+            return Some(Self::Genre(format!("spotify:page:{id}")));
         }
         matches!(
             k,
@@ -122,6 +127,7 @@ fn person(id: &str) -> Option<String> {
 pub enum Page {
     Home(HomeData),
     Browse(Vec<BrowseCard>),
+    Genre(GenrePage),
     Search(SearchData),
     Library(LibraryV3),
     List(PlaylistPage),
@@ -183,8 +189,15 @@ impl Page {
             Self::Show(p, _) => p.show.color,
             Self::Episode(e) => e.color,
             Self::Track(t) => t.color,
+            Self::Genre(g) => g.color,
             _ => None,
         }
+    }
+    /// What the play button of a genre starts: the first list on its page.
+    pub fn first_list(&self) -> Option<&str> {
+        let Self::Genre(g) = self else { return None };
+        let mut cards = g.shelves.iter().flat_map(|s| &s.cards);
+        cards.find(|c| matches!(Route::link(&c.uri), Some(Route::Item(..)))).map(|c| c.uri.as_str())
     }
 }
 
@@ -221,8 +234,8 @@ pub fn apply_playlist_covers(page: &mut Page, covers: &HashMap<String, String>) 
                 }
             }
         }
-        Page::Home(h) => {
-            for section in &mut h.sections {
+        Page::Home(HomeData { sections, .. }) | Page::Genre(GenrePage { shelves: sections, .. }) => {
+            for section in sections {
                 for c in &mut section.cards {
                     card(c);
                 }
@@ -554,7 +567,7 @@ pub struct Extras {
     pub library_sort: LibrarySort,
     /// Width the listener gave the library. 0 is the usual one.
     pub library_width: f32,
-    /// Width the listener gave the panel on the right of the Spotify version. 0 is the usual one.
+    /// Width the listener gave the panel on the right. 0 is the usual one.
     pub side_width: f32,
     /// Steps larger or smaller than usual, for [`zoom`].
     pub zoom: i8,
@@ -655,6 +668,8 @@ pub struct Extras {
     pub show_sort: HashMap<String, EpisodeSort>,
     /// Playlists whose songs go over into each other, by URI.
     pub mixes: HashMap<String, mixer::Mix>,
+    /// Semitones songs are moved by. Change it with [`Desk::change_transpose`].
+    pub transpose: oxify_player::Transpose,
     /// Whether the new Mix effects and looping controls were opted into.
     #[serde(default)]
     pub mix_effects: bool,
@@ -755,48 +770,6 @@ impl Extras {
     }
 }
 pub type Pages = HashMap<Route, Arc<Page>>;
-/// A horizontal shelf being dragged with the mouse.
-#[derive(Clone, Debug)]
-pub struct StripDrag {
-    pub key: String,
-    pub active: bool,
-    pub origin: Vec2,
-    pub start_scroll: f32,
-    pub last_x: f32,
-    pub last_time: f64,
-    pub velocity: f32,
-}
-/// Momentum left after a horizontal shelf is released.
-#[derive(Clone, Debug)]
-pub struct StripInertia {
-    pub key: String,
-    pub scroll: f32,
-    pub velocity: f32,
-}
-impl StripInertia {
-    /// Advances momentum by `dt`, stopping at either end, and returns the new offset.
-    pub fn step(&mut self, dt: f32, max: f32) -> f32 {
-        if dt <= 0.0 || max <= 0.0 || self.velocity.abs() <= 15.0 {
-            self.velocity = 0.0;
-            self.scroll = self.scroll.clamp(0.0, max.max(0.0));
-            return self.scroll;
-        }
-        self.scroll = (self.scroll + self.velocity * dt).clamp(0.0, max);
-        if (self.scroll <= 0.0 && self.velocity < 0.0)
-            || (self.scroll >= max && self.velocity > 0.0)
-        {
-            self.velocity = 0.0;
-        }
-        self.velocity *= (-dt * 4.0).exp();
-        if self.velocity.abs() <= 15.0 {
-            self.velocity = 0.0;
-        }
-        self.scroll
-    }
-    pub fn moving(&self) -> bool {
-        self.velocity != 0.0
-    }
-}
 #[derive(Default)]
 pub struct View {
     pub card_seq: u64,
@@ -853,8 +826,9 @@ pub struct View {
     pub library_stuck: bool,
     /// The column has Liked Songs above the list, so that leaves them out.
     pub liked_apart: bool,
-    /// Where the edge of the library was drawn, and how far it is dragged, past limits too.
+    /// Where the edge of the library was drawn, whether a dragged item hovers over it, and how far it is dragged.
     pub library_edge: Rect,
+    pub library_drop_over: bool,
     pub library_pull: f32,
     /// How wide it was when its edge was pressed.
     pub library_grabbed: f32,
@@ -871,9 +845,6 @@ pub struct View {
     pub floating: [Rect; 5],
     /// How far the page is scrolled.
     pub page_scroll: f32,
-    /// Horizontal shelf being dragged, and the momentum after letting go.
-    pub strip_drag: Option<StripDrag>,
-    pub strip_inertia: Option<StripInertia>,
     /// The line of buttons in the head of a list, where the Spotify version puts its sort order.
     /// What the buttons in the head of a page leave of their line.
     pub head_actions: Rect,
@@ -881,8 +852,9 @@ pub struct View {
     pub pane_seen: Option<Pane>,
     pub pane_prev: Option<Pane>,
     pub pane_at: f64,
-    /// The pointer is on the strip that opens the song, and how far a drag has pulled the panel.
+    /// The pointer is on the strip that opens the song, where the right edge is drawn, and how far a drag has pulled the panel.
     pub side_peek: bool,
+    pub inspector_edge: Rect,
     pub side_pull: f32,
     /// 0 for the queue, 1 for what was played before.
     pub queue_tab: u8,
@@ -896,6 +868,11 @@ pub struct View {
     /// The button the player menu grows from, and whether volume is in reach without it.
     pub more: Rect,
     pub more_has_volume: bool,
+    /// What the menu of the key grows out of, and whether that is the button for more controls.
+    pub key_from: Option<rust_glass::widgets::popup::PopupFrom>,
+    pub key_from_more: bool,
+    /// Where that menu begins from the left. It keeps to it.
+    pub key_at: Option<f32>,
     pub local_filter: String,
     pub files_tab: u8,
     pub pane: Pane,
@@ -985,6 +962,8 @@ pub struct View {
     /// Kind of results the search page is narrowed to.
     pub search_kind: &'static str,
     pub search_filter: usize,
+    /// The filter that was shown before, and when it was left.
+    pub filter_swap: Option<(usize, f64)>,
     /// When the current UI language was picked, for the fade/slide swap.
     pub lang_at: f64,
     /// Scroll position of each search page and filter. The state of a scroll
@@ -1024,6 +1003,8 @@ pub struct View {
     pub connect_active: Option<connect::DeviceView>,
     pub renaming: Option<crate::device_names::Renaming>,
     pub connect_prev_active: Option<connect::DeviceView>,
+    /// The devices that do not play, as they were seen last.
+    pub connect_others: Vec<connect::DeviceView>,
     pub connect_switch_at: f64,
     /// Track export to a folder the listener can open in any player.
     pub export: Option<offline::ActiveExport>,
@@ -1235,10 +1216,7 @@ pub fn format_added_at(iso: &str) -> String {
             ];
             return format!("{} {}, {}", MONTHS[(m - 1) as usize], d, y);
         }
-        if matches!(lang, Language::Spanish | Language::French) {
-            return format!("{d:02}/{m:02}/{y}");
-        }
-        return format!("{d:02}.{m:02}.{y}");
+        return i18n::format_date(Some(&y.to_string()), m as usize, d as usize);
     };
     tf(&ago_key(lang, n, unit), &[("count", &n.to_string())])
 }
@@ -1246,7 +1224,7 @@ pub fn format_added_at(iso: &str) -> String {
 pub fn sidebar_index(route: &Route) -> Option<usize> {
     match route {
         Route::Home(_) => Some(0),
-        Route::Search(_) => Some(1),
+        Route::Search(_) | Route::Genre(_) => Some(1),
         Route::Item(u, _) if u == LIKED => Some(2),
         Route::Recents(_) => Some(3),
         Route::Downloads => Some(4),
@@ -1410,6 +1388,11 @@ mod tests {
             Some(Route::item(LIKED))
         );
         assert_eq!(Route::link("other:track:abc"), None);
+        // Search and Browse name one page in two ways.
+        let genre = Some(Route::Genre("spotify:page:0JQ5DAqbMKFC7do0jUgBzi".into()));
+        for link in ["spotify:genre:0JQ5DAqbMKFC7do0jUgBzi", "spotify:page:0JQ5DAqbMKFC7do0jUgBzi", "https://open.spotify.com/genre/0JQ5DAqbMKFC7do0jUgBzi?si=x"] {
+            assert_eq!(Route::link(link), genre, "{link}");
+        }
         let person = |name: &str| Some(Route::User(format!("spotify:user:{name}")));
         assert_eq!(Route::link("https://open.spotify.com/user/electropos%C3%A9?si=x"), person("electroposé"));
         assert_eq!(Route::link("spotify:user:electroposé"), person("electroposé"));
@@ -1467,36 +1450,5 @@ mod tests {
         x.remember("12");
         assert_eq!(x.history.len(), 10);
         assert_eq!(x.history[0], "12");
-    }
-    #[test]
-    fn strip_inertia_moves_decays_and_stops_at_the_end() {
-        let mut i = StripInertia {
-            key: "albums".into(),
-            scroll: 100.0,
-            velocity: 800.0,
-        };
-        let after = i.step(0.016, 10_000.0);
-        assert!(after > 100.0 && i.moving());
-        let mut last = after;
-        for _ in 0..200 {
-            let now = i.step(0.016, 10_000.0);
-            assert!(now >= last);
-            last = now;
-        }
-        assert!(!i.moving());
-        let mut edge = StripInertia {
-            key: "albums".into(),
-            scroll: 990.0,
-            velocity: 900.0,
-        };
-        assert_eq!(edge.step(0.016, 1000.0), 1000.0);
-        assert!(!edge.moving());
-        let mut back = StripInertia {
-            key: "albums".into(),
-            scroll: 10.0,
-            velocity: -900.0,
-        };
-        assert_eq!(back.step(0.016, 1000.0), 0.0);
-        assert!(!back.moving());
     }
 }
