@@ -357,8 +357,8 @@ impl Desk {
             extra.quality_split = true;
         }
         extra.validate_eq();
-        if prefs.curve_volume() {
-            extra.last_volume = extra.last_volume.map(|v| v.clamp(0., 1.).cbrt())
+        if let Some(moved) = prefs.move_volume() {
+            extra.last_volume = extra.last_volume.map(moved)
         }
         css::set_colors(extra.colors);
         css::set_backdrop(extra.theme_background, false);

@@ -66,6 +66,9 @@ pub struct EqConfig {
     pub gains: [f32; 12],
     /// None enables automatic headroom. Some(0) leaves the level unchanged.
     pub preamp: Option<f32>,
+    /// How far songs are turned down before they come here, in dB. Automatic headroom takes only what
+    /// is missing beyond that, and the limiter the few peaks of songs with less room.
+    pub room: f32,
     pub effect: EqEffect,
 }
 
@@ -92,6 +95,7 @@ impl EqConfig {
     fn sanitized(mut self) -> Self {
         self.gains = self.gains.map(|v| finite(v).clamp(-EQ_MAX_DB, EQ_MAX_DB));
         self.preamp = self.preamp.map(|v| finite(v).clamp(-18., 6.));
+        self.room = finite(self.room).clamp(0., 18.);
         self
     }
     // Squared magnitude of the same cascade used for playback. Compute off
@@ -114,7 +118,7 @@ impl EqConfig {
             peak = peak.max(mag);
             freq *= step;
         }
-        -(100. * peak.log10()).ceil() as f32 / 10.
+        (cfg.room - (100. * peak.log10()).ceil() as f32 / 10.).min(0.)
     }
     fn response(&self, fs: f32) -> impl Fn(f64) -> f64 {
         let cfg = self.sanitized();
@@ -724,6 +728,19 @@ mod tests {
     }
 
     #[test]
+    fn songs_that_are_turned_down_already_leave_room() {
+        let mut cfg = EqConfig::basic(true, [5., 4., 3., 1., 0., 0.]);
+        cfg.preamp = None;
+        assert!((-5.8..=-5.6).contains(&cfg.preamp_db(48000.)));
+        for (room, wanted) in [(3., -2.7), (6., 0.), (11., 0.), (f32::NAN, -5.7)] {
+            cfg.room = room;
+            assert!((cfg.preamp_db(48000.) - wanted).abs() < 0.11, "{room}: {}", cfg.preamp_db(48000.));
+        }
+        cfg.preamp = Some(-4.);
+        assert_eq!(cfg.preamp_db(48000.), -4.);
+    }
+
+    #[test]
     fn limiter_links_channels_and_recovers() {
         let eq = Arc::new(EqShared::new());
         eq.configure(EqConfig::basic(true, [0.; 6]));
@@ -752,6 +769,7 @@ mod tests {
                     enabled: true,
                     gains: [gain; 12],
                     preamp: Some(6.),
+                    room: 0.,
                     effect: EqEffect::None,
                 });
             }

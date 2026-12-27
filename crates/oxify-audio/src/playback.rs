@@ -19,10 +19,11 @@ const FADE_SECS: f32 = 0.12;
 const LEVEL_SECS: f32 = 1.;
 
 /// What the samples are multiplied by at this place of the slider. Ears hear loudness by its order of
-/// magnitude, so a slider that multiplies directly does nearly everything at its lower end. This is the
-/// curve of Spotify's web player.
+/// magnitude, so a slider that multiplies directly does nearly everything at its lower end. As in
+/// Spotify's app for the desktop, all of it are 50 dB: at 0.3, 0.2 and 0.1 that turns the sound down by
+/// 35, 40 and 45 dB.
 fn amplitude(slider: f32) -> f32 {
-    slider.clamp(0., 1.5).powi(3)
+    if slider > 0. { 10f32.powf(2.5 * (slider.min(1.) - 1.)) } else { 0. }
 }
 
 /// On Windows cpal starts the output thread at normal priority unless its `realtime` feature is
@@ -2248,7 +2249,8 @@ mod blends {
 
 #[test]
 fn the_slider_goes_down_like_the_one_of_spotify() {
-    assert_eq!((amplitude(0.), amplitude(0.5), amplitude(1.), amplitude(9.)), (0., 0.125, 1., 3.375));
+    assert_eq!((amplitude(0.), amplitude(1.), amplitude(9.)), (0., 1., 1.));
+    assert!((amplitude(0.2) - 0.01).abs() < 1e-6 && (amplitude(0.6) - 0.1).abs() < 1e-6);
 }
 
 #[test]

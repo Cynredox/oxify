@@ -994,7 +994,7 @@ impl Extras {
             self.last_volume = Some(current);
             0.0
         } else {
-            self.last_volume.unwrap_or(0.65)
+            self.last_volume.unwrap_or(0.8)
         }
     }
 
@@ -1616,7 +1616,7 @@ mod tests {
     #[test]
     fn mute_preserves_quiet_volume_across_restart() {
         let mut prefs: Extras = serde_json::from_str("{}").unwrap();
-        assert_eq!(prefs.toggle_mute(0.0), 0.65);
+        assert_eq!(prefs.toggle_mute(0.0), 0.8);
         assert_eq!(prefs.toggle_mute(0.02), 0.0);
         let mut restored: Extras =
             serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();

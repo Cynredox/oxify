@@ -1651,6 +1651,7 @@ impl Desk {
         }
         if self.extra.normalized() != normalized {
             self.player.normalize(self.extra.normalized());
+            self.player.equalizer().configure(self.extra.eq_config());
             self.save()
         }
         if let Some(b) = self.setting(ui, tr("Audio output")) {

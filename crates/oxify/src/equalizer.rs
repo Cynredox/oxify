@@ -239,6 +239,7 @@ impl Extras {
     pub fn eq_config(&self) -> EqConfig {
         let mut cfg = self.profile().curve.config(self.eq_enabled);
         cfg.effect = EqEffect::from_index(self.eq_effect as usize);
+        cfg.room = self.normalized().map_or(0., |level| level.room());
         cfg
     }
     pub fn validate_eq(&mut self) {

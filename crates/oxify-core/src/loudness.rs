@@ -30,6 +30,11 @@ impl VolumeLevel {
             Self::Quiet => -19.,
         }
     }
+
+    /// How far below full scale the peaks of most songs are at this level, in dB.
+    pub fn room(self) -> f32 {
+        Loudness::TYPICAL.level - self.level()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
