@@ -147,7 +147,7 @@ pub fn parse_iso_ms(s: &str) -> Option<i64> {
             let t = &rest[1..];
             let (h, m) = match t.len() {
                 5 if t.as_bytes()[2] == b':' => (t[..2].parse::<i64>().ok()?, t[3..].parse::<i64>().ok()?),
-                4 => (t[..2].parse::<i64>().ok()?, t[2..].parse::<i64>().ok()?),
+                4 => (t.get(..2)?.parse::<i64>().ok()?, t.get(2..)?.parse::<i64>().ok()?),
                 2 => (t.parse::<i64>().ok()?, 0),
                 _ => return None,
             };
@@ -509,6 +509,15 @@ mod tests {
         assert_eq!(parse_iso_ms("2026-10-14T12:00:00-0500"), Some(base));
         assert_eq!(parse_iso_ms("yesterday"), None);
         assert_eq!(parse_iso_ms("2026-13-14T17:00:00Z"), None);
+    }
+
+    #[test]
+    fn a_malformed_offset_is_no_time_instead_of_a_panic() {
+        // Four bytes, but the second one is a letter of two bytes, so byte 2 is inside it.
+        assert_eq!(parse_iso_ms("2026-10-14T17:10:00+1é2"), None);
+        assert_eq!(parse_iso_ms("2026-10-14T17:10:00-1é2"), None);
+        assert_eq!(parse_iso_ms("2026-10-14T17:10:00+é12"), None);
+        assert_eq!(parse_iso_ms("2026-10-14T17:10:00+12é"), None);
     }
 
     #[test]
