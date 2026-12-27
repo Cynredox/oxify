@@ -60,6 +60,13 @@ fn cached_decoder(mut file: std::fs::File) -> Result<StreamDecoder, String> {
     StreamDecoder::cached(file)
 }
 
+/// Whether a stored file is another song than `track`. Earlier versions kept what Spotify
+/// offered for a song that is gone without looking at it, and the length tells them apart.
+fn is_other_song(track: &Track, audio: &StreamDecoder) -> bool {
+    let (wanted, stored) = (track.duration_ms, audio.duration_ms());
+    !track.playable && wanted > 0 && stored > 0 && wanted.abs_diff(stored) > 5_000
+}
+
 fn relinked_uris() -> &'static Mutex<HashMap<String, String>> {
     static CACHE: std::sync::OnceLock<Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -518,6 +525,8 @@ pub struct QueueModel {
     revision: u64,
     skip_dj_speech: bool,
     blocked_artists: HashSet<String>,
+    /// Songs Spotify said cannot be played, and that indeed could not.
+    broken: HashSet<String>,
     mix_context: String,
     blends: HashMap<(String, String), Blend>,
 }
@@ -543,6 +552,7 @@ impl Default for QueueModel {
             revision: 0,
             skip_dj_speech: false,
             blocked_artists: HashSet::new(),
+            broken: HashSet::new(),
             mix_context: String::new(),
             blends: HashMap::new(),
         }
@@ -586,7 +596,7 @@ impl QueueModel {
     }
 
     fn is_blocked(&self, track: &Track) -> bool {
-        track
+        self.broken.contains(&track.uri) || track
             .artists
             .iter()
             .any(|a| !a.uri.is_empty() && self.blocked_artists.contains(&a.uri))
@@ -621,6 +631,7 @@ impl QueueModel {
         self.autoplay_next = 0;
         self.autoplay_current = None;
         self.seen_uris.clear();
+        self.broken.clear();
         for t in &self.context_tracks {
             if !t.uri.is_empty() {
                 self.seen_uris.insert(t.uri.clone());
@@ -1623,12 +1634,19 @@ impl Engine {
 
     /// Picks the track after one that cannot be played. Only for tracks the
     /// player chose itself: a track the user picked should report its error.
-    fn skip_broken(&mut self, auto: bool) -> Option<Track> {
-        if !auto || !self.queue.auto_advance || self.auto_skips >= MAX_AUTO_SKIPS {
+    fn skip_broken(&mut self, auto: bool, track: &Track) -> Option<Track> {
+        if !auto || !self.queue.auto_advance {
             return None;
         }
+        if !track.playable {
+            // It was only a try. Not again, and any number of these may follow each other.
+            self.queue.broken.insert(track.uri.clone());
+        } else if self.auto_skips >= MAX_AUTO_SKIPS {
+            return None;
+        } else {
+            self.auto_skips += 1;
+        }
         let next = self.queue.next_track(true)?;
-        self.auto_skips += 1;
         self.sync_queue_state();
         Some(next)
     }
@@ -1706,6 +1724,7 @@ impl Engine {
                 coming.stage = ComingStage::Opening(rx);
             }
             ComingStage::Opening(rx) => match rx.try_recv() {
+                Ok(Ok((_, audio))) if is_other_song(&coming.track, &audio) => coming.stage = ComingStage::Failed,
                 Ok(Ok((format, audio))) => {
                     let rate = audio.sample_rate();
                     let label = Self::audio_format_label(format, rate);
@@ -1857,7 +1876,7 @@ impl Engine {
                     Ok(audio) => self.play_stream(track, 100, audio),
                     Err(e) => {
                         // A moved or deleted file must not stop the queue.
-                        if let Some(next) = self.skip_broken(auto) {
+                        if let Some(next) = self.skip_broken(auto, &track) {
                             track = next;
                             continue 'load;
                         }
@@ -1868,6 +1887,11 @@ impl Engine {
             }
             let mut opened: Option<Result<(u32, StreamDecoder), SpotifyError>> =
                 self.open_cached(&track.uri).map(Ok);
+            if matches!(&opened, Some(Ok((_, audio))) if is_other_song(&track, audio)) {
+                opened = None;
+                self.cache.remove(&track.uri);
+                self.cache.remove_pin(&track.uri);
+            }
             if opened.is_none() {
                 self.start_load(&track.uri);
                 // Finished between the two checks above.
@@ -1917,8 +1941,8 @@ impl Engine {
                 Some(Err(e)) => {
                     // A license-restricted track must not halt auto-advance:
                     // skip it and try the following queue/autoplay entry.
-                    if license_restricted(&e) {
-                        if let Some(next) = self.skip_broken(auto) {
+                    if license_restricted(&e) || !track.playable {
+                        if let Some(next) = self.skip_broken(auto, &track) {
                             track = next;
                             continue 'load;
                         }
@@ -1926,7 +1950,7 @@ impl Engine {
                     self.fail(format!("Playback error: {e}"));
                 }
                 None => {
-                    if let Some(next) = self.skip_broken(auto) {
+                    if let Some(next) = self.skip_broken(auto, &track) {
                         track = next;
                         continue 'load;
                     }
@@ -3727,6 +3751,26 @@ mod blends {
     }
 
     #[test]
+    fn a_song_that_is_gone_is_not_another_one() {
+        // Two seconds of silence, 8 kHz mono.
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(32_036u32.to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(8_000u32.to_le_bytes());
+        wav.extend(16_000u32.to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend(32_000u32.to_le_bytes());
+        wav.resize(44 + 32_000, 0);
+        let audio = StreamDecoder::bytes(Arc::new(wav), "wav").unwrap();
+        let song = |playable, duration_ms| Track { playable, duration_ms, ..track("a") };
+        assert!(is_other_song(&song(false, 180_000), &audio));
+        assert!(!is_other_song(&song(false, 3_000), &audio));
+        assert!(!is_other_song(&song(false, 0), &audio));
+        // One that plays as itself is left alone.
+        assert!(!is_other_song(&song(true, 180_000), &audio));
+    }
+
+    #[test]
     fn a_broken_stream_releases_its_download() {
         let (mut engine, _tx) = engine();
         engine.queue.set_context(
@@ -3779,8 +3823,29 @@ mod blends {
         engine.queue.auto_advance = true;
         let tracks = vec![track("a"), track("b")];
         engine.queue.set_context("list".into(), "spotify:album:x".into(), tracks, 0);
-        assert!(engine.skip_broken(false).is_none());
-        assert_eq!(engine.skip_broken(true).unwrap().title, "b");
+        assert!(engine.skip_broken(false, &track("a")).is_none());
+        assert_eq!(engine.skip_broken(true, &track("a")).unwrap().title, "b");
+    }
+
+    #[test]
+    fn songs_that_may_have_another_edition_are_tried_once() {
+        let (mut engine, _tx) = engine();
+        engine.queue.auto_advance = true;
+        engine.queue.repeat = RepeatMode::Context;
+        let doubtful = |n: usize| Track { playable: false, duration_ms: 180_000, ..track(&format!("x{n}")) };
+        let gone = Track { playable: false, duration_ms: 0, ..track("gone") };
+        let mut tracks = vec![track("a"), gone];
+        tracks.extend((0..12).map(doubtful));
+        tracks.push(track("b"));
+        engine.queue.set_context("list".into(), "spotify:playlist:x".into(), tracks, 0);
+        let mut now = engine.queue.next_track(true).unwrap();
+        assert_eq!(now.title, "x0", "tried, as a click on it would");
+        for _ in 0..12 {
+            now = engine.skip_broken(true, &now).unwrap();
+        }
+        assert_eq!(now.title, "b", "more of them than are skipped otherwise");
+        assert_eq!(engine.queue.next_track(true).unwrap().title, "a");
+        assert_eq!(engine.queue.peek_next().unwrap().title, "b", "not again");
     }
 
     #[test]

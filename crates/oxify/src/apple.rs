@@ -3444,7 +3444,7 @@ impl Desk {
             let count = t.playcount.map(format_count).filter(|_| plays && !named);
             let lines = if below || kept { 1. } else if count.is_some() { down } else { 0. };
             let top = rect(b.left() + lead, mid - lerp(10., 18., lines), wide + 1., 20.);
-            text(ui, top, name, 13., Weight::Medium, if t.is_playable() || !record { WHITE } else { FAINT });
+            text(ui, top, name, 13., Weight::Medium, if t.playable || !record { WHITE } else { FAINT });
             if t.explicit {
                 explicit(ui, top.right(), top.center().y);
             }

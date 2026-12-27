@@ -870,6 +870,17 @@ impl SpClient {
         parse_alternatives(extension_value(&raw)?)
     }
 
+    /// Whether `other` is the song `uri` under another address. Spotify also answers
+    /// with songs that only stand in for one that is gone. When nothing can be asked
+    /// right now the answer is yes, as playing the song would fail just the same.
+    async fn is_same_song(&self, uri: &str, other: &str) -> bool {
+        let (uri, other) = ([uri], [other]);
+        let (a, b) = tokio::join!(self.extended_metadata(&uri, 10), self.extended_metadata(&other, 10));
+        let (Ok(a), Ok(b)) = (a, b) else { return true };
+        let song = |raw: &[u8]| extension_value(raw).ok().and_then(Identity::parse);
+        matches!((song(&a), song(&b)), (Some(a), Some(b)) if a.is(&b))
+    }
+
     /// Fetch extended-metadata audio file entries (Ogg/FLAC/AAC formats), and how loud the song is.
     pub async fn audio_files_for_track(
         &self,
@@ -1143,6 +1154,9 @@ impl SpClient {
             result => return result,
         };
         for uri in self.alternative_tracks(track_uri).await.unwrap_or_default() {
+            if !self.is_same_song(track_uri, &uri).await {
+                continue;
+            }
             match self
                 .stream_release(&uri, cache_uri, cache, &mut ready, quality)
                 .await
@@ -1333,7 +1347,51 @@ impl SpClient {
             encode_segment(uri)
         );
         let v = self.api.get_json(&url).await.ok()?;
-        playback_audio_uri(&v, uri)
+        let other = playback_audio_uri(&v, uri)?;
+        self.is_same_song(uri, &other).await.then_some(other)
+    }
+}
+
+/// What tells one song from another in Spotify's metadata of a track.
+#[derive(Debug, Default)]
+struct Identity {
+    title: String,
+    artists: Vec<String>,
+    /// The code of the recording, the same on every release of it.
+    isrc: Option<String>,
+    duration_ms: u64,
+}
+
+impl Identity {
+    fn parse(track: &[u8]) -> Option<Self> {
+        let fields = parse_fields(track).ok()?;
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_lowercase();
+        let all = |num| fields.iter().filter(move |f| f.num == num && f.wire == 2).filter_map(|f| parse_fields(f.bytes).ok());
+        let title = text(first_bytes(&fields, 2)?);
+        let zigzag = first_varint(&fields, 7).unwrap_or(0);
+        (!title.is_empty()).then(|| Self {
+            title,
+            artists: all(4).filter_map(|a| first_bytes(&a, 2).map(text)).collect(),
+            isrc: all(10).find(|id| first_bytes(id, 1) == Some(b"isrc"))
+                .and_then(|id| first_bytes(&id, 2).map(text)),
+            duration_ms: zigzag >> 1,
+        })
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        if self.isrc.is_some() && self.isrc == other.isrc {
+            return true;
+        }
+        // "Song (feat. X)" and "Song - Remastered" are "Song".
+        let base = |t: &str| {
+            let end = [" - ", " (", " ["].iter().filter_map(|s| t.find(s)).min().unwrap_or(t.len());
+            t[..end].trim().to_string()
+        };
+        // A music video is the song with something before or after it.
+        let video = self.title.contains("video") || other.title.contains("video");
+        self.artists.iter().any(|a| other.artists.contains(a))
+            && base(&self.title) == base(&other.title)
+            && (video || self.title == other.title || self.duration_ms.abs_diff(other.duration_ms) <= 10_000)
     }
 }
 
@@ -1658,6 +1716,32 @@ mod tests {
         });
         assert_eq!(playback_audio_uri(&v, "spotify:track:song"), None);
         assert_eq!(playback_audio_uri(&v, "spotify:track:alternate"), None);
+    }
+
+    #[test]
+    fn only_the_same_song_can_stand_in_for_another() {
+        let song = |title: &str, artist: &str, isrc: &str, ms: u64| {
+            let (mut a, mut id, mut t) = (Vec::new(), Vec::new(), Vec::new());
+            field_string(&mut a, 2, artist);
+            field_string(&mut id, 1, "isrc");
+            field_string(&mut id, 2, isrc);
+            field_string(&mut t, 2, title);
+            field_bytes(&mut t, 4, &a);
+            field_varint(&mut t, 7, ms * 2);
+            field_bytes(&mut t, 10, &id);
+            Identity::parse(&t).unwrap()
+        };
+        let asked = song("Coffee", "Pipo", "AA1", 150_000);
+        assert_eq!(asked.duration_ms, 150_000);
+        // Another release, a clean version and the song next to its video.
+        assert!(asked.is(&song("Kaffee", "Somebody", "aa1", 150_000)));
+        assert!(asked.is(&song("Coffee (Clean)", "pipo", "AA2", 151_000)));
+        assert!(asked.is(&song("Coffee - Official Video", "Pipo", "AA3", 190_000)));
+        // Another song of the artist, a cover and a remix.
+        assert!(!asked.is(&song("Tea", "Pipo", "AA4", 150_000)));
+        assert!(!asked.is(&song("Coffee", "Somebody", "AA5", 150_000)));
+        assert!(!asked.is(&song("Coffee - Club Remix", "Pipo", "AA6", 300_000)));
+        assert!(Identity::parse(&[]).is_none());
     }
 
     #[test]
