@@ -102,7 +102,7 @@ fi
 DMG="$OUT/Oxify-${VERSION}-macos-${ARCH}.dmg"
 ZIP="$OUT/Oxify-${VERSION}-macos-${ARCH}.zip"
 rm -f "$DMG" "$ZIP"
-if python3 -c 'import dmgbuild' 2>/dev/null; then
+if python3 -c 'import dmgbuild' 2>/dev/null && [ -f "$ROOT/assets/macos/dmg.png" ]; then
     python3 -m dmgbuild -s "$ROOT/scripts/dmg-settings.py" -D app="$APP" -D assets="$ROOT/assets" "Oxify ${VERSION}" "$DMG"
 else
     # The same image without the picture behind the icons.
