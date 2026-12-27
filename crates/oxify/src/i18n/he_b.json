@@ -1,4 +1,10 @@
 {
+"Normalize volume": "נורמליזציה של עוצמת הקול",
+"All songs play equally loud.": "כל השירים מושמעים באותה עוצמה.",
+"Volume level": "רמת עוצמת הקול",
+"Loud|level": "חזקה",
+"Normal|level": "רגילה",
+"Quiet|level": "שקטה",
  "Muffled low-pass with slow underwater drift": "צליל עמום בלי גבוהים, עם סחיפה איטית כמו מתחת למים",
  "Music": "מוזיקה",
  "Mute  ·  M": "השתקה  ·  M",

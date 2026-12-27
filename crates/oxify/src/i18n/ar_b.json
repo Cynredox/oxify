@@ -1,4 +1,10 @@
 {
+"Normalize volume": "توحيد مستوى الصوت",
+"All songs play equally loud.": "تُشغَّل كل الأغاني بمستوى الصوت نفسه.",
+"Volume level": "مستوى الصوت",
+"Loud|level": "مرتفع",
+"Normal|level": "عادي",
+"Quiet|level": "هادئ",
  "Muffled low-pass with slow underwater drift": "صوت مكتوم منخفض الترددات مع تموج بطيء كأنه تحت الماء",
  "Music": "موسيقى",
  "Mute  ·  M": "كتم الصوت  ·  M",

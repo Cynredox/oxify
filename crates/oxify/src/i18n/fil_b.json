@@ -1,4 +1,10 @@
 {
+"Normalize volume": "I-normalize ang volume",
+"All songs play equally loud.": "Pare-pareho ang lakas ng lahat ng kanta.",
+"Volume level": "Antas ng volume",
+"Loud|level": "Malakas",
+"Normal|level": "Normal",
+"Quiet|level": "Mahina",
  "Muffled low-pass with slow underwater drift": "Kulob na low-pass na may mabagal na galaw na parang nasa ilalim ng tubig",
  "Music": "Musika",
  "Mute  ·  M": "I-mute  ·  M",

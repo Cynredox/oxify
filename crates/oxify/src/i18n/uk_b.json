@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Вирівнювання гучності",
+"All songs play equally loud.": "Усі пісні грають однаково гучно.",
+"Volume level": "Рівень гучності",
+"Loud|level": "Гучно",
+"Normal|level": "Звичайно",
+"Quiet|level": "Тихо",
  "Muffled low-pass with slow underwater drift": "Приглушений звук із повільним підводним плином",
  "Music": "Музика",
  "Mute  ·  M": "Без звуку  ·  M",

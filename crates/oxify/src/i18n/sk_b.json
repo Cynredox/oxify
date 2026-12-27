@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Normalizovať hlasitosť",
+"All songs play equally loud.": "Všetky skladby hrajú rovnako hlasno.",
+"Volume level": "Úroveň hlasitosti",
+"Loud|level": "Hlasná",
+"Normal|level": "Normálna",
+"Quiet|level": "Tichá",
  "Muffled low-pass with slow underwater drift": "Tlmený zvuk s pomalým vlnením ako pod vodou",
  "Music": "Hudba",
  "Mute  ·  M": "Stlmiť  ·  M",

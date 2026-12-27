@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Normaliziraj glasnoću",
+"All songs play equally loud.": "Sve pjesme sviraju jednako glasno.",
+"Volume level": "Razina glasnoće",
+"Loud|level": "Glasno",
+"Normal|level": "Normalno",
+"Quiet|level": "Tiho",
  "Muffled low-pass with slow underwater drift": "Prigušeni niskopropusni filtar sa sporim podvodnim valovima",
  "Music": "Glazba",
  "Mute  ·  M": "Isključi zvuk  ·  M",

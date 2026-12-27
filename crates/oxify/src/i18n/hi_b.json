@@ -1,4 +1,10 @@
 {
+"Normalize volume": "वॉल्यूम एक जैसा रखें",
+"All songs play equally loud.": "सभी गाने एक जैसी आवाज़ में चलते हैं।",
+"Volume level": "वॉल्यूम का स्तर",
+"Loud|level": "तेज़",
+"Normal|level": "सामान्य",
+"Quiet|level": "धीमा",
  "Muffled low-pass with slow underwater drift": "पानी के नीचे जैसी धीमी लहर वाला दबा हुआ लो-पास",
  "Music": "म्यूज़िक",
  "Mute  ·  M": "म्यूट करें  ·  M",

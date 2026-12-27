@@ -1,4 +1,10 @@
 {
+"Normalize volume": "音量標準化",
+"All songs play equally loud.": "所有歌曲的音量保持一致。",
+"Volume level": "音量等級",
+"Loud|level": "較大",
+"Normal|level": "標準",
+"Quiet|level": "較小",
  "Muffled low-pass with slow underwater drift": "低沉的低通濾波，帶有緩慢的水下飄移感",
  "Music": "音樂",
  "Mute  ·  M": "靜音  ·  M",

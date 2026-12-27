@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Normalisér lydstyrken",
+"All songs play equally loud.": "Alle sange afspilles lige højt.",
+"Volume level": "Lydniveau",
+"Loud|level": "Højt",
+"Normal|level": "Normalt",
+"Quiet|level": "Lavt",
  "Muffled low-pass with slow underwater drift": "Dæmpet lavpasfilter med langsom undervandsfornemmelse",
  "Music": "Musik",
  "Mute  ·  M": "Slå lyden fra  ·  M",

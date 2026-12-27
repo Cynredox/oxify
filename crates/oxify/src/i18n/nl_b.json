@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Volume normaliseren",
+"All songs play equally loud.": "Alle nummers klinken even hard.",
+"Volume level": "Volumeniveau",
+"Loud|level": "Hard",
+"Normal|level": "Normaal",
+"Quiet|level": "Zacht",
  "Muffled low-pass with slow underwater drift": "Gedempt laagdoorlaatfilter met trage onderwatergolving",
  "Music": "Muziek",
  "Mute  ·  M": "Dempen  ·  M",

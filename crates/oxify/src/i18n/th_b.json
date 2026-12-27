@@ -1,4 +1,10 @@
 {
+"Normalize volume": "ปรับระดับเสียงให้เท่ากัน",
+"All songs play equally loud.": "ทุกเพลงเล่นด้วยความดังเท่ากัน",
+"Volume level": "ระดับความดัง",
+"Loud|level": "ดัง",
+"Normal|level": "ปกติ",
+"Quiet|level": "เบา",
  "Muffled low-pass with slow underwater drift": "โลว์พาสเสียงอู้อี้ที่ไหวช้าๆ เหมือนอยู่ใต้น้ำ",
  "Music": "เพลง",
  "Mute  ·  M": "ปิดเสียง  ·  M",

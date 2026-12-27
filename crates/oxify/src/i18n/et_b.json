@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Ühtlusta helitugevus",
+"All songs play equally loud.": "Kõik lood mängivad ühtviisi valjult.",
+"Volume level": "Helitugevuse tase",
+"Loud|level": "Vali",
+"Normal|level": "Tavaline",
+"Quiet|level": "Vaikne",
  "Muffled low-pass with slow underwater drift": "Summutatud heli aeglase veealuse hõljumisega",
  "Music": "Muusika",
  "Mute  ·  M": "Vaigista  ·  M",

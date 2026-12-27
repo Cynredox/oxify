@@ -1,4 +1,10 @@
 {
+"Normalize volume": "音量を均一にする",
+"All songs play equally loud.": "すべての曲が同じ音量で再生されます。",
+"Volume level": "音量レベル",
+"Loud|level": "大きめ",
+"Normal|level": "標準",
+"Quiet|level": "小さめ",
  "Muffled low-pass with slow underwater drift": "水中のようにゆっくり揺らぐ、こもったローパス",
  "Music": "音楽",
  "Mute  ·  M": "ミュート  ·  M",

@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Normalizar o volume",
+"All songs play equally loud.": "Todas as músicas tocam com o mesmo volume.",
+"Volume level": "Nível do volume",
+"Loud|level": "Alto",
+"Normal|level": "Normal",
+"Quiet|level": "Baixo",
  "Muffled low-pass with slow underwater drift": "Passa-baixo abafado com uma lenta oscilação subaquática",
  "Music": "Música",
  "Mute  ·  M": "Silenciar  ·  M",

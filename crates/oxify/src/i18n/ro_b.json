@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Uniformizează volumul",
+"All songs play equally loud.": "Toate piesele se aud la fel de tare.",
+"Volume level": "Nivelul volumului",
+"Loud|level": "Tare",
+"Normal|level": "Normal",
+"Quiet|level": "Încet",
  "Muffled low-pass with slow underwater drift": "Filtru trece-jos înfundat, cu unduire lentă, ca sub apă",
  "Music": "Muzică",
  "Mute  ·  M": "Dezactivează sunetul  ·  M",

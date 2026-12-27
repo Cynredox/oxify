@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Κανονικοποίηση έντασης",
+"All songs play equally loud.": "Όλα τα τραγούδια παίζουν με την ίδια ένταση.",
+"Volume level": "Επίπεδο έντασης",
+"Loud|level": "Δυνατό",
+"Normal|level": "Κανονικό",
+"Quiet|level": "Χαμηλό",
  "Muffled low-pass with slow underwater drift": "Πνιχτό χαμηλοπερατό φίλτρο με αργή υποβρύχια κίνηση",
  "Music": "Μουσική",
  "Mute  ·  M": "Σίγαση  ·  M",

@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Normalisoi äänenvoimakkuus",
+"All songs play equally loud.": "Kaikki kappaleet soivat yhtä kovaa.",
+"Volume level": "Äänenvoimakkuuden taso",
+"Loud|level": "Kova",
+"Normal|level": "Normaali",
+"Quiet|level": "Hiljainen",
  "Muffled low-pass with slow underwater drift": "Vaimea alipäästö ja hidas vedenalainen huojunta",
  "Music": "Musiikki",
  "Mute  ·  M": "Mykistä  ·  M",

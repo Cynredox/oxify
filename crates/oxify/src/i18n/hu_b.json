@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Hangerő kiegyenlítése",
+"All songs play equally loud.": "Minden dal egyforma hangerővel szól.",
+"Volume level": "Hangerőszint",
+"Loud|level": "Hangos",
+"Normal|level": "Normál",
+"Quiet|level": "Halk",
  "Muffled low-pass with slow underwater drift": "Tompa aluláteresztő szűrő lassú, víz alatti hullámzással",
  "Music": "Zene",
  "Mute  ·  M": "Némítás  ·  M",

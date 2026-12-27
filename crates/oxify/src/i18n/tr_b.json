@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Ses düzeyini eşitle",
+"All songs play equally loud.": "Tüm şarkılar aynı yükseklikte çalar.",
+"Volume level": "Ses düzeyi",
+"Loud|level": "Yüksek",
+"Normal|level": "Normal",
+"Quiet|level": "Düşük",
  "Muffled low-pass with slow underwater drift": "Su altındaymış gibi yavaşça salınan boğuk alçak geçiren filtre",
  "Music": "Müzik",
  "Mute  ·  M": "Sesi kapat  ·  M",

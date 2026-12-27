@@ -1,4 +1,10 @@
 {
+"Normalize volume": "Izlīdzināt skaļumu",
+"All songs play equally loud.": "Visas dziesmas skan vienādi skaļi.",
+"Volume level": "Skaļuma līmenis",
+"Loud|level": "Skaļš",
+"Normal|level": "Parasts",
+"Quiet|level": "Kluss",
  "Muffled low-pass with slow underwater drift": "Slāpēta skaņa ar lēnu zemūdens viļņošanos",
  "Music": "Mūzika",
  "Mute  ·  M": "Izslēgt skaņu  ·  M",
