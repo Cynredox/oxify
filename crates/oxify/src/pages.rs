@@ -305,7 +305,8 @@ impl Desk {
     /// Below a page of which some is missing: says so, and asks for it again.
     fn cut_line(&mut self, ui: &mut Ui, route: &Route) {
         ui.space(24.);
-        let a = row(ui, 56.);
+        let r = row(ui, 56.);
+        let a = visible_row(ui, r);
         if self.loading.contains_key(route) {
             return sized_spinner(ui, a.center(), 0.8, 9.);
         }

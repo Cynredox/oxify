@@ -879,6 +879,7 @@ impl Desk {
         let sheet = rect(s.right() - wide * pane, 0., wide, if narrow { bar.top() - self.look.gap } else { s.height() });
         self.v.apple.free = room.right();
         self.v.apple.sheet = free.right();
+        ctx.set(Id::new("apple-sheet-right"), if out > 0.001 { free.right() } else { 0. });
         let docked = Rect { min: vec2(s.right() - wide * mix, 0.), max: vec2(s.right() + wide * (1. - mix), sheet.bottom()) };
         let editor = docked.lerp(&main, mix_full);
         self.v.floating = [if expand < 0.5 { bar } else { Rect::default() }, if pane > 0.5 { sheet } else { Rect::default() }, Rect::default(), Rect::default(), if editing { editor } else { Rect::default() }];
@@ -1025,28 +1026,58 @@ impl Desk {
         let mut channel = |n: u8, v: f32| ctx.animate(Id::new(("apple-tint", n)), v, Tuning::SMOOTH);
         let tint = Color::rgb(channel(0, to.r), channel(1, to.g), channel(2, to.b));
         let was = ctx.set_negative(false);
-        // Of the page only two fifths reach the sidebar, as in Music.
-        ctx.background().fill(Rect { min: vec2(SIDE, s.top() - 64.), max: s.max + vec2(64., 64.) }, 0., tint);
-        ctx.background().fill(Rect { min: s.min - vec2(64., 64.), max: vec2(SIDE, s.bottom() + 64.) }, 0., tint.fade(0.4));
         self.v.apple.pictured = 0.;
         // That of the page that is left goes with it.
         let held = self.v.prev_page.clone().filter(|_| self.v.apple.held > 0.001);
+        let active_artist = match page {
+            Some(Page::Artist(a)) => {
+                if self.v.apple.photo.as_ref().is_none_or(|p| p.0 != a.uri) {
+                    self.v.apple.photo = Some((a.uri.clone(), ctx.time))
+                }
+                let since = self.v.apple.photo.as_ref().map_or(0., |p| p.1);
+                let seen = if ctx.theme.reduce_motion { 1. } else { ((ctx.time - since) / 0.35).clamp(0., 1.) as f32 };
+                if seen < 1. {
+                    ctx.request_repaint()
+                }
+                let alpha = shown * seen * seen * (3. - 2. * seen);
+                Some((a, alpha))
+            }
+            _ => {
+                self.v.apple.photo = None;
+                None
+            }
+        };
+        // Skip painting the solid page tint behind an opaque artist header that already covers
+        // those pixels in full (eliminates a full-screen overdraw pass on every scroll frame).
+        let mut main_top = s.top() - 64.;
+        if held.is_none() {
+            if let Some((a, alpha)) = active_artist {
+                if alpha >= 0.999 && !a.header_art.sources.is_empty() {
+                    let y = self.v.page_scroll;
+                    let gone = ((y - PHOTO_GOES.0) / (PHOTO_GOES.1 - PHOTO_GOES.0)).clamp(0., 1.);
+                    let w = main.width();
+                    let b = rect(main.left(), -PHOTO_SLOWER * y.max(0.), w, w * PHOTO_TALL);
+                    if gone < 1.
+                        && b.top() <= s.top()
+                        && b.left() <= SIDE
+                        && b.right() + w >= s.right()
+                        && self.photo_ready(ctx, &a.header_art, w.max(b.height())).is_some_and(|(_, s_img, _)| s_img >= 0.999)
+                    {
+                        main_top = (b.bottom() - 2.).max(s.top() - 64.);
+                    }
+                }
+            }
+        }
+        // Of the page only two fifths reach the sidebar, as in Music.
+        if main_top < s.bottom() + 64. {
+            ctx.background().fill(Rect { min: vec2(SIDE, main_top), max: s.max + vec2(64., 64.) }, 0., tint);
+        }
+        ctx.background().fill(Rect { min: s.min - vec2(64., 64.), max: vec2(SIDE, s.bottom() + 64.) }, 0., tint.fade(0.4));
         if let Some(Page::Artist(a)) = held.as_deref() {
             self.photo_apple(ctx, main, a, tint, self.v.apple.held_scroll, shown * self.v.apple.held)
         }
-        if let Some(Page::Artist(a)) = page {
-            if self.v.apple.photo.as_ref().is_none_or(|p| p.0 != a.uri) {
-                self.v.apple.photo = Some((a.uri.clone(), ctx.time))
-            }
-            // It comes in together with what is written on it.
-            let since = self.v.apple.photo.as_ref().map_or(0., |p| p.1);
-            let seen = if ctx.theme.reduce_motion { 1. } else { ((ctx.time - since) / 0.35).clamp(0., 1.) as f32 };
-            if seen < 1. {
-                ctx.request_repaint()
-            }
-            self.photo_apple(ctx, main, a, tint, self.v.page_scroll, shown * seen * seen * (3. - 2. * seen))
-        } else {
-            self.v.apple.photo = None
+        if let Some((a, alpha)) = active_artist {
+            self.photo_apple(ctx, main, a, tint, self.v.page_scroll, alpha)
         }
         ctx.set_negative(was);
         tint

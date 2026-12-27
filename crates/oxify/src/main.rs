@@ -503,9 +503,19 @@ impl App for Oxify {
         }
     }
     fn see_through(&self) -> bool {
-        // A transparent CAMetalLayer disables macOS Direct-to-Display scanout and forces
-        // WindowServer to alpha-composite the full window every frame (~3x GPU cost at 4K).
+        // Keep the window itself opaque; macOS Apple Music uses a split transparent
+        // sidebar layer via `see_through_left` so the main Metal layer stays opaque.
         false
+    }
+    fn see_through_left(&self) -> (f32, bool) {
+        if !cfg!(target_os = "macos") || self.mini.active() {
+            return (0.0, true);
+        }
+        match self.desk.as_ref() {
+            Some(d) if css::apple() => (apple::SIDE, !d.v.apple.bright),
+            None if self.stored_skin == Some(Skin::Apple) => (apple::SIDE, true),
+            _ => (0.0, true),
+        }
     }
     fn minimized_interval(&self) -> Option<Duration> {
         Some(Duration::from_millis(if self.desk.as_ref().is_some_and(Desk::remote_ab_active) { 125 } else { 400 }))
@@ -638,6 +648,7 @@ impl App for Oxify {
         self.css.poll();
         css::apply_to_context(ctx, ACCENT);
         ctx.clear_color = ctx.clear_color.alpha(1.);
+        ctx.set(Id::new("apple-sheet-right"), 0.0f32);
         if let Some(w) = self.window.as_deref() {
             icons::follow(w);
             self.mini.observe(w);
