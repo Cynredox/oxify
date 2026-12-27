@@ -1153,7 +1153,7 @@ impl Desk {
         let until = Instant::now() + Duration::from_secs(minutes * 60);
         self.v.sleep = Some(SleepTimer::Minutes { until, minutes });
         ctx.toast(
-            Some(Icon::Clock),
+            Some(Icon::Sleep),
             &tf(
                 "Sleep timer set for {count} minutes",
                 &[("count", &minutes.to_string())],
@@ -1168,7 +1168,7 @@ impl Desk {
         };
         self.v.sleep = Some(SleepTimer::EndOfTrack { uri });
         ctx.toast(
-            Some(Icon::Clock),
+            Some(Icon::Sleep),
             tr("Sleep timer set for the end of this track"),
         );
         ctx.request_repaint();
@@ -1176,7 +1176,7 @@ impl Desk {
     pub fn clear_sleep(&mut self, ctx: Option<&mut Context>) {
         self.v.sleep = None;
         if let Some(c) = ctx {
-            c.toast(Some(Icon::Clock), tr("Sleep timer turned off"));
+            c.toast(Some(Icon::Sleep), tr("Sleep timer turned off"));
             c.request_repaint();
         }
     }
@@ -1567,7 +1567,7 @@ impl Desk {
         }
         if ended {
             if let Some(c) = ctx {
-                c.toast(Some(Icon::Moon), tr("Sleep timer ended"));
+                c.toast(Some(Icon::Sleep), tr("Sleep timer ended"));
                 c.request_repaint();
             }
         }

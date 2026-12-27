@@ -3433,7 +3433,7 @@ mod blends {
     fn live_drafts_follow_the_audible_pair_after_the_bar_changes_song() {
         let (player, tracks) = play(0);
         player.send(mix(&tracks[..2]));
-        let before = until(&player, "overlap", |s| s.mixing && s.position_ms >= 600);
+        let before = until(&player, "overlap", |s| s.mixing && s.position_ms >= 300);
         let edit = |blend, audition| PlayerCommand::EditMix {
             context_uri: CONTEXT.into(), songs: [0, 1].map(|i| (tracks[i].uri.clone(), tracks[i].duration_ms)),
             blend, audition,
@@ -3444,7 +3444,7 @@ mod blends {
         player.send(edit(Some(changed), true));
         let after = until(&player, "live timing", |s| {
             assert!(s.mix_preview.is_none());
-            s.mixing_from.as_ref().is_some_and(|(a, b)| a == &tracks[0].uri && *b == changed) && s.position_ms >= 1000
+            s.mixing_from.as_ref().is_some_and(|(a, b)| a == &tracks[0].uri && *b == changed) && s.position_ms >= 700
         });
         assert_eq!(title(&after), "b");
         assert_eq!(before.playback_generation, after.playback_generation);

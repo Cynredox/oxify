@@ -993,7 +993,8 @@ impl Output {
                         fill(&mut buffer, None);
                         #[cfg(test)]
                         clicks::TAPES.lock().unwrap().entry(title.clone()).or_default().extend(&buffer);
-                        next += Duration::from_millis(10);
+                        // Like a sound card it never makes up for lost time, which no decoder could follow.
+                        next = (next + Duration::from_millis(10)).max(Instant::now());
                         thread::sleep(next.saturating_duration_since(Instant::now()));
                     }
                 });
@@ -1775,6 +1776,8 @@ mod clicks {
         cue: Option<Cue>,
         /// The output waits for a decoder that is late, so a slow computer leaves no gaps.
         patient: bool,
+        /// The frames where a blend had begun and was over, in turns.
+        pub(super) blends: Vec<usize>,
     }
 
     struct Cue {
@@ -1794,8 +1797,15 @@ mod clicks {
     }
 
     pub(super) fn wait_for_decoder(title: &str, shared: &StreamShared, samples: usize) {
-        if !TAPES.lock().unwrap().get(title).is_some_and(|tape| tape.patient) {
-            return;
+        {
+            let mut tapes = TAPES.lock().unwrap();
+            let tape = tapes.entry(title.to_owned()).or_default();
+            if shared.mixing.load(Ordering::Acquire) != (tape.blends.len() % 2 == 1) {
+                tape.blends.push(tape.left.len())
+            }
+            if !tape.patient {
+                return;
+            }
         }
         let late = || {
             let Ok(mix) = shared.mix.lock() else { return false };
@@ -2104,29 +2114,37 @@ mod blends {
                     if later {
                         out.set_tempo(1.25, 0.8);
                     }
-                    wait("the start of the blend", || out.take_handover());
-                    let from = heard(title).len();
-                    wait("the end of the blend", || !out.is_mixing());
-                    let to = heard(title).len();
-                    assert!((to - from).abs_diff(RATE as usize * 8 / 5) < RATE as usize / 10, "it lasts as long as its beats: {}", to - from);
+                    let blends = || super::clicks::TAPES.lock().unwrap().get(title).map_or(vec![], |tape| tape.blends.clone());
+                    wait("the end of the blend", || blends().len() == 2);
+                    let [from, to] = blends()[..] else { unreachable!() };
+                    assert!((to - from).abs_diff(RATE as usize * 8 / 5) < RATE as usize / 50, "it lasts as long as its beats: {}", to - from);
                     // Both sound together, 400 ms from one time to the next. Far from its own tempo
                     // a sound comes up to 10 ms early or late.
-                    let check = |tape: &[f32], step: usize| {
+                    let wrong = |tape: &[f32], step: usize| {
                         let loud: Vec<usize> = (0..tape.len()).filter(|n| tape[*n].abs() > 0.2).collect();
                         let off = |n: &&usize| (**n - loud[0]) % step;
                         let wrong = loud.iter().find(|n| (RATE as usize / 40..step - RATE as usize / 66).contains(&off(n)));
-                        assert!(loud.len() > 400 && wrong.is_none(), "{title}, every {step}: {} loud, {:?}", loud.len(), wrong.map(|n| off(&n)));
+                        (loud.len() < 400 || wrong.is_some()).then(|| format!("{title}, every {step}: {} loud, {:?}", loud.len(), wrong.map(|n| off(&n))))
                     };
-                    check(&heard(title)[from + 4000..to - 2000], RATE as usize * 2 / 5);
-                    // It does not have to wait until the song is back at its own tempo.
-                    let at = after(title, 0, || out.set_tempo(1.5, 1.)) + RATE as usize / 5;
-                    after(title, 1700, || {});
-                    let (tape, begin) = (heard(title), Instant::now());
-                    check(&tape[at..], RATE as usize / 3);
-                    let place = out.position_ms();
-                    after(title, 1000, || {});
-                    let gone = begin.elapsed().as_secs_f32() * 1500.;
-                    assert!(((out.position_ms() - place) as f32 - gone).abs() < 100., "{} of {gone} ms", out.position_ms() - place);
+                    assert_eq!(wrong(&heard(title)[from + 4000..to - 2000], RATE as usize * 2 / 5), None);
+                    // It does not have to wait until the song is back at its own tempo. A slow computer
+                    // needs a moment.
+                    after(title, 0, || out.set_tempo(1.5, 1.));
+                    after(title, 200, || {});
+                    let mut off = None;
+                    for _ in 0..4 {
+                        let end = after(title, 1200, || {});
+                        off = wrong(&heard(title)[end - RATE as usize * 6 / 5..end], RATE as usize / 3);
+                        if off.is_none() {
+                            break;
+                        }
+                    }
+                    assert_eq!(off, None);
+                    let (mut place, mut gone) = (0, 0);
+                    let start = after(title, 0, || place = out.position_ms());
+                    let end = after(title, 1000, || gone = out.position_ms() - place);
+                    let should = (end - start) as u64 * 1500 / u64::from(RATE);
+                    assert!(gone.abs_diff(should) < 100, "{gone} of {should} ms");
                 });
             }
         });

@@ -442,7 +442,7 @@ impl Desk {
             self.v.eq.deleting = None;
         }
         let reset_clicked = if compact_controls {
-            icon(ui, "eq-reset", sub(b, reset_x, 0., 35., 35.), Icon::Repeat, tr("Reset to flat"), false)
+            icon(ui, "eq-reset", sub(b, reset_x, 0., 35., 35.), Icon::Undo, tr("Reset to flat"), false)
         } else {
             pill(ui, "eq-reset", sub(b, reset_x, 1., reset_w, 34.), reset_label, None, false)
         };

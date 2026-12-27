@@ -1007,12 +1007,12 @@ impl Desk {
             if let Some(t) = self.movable() {
                 let shift = self.extra.transpose.of(&t.uri);
                 let shown = if shift == 0 { String::new() } else { transpose::signed(shift) };
-                if ui.add(MenuItem::new(tr("Key")).icon(Icon::Sliders).shortcut(&shown)).clicked() {
+                if ui.add(MenuItem::new(tr("Key")).icon(Icon::Piano).shortcut(&shown)).clicked() {
                     (close, key) = (true, true)
                 }
                 let pace = self.extra.paces.of(&t.uri);
                 let shown = if pace == 1. { String::new() } else { song_tempo::percent(pace) };
-                if ui.add(MenuItem::new(tr("Tempo")).icon(Icon::Clock).shortcut(&shown)).clicked() {
+                if ui.add(MenuItem::new(tr("Tempo")).icon(Icon::Metronome).shortcut(&shown)).clicked() {
                     (close, tempo) = (true, true)
                 }
             }
@@ -1024,7 +1024,7 @@ impl Desk {
                     }
                 }
             }
-            for (i, label, pane) in [(Icon::TrackDetails, "Song details", Pane::Details), (Icon::Connect, "Devices", Pane::Connect), (Icon::Volume, "Audio output", Pane::AudioOutput)] {
+            for (i, label, pane) in [(Icon::TrackDetails, "Song details", Pane::Details), (Icon::Connect, "Devices", Pane::Connect), (Icon::Speaker, "Audio output", Pane::AudioOutput)] {
                 // In the Spotify version the edge of the window opens the song.
                 if pane == Pane::Details && css::spotify() {
                     continue;
@@ -1034,12 +1034,12 @@ impl Desk {
                     close = true
                 }
             }
-            if self.movie.available == Some(true) && ui.add(MenuItem::new(tr("Canvas video")).icon(Icon::Photo).checked(self.extra.canvas)).clicked() {
+            if self.movie.available == Some(true) && ui.add(MenuItem::new(tr("Canvas video")).icon(Icon::Video).checked(self.extra.canvas)).clicked() {
                 self.extra.canvas ^= true;
                 self.save()
             }
             if self.can_mini_player()
-                && ui.add(MenuItem::new(tr("Mini player")).icon(Icon::ArrowsIn).shortcut(&mini)).clicked()
+                && ui.add(MenuItem::new(tr("Mini player")).icon(Icon::MiniPlayer).shortcut(&mini)).clicked()
             {
                 self.v.mini_requested = true;
                 close = true

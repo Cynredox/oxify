@@ -7930,6 +7930,52 @@ async fn a_song_goes_into_another_key() {
         w.save(&format!("key-{tag}-5"));
     }
 }
+/// No two entries of a menu look the same, apart from those that take something away.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn every_entry_of_a_menu_has_a_symbol_of_its_own() {
+    use menus::Menu;
+    let mut w = Walk::playing((1340, 1000)).await;
+    w.go(list("m_road")).await;
+    let page = w.app.0.pages[&list("m_road")].clone();
+    let song = page.playback().expect("songs").2[1].clone();
+    let Page::List(songs) = &*page else { panic!("no playlist") };
+    let id = songs.uids[1].clone();
+    let item = |w: &mut Walk, kind: LibraryKind| w.desk().library().iter().find(|i| i.kind == kind).cloned().expect("one in the library");
+    let (record, artist) = (item(&mut w, LibraryKind::Album), item(&mut w, LibraryKind::Artist));
+    let menus = [
+        ("create", Menu::Create),
+        ("song", Menu::Song(Box::new(song.clone()), None)),
+        ("song-in-list", Menu::Song(Box::new(song.clone()), Some(("spotify:playlist:m_road".into(), id)))),
+        ("song-short", Menu::Short(Box::new(song), None)),
+        ("artist", Menu::Artist { uri: artist.uri.clone(), name: artist.name.clone() }),
+        ("controls", Menu::Controls),
+        ("person", Menu::Profile { username: "loop".into(), own: false }),
+        ("list", Menu::Details("spotify:playlist:m_road".into(), "Road".into(), true)),
+        ("lib-playlist", Menu::Library(item(&mut w, LibraryKind::Playlist))),
+        ("lib-folder", Menu::Library(item(&mut w, LibraryKind::Folder))),
+        ("lib-artist", Menu::Library(artist)),
+        ("record", Menu::Record(Box::new(record))),
+    ];
+    for (name, menu) in menus {
+        let all = w.app.0.symbols(&menu, &w.host.ctx);
+        assert!(!all.is_empty(), "{name} is empty");
+        assert_eq!(all.iter().any(|(i, _)| *i == Icon::ToBottom), name == "song-in-list", "{name}");
+        for (n, (icon, label)) in all.iter().enumerate() {
+            let twin = all[..n].iter().find(|(i, _)| i == icon && *icon != Icon::Trash);
+            assert!(twin.is_none(), "{name}: {label:?} looks like {:?}", twin.unwrap().1);
+        }
+        for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify), ("am", Skin::Apple)] {
+            w.app.0.set_skin(&mut w.host.ctx, skin);
+            w.at(vec2(500., 120.));
+            w.app.0.popup(&mut w.host.ctx, menu.clone());
+            w.wait().await;
+            w.save(&format!("symbols-{tag}-{name}"));
+            w.desk().v.menu = None;
+            w.wait().await;
+        }
+    }
+}
 /// The BPM on the player open a menu that plays the song, or all songs, at another tempo.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]

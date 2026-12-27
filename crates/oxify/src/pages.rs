@@ -480,7 +480,7 @@ impl Desk {
     pub fn pending(&mut self, ui: &mut Ui, route: &Route) {
         if let Some(why) = self.errors.get(route).copied() {
             lower(ui);
-            if state(ui, Icon::Wifi, tr("Couldn’t open this page"), why, Some((tr("Try again"), Icon::Repeat))) {
+            if state(ui, Icon::WifiOff, tr("Couldn’t open this page"), why, Some((tr("Try again"), Icon::Refresh))) {
                 self.reload(route.clone())
             }
         } else {
@@ -1963,7 +1963,7 @@ impl Desk {
                 ("search-retry", group),
                 b,
                 tr("Try again"),
-                Some(Icon::Repeat),
+                Some(Icon::Refresh),
                 false,
             ) {
                 self.v.search_errors.remove(&key);
