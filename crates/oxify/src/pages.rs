@@ -6,6 +6,53 @@ use menus::Menu;
 use rust_glass::widgets::scroll::{restore_scroll_offset, scroll_offset, scroll_position, scroll_to};
 use std::hash::Hash;
 
+fn fold_search(s: &str, buf: &mut String) {
+    buf.extend(s.chars().flat_map(char::to_lowercase).map(|c| match c {
+        'ą' => 'a', 'ć' => 'c', 'ę' => 'e', 'ł' => 'l', 'ń' => 'n',
+        'ó' => 'o', 'ś' => 's', 'ź' | 'ż' => 'z', other => other,
+    }));
+}
+
+fn playlist_matches(tracks: &[Track], sorted: &[usize], query: &str) -> Option<Vec<usize>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return None;
+    }
+    let mut normalized = String::new();
+    fold_search(query, &mut normalized);
+    let terms: Vec<_> = normalized.split_whitespace().collect();
+    let mut buf = String::with_capacity(150);
+    let mut rows = Vec::new();
+    for &idx in sorted {
+        let track = &tracks[idx];
+        buf.clear();
+        fold_search(&track.title, &mut buf);
+        buf.push(' ');
+        fold_search(&track.artist_names, &mut buf);
+        if let Some(album) = &track.album {
+            buf.push(' ');
+            fold_search(&album.name, &mut buf);
+        }
+        if terms.iter().all(|term| buf.contains(*term)) {
+            rows.push(idx);
+        }
+    }
+    Some(rows)
+}
+
+#[test]
+fn playlist_search_keeps_source_indices() {
+    let mut song = Track::default();
+    song.title = "Żółty dzień".into();
+    song.artist_names = "Łódź".into();
+    song.album.get_or_insert_with(Default::default).name = "Wiosna".into();
+    let tracks = [song.clone(), Track::default(), song];
+    let find = |q| playlist_matches(&tracks, &[1, 2, 0], q);
+    assert_eq!(find("  "), None);
+    assert_eq!(find("LODZ   żółty wios"), Some(vec![2, 0]));
+    assert_eq!(find("dzien"), Some(vec![2, 0]));
+    assert_eq!(find("zima"), Some(vec![]));
+}
 /// Lines of a table get no longer than this on a very wide window.
 const PAGE: f32 = 2200.;
 /// Settings and other pages of text and switches.
@@ -593,7 +640,27 @@ impl Desk {
                 }
                 // Next to Play in the Apple Music version, see `actions_apple`.
                 if !css::apple() {
-                    self.mix_tools(ui, l, own, above);
+                    let free = self.mix_tools(ui, l, own, above);
+                    let area = if free.width() < 180. {
+                        ui.space(6.);
+                        row(ui, 42.)
+                    } else {
+                        free
+                    };
+                    let (uri, query) = &mut self.v.playlist_query;
+                    if *uri != l.uri {
+                        uri.clone_from(&l.uri);
+                        query.clear();
+                    }
+                    let w = area.width().min(360.);
+                    let input = sub(area, area.width() - w, 0., w, 36.);
+                    let hint = format!("{} · {} · {}", tr("Title"), tr("Artist"), tr("Album"));
+                    let response = ui.in_rect(("playlist-filter", &l.uri), input, |ui| {
+                        ui.add(TextEdit::new(query).search().hint(&hint).width(w))
+                    });
+                    if response.changed() {
+                        self.v.selection_anchor = None;
+                    }
                     if !css::spotify() {
                         ui.space(8.)
                     }
@@ -606,9 +673,23 @@ impl Desk {
                         order = Some(if liked_list { self.of_mood(&l.tracks, old, mood.as_ref()) } else { old })
                     }
                 }
-                let order = self.found_in_page(ui.ctx, &l.tracks, order.as_deref()).or(order);
-                self.rows(ui, Rows { art, order: order.as_deref(), ..h.rows });
+                // The full order, before any in-page filter.
+                let full: Vec<usize> = order.unwrap_or_else(|| (0..l.tracks.len()).collect());
+                let query = self.v.playlist_query.1.trim();
+                let query_matches = if query.is_empty() { None } else { playlist_matches(&l.tracks, &full, &query) };
+                let found = self.found_in_page(ui.ctx, &l.tracks, Some(full.as_slice()));
+                let shown: Option<Vec<usize>> = query_matches.or(found);
+                if let Some(order) = shown {
+                    if order.is_empty() {
+                        state(ui, Icon::Search, tr("No results"), tr("Try another filter or query."), None);
+                    } else {
+                        self.filtered_rows(ui, Rows { art, order: Some(&order), ..h.rows }, Some(&full));
+                    }
+                } else {
+                    self.rows(ui, Rows { art, order: Some(&full), ..h.rows });
+                }
             }
+
             _ => {
                 let art = h.rows.art && ui.available_width() >= TIGHT;
                 let found = self.found_in_page(ui.ctx, h.rows.tracks, order.as_deref()).or(order);

@@ -3211,13 +3211,13 @@ impl Desk {
     }
 
     /// The songs of a page: with numbers on an album, and with covers and columns elsewhere.
-    pub fn rows_apple(&mut self, ui: &mut Ui, list: Rows) {
+    pub fn rows_apple(&mut self, ui: &mut Ui, list: Rows, queue: Option<&[usize]>) {
         let named = list.art || list.uri.starts_with("spotify:album:");
-        self.rows_ex(ui, list, named, None)
+        self.rows_ex(ui, list, named, None, queue)
     }
     /// Those rows, with columns behind the title only where they are `named`. `ends` is how wide they are
     /// without the sheet and next to it, where that is not the same as for the page.
-    fn rows_ex(&mut self, ui: &mut Ui, list: Rows, named: bool, ends: Option<[f32; 2]>) {
+    fn rows_ex(&mut self, ui: &mut Ui, list: Rows, named: bool, ends: Option<[f32; 2]>, queue: Option<&[usize]>) {
         let w = ui.available_width();
         let ts = list.tracks;
         let len = list.order.map_or(ts.len(), |o| o.len().min(ts.len()));
@@ -3542,15 +3542,15 @@ impl Desk {
                         self.extra.remember(&q);
                         self.remember_history(recent_item_from_track(t))
                     }
+                    let index = queue.and_then(|q| q.iter().position(|&j| j == src)).unwrap_or(i);
                     let ordered: Vec<Track>;
-                    let play: &[Track] = match list.order {
-                        Some(o) => {
-                            ordered = o.iter().filter_map(|&j| ts.get(j).cloned()).collect();
-                            &ordered
-                        }
-                        None => ts,
+                    let play: &[Track] = if let Some(o) = queue.or(list.order) {
+                        ordered = o.iter().filter_map(|&j| ts.get(j).cloned()).collect();
+                        &ordered
+                    } else {
+                        ts
                     };
-                    self.play_index(list.name, list.uri, play, i, ui.ctx.time)
+                    self.play_index(list.name, list.uri, play, index, ui.ctx.time)
                 }
             }
         }
@@ -3907,9 +3907,13 @@ impl Desk {
         self.mood_chips(ui);
         let sort = self.playlist_sort_for(&l.uri, true);
         let sorted = remember(ui.ctx, Id::new("songs-sorted"), (Same(page.clone()), sort), || playlist_sort_order(&l.tracks, sort));
-        let order = self.in_mood(&l.tracks, sorted.to_vec());
-        let order = self.found_in_page(ui.ctx, &l.tracks, Some(&order)).unwrap_or(order);
-        self.rows_apple(ui, Rows { name: item_title(&l.uri, &l.title), uri: &l.uri, tracks: &l.tracks, order: Some(&order), own: None, limit: usize::MAX, art: true })
+        let full = self.in_mood(&l.tracks, sorted.to_vec());
+        let found = self.found_in_page(ui.ctx, &l.tracks, Some(&full));
+        if let Some(order) = found {
+            self.rows_apple(ui, Rows { name: item_title(&l.uri, &l.title), uri: &l.uri, tracks: &l.tracks, order: Some(&order), own: None, limit: usize::MAX, art: true }, Some(&full))
+        } else {
+            self.rows_apple(ui, Rows { name: item_title(&l.uri, &l.title), uri: &l.uri, tracks: &l.tracks, order: Some(&full), own: None, limit: usize::MAX, art: true }, None)
+        }
     }
     /// The artists in a column of their own, and next to it all of them as a grid, or the records of
     /// the one that is picked with their songs. Both scroll by themselves. `a` is the page without the
@@ -4252,7 +4256,7 @@ impl Desk {
         ui.in_rect(("songs", &c.uri), songs, |ui| {
             ui.spacing = 0.;
             // The records of one artist have no use for the names, and their titles need the room.
-            self.rows_ex(ui, Rows { name: &p.title, uri: &p.uri, tracks: &p.tracks, order: None, own: None, limit: usize::MAX, art: false }, false, Some(ends))
+            self.rows_ex(ui, Rows { name: &p.title, uri: &p.uri, tracks: &p.tracks, order: None, own: None, limit: usize::MAX, art: false }, false, Some(ends), None)
         })
     }
     /// Asks for a page that is shown as a part of another one, a few at a time while the listener

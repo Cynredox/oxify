@@ -1254,6 +1254,8 @@ pub struct View {
     /// Kind of results the search page is narrowed to.
     pub search_kind: &'static str,
     pub search_filter: usize,
+    /// The query of the filter inside a playlist page.
+    pub playlist_query: (String, String),
     /// The filter that was shown before, and when it was left.
     pub filter_swap: Option<(usize, f64)>,
     /// When the current UI language was picked, for the fade/slide swap.

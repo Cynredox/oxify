@@ -471,7 +471,9 @@ impl Desk {
     }
     /// Turns Mix on and off, next to what else changes the whole list. In the Spotify version it may be
     /// `above` already, see [`Self::mix_beside`].
-    pub fn mix_tools(&mut self, ui: &mut Ui, l: &PlaylistPage, own: bool, above: bool) {
+    /// Turns Mix on and off, next to what else changes the whole list. In the Spotify version it may be
+    /// `above` already, see [`Self::mix_beside`]. Return the space left for the playlist filter.
+    pub fn mix_tools(&mut self, ui: &mut Ui, l: &PlaylistPage, own: bool, above: bool) -> Rect {
         let on = self.mixes(&l.uri);
         if !css::spotify() {
             let a = self.v.head_actions;
@@ -479,10 +481,11 @@ impl Desk {
             if pill(ui, "mix", sub(a, a.width() - w, 1., w, 36.), tr("Mix"), Some(Icon::Crossfade), on) {
                 self.request_mix_action(MixAction::Toggle(l.uri.clone()), ui.ctx)
             }
-            return;
+            let x = (a.width() * 0.4).clamp(150., 240.) + 46.;
+            return sub(a, x, 1., (a.width() - x - w - 8.).max(0.), 36.);
         }
         if above && !own {
-            return;
+            return Rect::default();
         }
         let a = row(ui, 32.);
         let mut x = 0.;
@@ -506,6 +509,7 @@ impl Desk {
             x += w + 8.
         }
         ui.space(12.);
+        sub(a, x, -2., (a.width() - x).max(0.), 36.)
     }
     /// The transition between two rows of the table, `GAP` high.
     pub fn transition_chip(&mut self, ui: &mut Ui, id: Id, a: Rect, list: &str, [from, to]: [&Track; 2]) {
