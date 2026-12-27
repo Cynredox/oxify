@@ -1,6 +1,6 @@
 # Oxify 0.2.3
 
-## What's new
+## What’s new
 
 - **Search inside playlists and Liked Songs:** Filter tracks by title, artist, or album directly in a playlist/Liked Songs view. Matching is case-insensitive, supports Polish-character folding, and matches multiple words across fields. Clearing the filter restores the normal list/sort. Playing a filtered result keeps the full playlist/order context (next/previous continue through the full source order), and duplicate tracks start at the correct occurrence. The Apple “Find in playlist” toolbar filter is preserved and uses the same queue-preserving playback behavior.
 - **Liked Songs glass moods and smoother list transitions:** Liked Songs gained glass mood controls, with animated list transitions and rising cover visuals when browsing/sorting.
