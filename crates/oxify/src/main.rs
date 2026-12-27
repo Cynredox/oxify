@@ -590,10 +590,8 @@ impl App for Oxify {
     }
     fn woken(&mut self, ctx: &mut Context) {
         self.pump_tray(ctx);
-        // A covered window gets no frames, and the next song still needs its transition.
         if let Some(d) = self.desk.as_mut() {
-            d.local = d.player.snapshot();
-            d.mix_tick()
+            d.woken()
         }
     }
     fn closed(&mut self) {
