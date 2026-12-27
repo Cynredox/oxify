@@ -901,6 +901,8 @@ pub struct Extras {
     pub mixes: HashMap<String, mixer::Mix>,
     /// Semitones songs are moved by. Change it with [`Desk::change_transpose`].
     pub transpose: oxify_player::Transpose,
+    /// How fast songs are played. Change it with [`Desk::change_paces`].
+    pub paces: oxify_player::Paces,
     /// Songs are played as loud as they were made.
     pub no_normalize: bool,
     pub volume_level: VolumeLevel,
@@ -1138,11 +1140,8 @@ pub struct View {
     /// The button the player menu grows from, and whether volume is in reach without it.
     pub more: Rect,
     pub more_has_volume: bool,
-    /// What the menu of the key grows out of, and whether that is the button for more controls.
-    pub key_from: Option<rust_glass::widgets::popup::PopupFrom>,
-    pub key_from_more: bool,
-    /// Where that menu begins from the left. It keeps to it.
-    pub key_at: Option<f32>,
+    pub key_menu: transpose::SongMenu,
+    pub tempo_menu: transpose::SongMenu,
     pub local_filter: String,
     /// What the page of files shows: 0 is what lies on this computer, and 1 the downloads.
     pub files_tab: u8,

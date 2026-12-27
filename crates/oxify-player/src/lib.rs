@@ -6,8 +6,10 @@ mod ab_repeat;
 mod level;
 mod loader;
 mod preview;
+mod paces;
 mod transpose;
 pub use ab_repeat::{AbRepeat, AbRepeatAction, MIN_AB_GAP_MS};
+pub use paces::{Paces, SONG_PACE};
 pub use transpose::{Transpose, MAX_TRANSPOSE};
 
 use loader::{Load, Loaded, Loader};
@@ -144,8 +146,10 @@ pub struct PlayerState {
     pub ab_repeat_available: bool,
     pub duration_ms: u64,
     pub volume: f32,
-    /// How fast podcasts are played. Songs always go at 1.
+    /// How fast podcasts are played.
     pub pace: f32,
+    /// How many times as fast as it was recorded the song is played.
+    pub song_pace: f32,
     pub finished_serial: u64,
     /// Manual Next reached the end without a playable continuation.
     pub empty_next_serial: u64,
@@ -188,6 +192,7 @@ impl Default for PlayerState {
             ab_repeat_available: false,
             duration_ms: 0,
             pace: 1.,
+            song_pace: 1.,
             volume: 0.8,
             finished_serial: 0,
             empty_next_serial: 0,
@@ -206,7 +211,7 @@ impl Default for PlayerState {
 impl PlayerState {
     /// How fast what plays now goes on.
     pub fn speed(&self) -> f32 {
-        if self.now_playing.as_ref().is_some_and(is_speech) { self.pace } else { 1. }
+        if self.now_playing.as_ref().is_some_and(is_speech) { self.pace } else { self.song_pace }
     }
     pub fn is_playing(&self) -> bool {
         self.playing && !self.paused && self.now_playing.is_some()
@@ -261,6 +266,8 @@ pub enum PlayerCommand {
     Normalize(Option<VolumeLevel>),
     /// Plays songs in other keys from here on.
     SetTranspose(Transpose),
+    /// Plays songs at other tempos from here on.
+    SetPaces(Paces),
     ToggleShuffle,
     SetShuffle(bool),
     CycleRepeat,
@@ -420,6 +427,10 @@ impl Player {
 
     pub fn set_transpose(&self, transpose: Transpose) {
         self.send(PlayerCommand::SetTranspose(transpose));
+    }
+
+    pub fn set_paces(&self, paces: Paces) {
+        self.send(PlayerCommand::SetPaces(paces));
     }
 
     pub fn equalizer(&self) -> &EqShared {
@@ -1152,6 +1163,7 @@ struct Engine {
     autoplay_suppress: Option<(String, String)>,
     eq: Arc<EqShared>,
     transpose: Transpose,
+    paces: Paces,
     normalize: Option<VolumeLevel>,
     levels: Arc<Levels>,
     /// The state of `levels` that is in the sound.
@@ -1206,6 +1218,7 @@ impl Engine {
             autoplay_suppress: None,
             eq,
             transpose: Transpose::default(),
+            paces: Paces::default(),
             pending_auto: false,
             auto_skips: 0,
             dj_levels: Vec::new(),
@@ -1456,8 +1469,9 @@ impl Engine {
     }
 
     fn publish(&self) {
+        let song_pace = self.state.now_playing.as_ref().map_or(1., |t| self.paces.pace(t));
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
-        *g = Arc::new(self.state.clone());
+        *g = Arc::new(PlayerState { song_pace, ..self.state.clone() });
     }
 
     fn sync_queue_state(&mut self) {
@@ -1666,7 +1680,7 @@ impl Engine {
                 Ok(Ok((format, audio))) => {
                     let rate = audio.sample_rate();
                     let label = Self::audio_format_label(format, rate);
-                    let audio = audio.transposed(self.transpose.shift(&coming.track)).levelled(gain);
+                    let audio = audio.transposed(self.transpose.shift(&coming.track)).paced(self.paces.pace(&coming.track)).levelled(gain);
                     coming.stage = if player.blend_into(audio, coming.track.duration_ms, coming.blend) {
                         ComingStage::Ready(label, format, rate)
                     } else {
@@ -1719,6 +1733,7 @@ impl Engine {
             changed = true;
             // It may have been changed while the output went over to this song.
             self.apply_transpose();
+            self.apply_paces();
             self.apply_gain();
         }
         if changed {
@@ -1731,6 +1746,12 @@ impl Engine {
         let (Some(player), Some(now)) = (&self.player, &self.state.now_playing) else { return };
         let next = self.coming.as_ref().map_or(0., |c| self.transpose.shift(&c.track));
         player.transpose(self.transpose.shift(now), next);
+    }
+
+    fn apply_paces(&self) {
+        let (Some(player), Some(now)) = (&self.player, &self.state.now_playing) else { return };
+        let next = self.coming.as_ref().map_or(1., |c| self.paces.pace(&c.track));
+        player.set_tempo(self.paces.pace(now), next);
     }
 
     fn fail(&mut self, message: String) {
@@ -1909,7 +1930,7 @@ impl Engine {
         let sample_rate = audio.sample_rate();
         self.measure(&track.uri);
         let output = AudioOutput::play_decoder(
-            audio.transposed(self.transpose.shift(&track)).levelled(self.gain(&track.uri)), track.duration_ms, self.output.as_deref(), self.eq.clone(), self.state.volume, &stream_title(&track),
+            audio.transposed(self.transpose.shift(&track)).paced(self.paces.pace(&track)).levelled(self.gain(&track.uri)), track.duration_ms, self.output.as_deref(), self.eq.clone(), self.state.volume, &stream_title(&track),
         );
         self.start_output(output, track.duration_ms, format, sample_rate);
     }
@@ -2184,6 +2205,11 @@ impl Engine {
             PlayerCommand::SetTranspose(transpose) => {
                 self.transpose = transpose;
                 self.apply_transpose();
+            }
+            PlayerCommand::SetPaces(paces) => {
+                self.paces = paces;
+                self.apply_paces();
+                self.publish();
             }
             PlayerCommand::ToggleShuffle => {
                 self.queue.toggle_shuffle();

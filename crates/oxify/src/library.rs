@@ -1741,6 +1741,7 @@ impl Desk {
             draw_note(ui, &self.v.stream_note, if self.v.stream_note_at > 0. { ease } else { 1. });
         }
         self.transpose_settings(ui);
+        self.tempo_settings(ui);
         if !searching { group(ui, tr("Downloads")); }
         if let Some(b) = self.setting(ui, tr("Download quality")) {
             let mut quality = self.extra.download_quality.index();
@@ -2670,6 +2671,23 @@ pub fn setting_row(ui: &mut Ui, label: &str, size: f32) -> Rect {
 }
 
 /// A settings row with a hex label, color swatch and per-color reset.
+/// A slider in that place, with its number and, where that was `changed` before, a way back. Returns the
+/// new number, or `Some(None)` for the usual one, and whether that is to be written down.
+#[allow(clippy::too_many_arguments)]
+pub fn slider_in(ui: &mut Ui, b: Rect, key: &'static str, label: &str, now: f32, range: std::ops::RangeInclusive<f32>, unit: &str, changed: bool) -> (Option<Option<f32>>, bool) {
+    let mut value = now;
+    let r = ui.in_rect(key, sub(b, 0., 1., b.width() - 78., 32.), |ui| {
+        ui.add(Slider::new(&mut value, range).step(1.).scale(0.59).width(ui.available_width()).tint(accent_color()).track_color(Color::white(0.18)))
+    });
+    ui.ctx.access_label(r.id, label);
+    right(ui, sub(b, b.width() - 78., 0., 48., 34.), &format!("{value:.0}{unit}"), 13., Weight::Medium, MUTED);
+    if changed && icon(ui, (key, "reset"), sub(b, b.width() - 28., 3., 28., 28.), Icon::Undo, tr("Reset"), false) {
+        return (Some(None), true);
+    }
+    // A drag is written down when it ends.
+    (r.changed().then_some(Some(value.round())), r.released || r.changed() && !r.held)
+}
+
 pub fn color_row(ui: &mut Ui, key: &'static str, label: &str, value: &mut Option<u32>, fallback: Color) -> bool {
     let control = setting_row(ui, label, 168.);
     let mut swatch = value.map(Color::hex).unwrap_or(fallback);

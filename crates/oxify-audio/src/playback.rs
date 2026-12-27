@@ -250,8 +250,9 @@ struct StreamQueue {
     error: Option<String>,
     generation: u64,
     tempo: Tempo,
-    /// How fast this one is played wherever it goes on from. Only speech is anything but 1.
+    /// How fast this one is played wherever it goes on from. Its pitch stays.
     pace: f32,
+    speech: bool,
     /// Frames since `tempo` began.
     played: u64,
     /// How many semitones higher the song is played.
@@ -281,6 +282,20 @@ impl StreamQueue {
         self.eof = false;
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
+    }
+    /// Playing on from there.
+    fn tempo_at(&self, from: u64) -> Tempo {
+        if self.speech { Tempo::speech(from, self.pace) } else { Tempo::steady(from, self.pace) }
+    }
+    /// Goes over to the pace a song should have. Until the decoder is there, the old one is heard, so
+    /// this waits for enough of it: a slider that moves would get ahead of every decoder.
+    fn follow_pace(&mut self) {
+        let enough = self.eof || self.samples.len() >= self.samples.data.len() / 5;
+        if self.speech || self.retiming || self.tempo.rest() == self.pace || !enough || self.samples.is_empty() {
+            return;
+        }
+        let tempo = self.tempo.turned(self.played, self.pace);
+        self.cue(tempo, true)
     }
     /// Goes on in another key from here. Until the decoder is there, the old one is heard.
     fn retune(&mut self, shift: f32) {
@@ -318,7 +333,8 @@ impl Song {
     fn of(reader: &StreamDecoder, rate: u32, channels: usize, duration_ms: u64) -> Self {
         let mut song = Self::new(rate, channels, duration_ms, reader.shift);
         if let Ok(q) = song.queue.get_mut() {
-            (q.gain, q.level) = (reader.gain, reader.gain)
+            (q.gain, q.level) = (reader.gain, reader.gain);
+            (q.pace, q.tempo) = (reader.pace, Tempo::steady(0, reader.pace))
         }
         song
     }
@@ -332,6 +348,7 @@ impl Song {
                 generation: 0,
                 tempo: Tempo::normal(0),
                 pace: 1.,
+                speech: false,
                 played: 0,
                 shift,
                 gain: 1.,
@@ -357,6 +374,16 @@ impl Song {
         }
         count
     }
+    /// Speech keeps its own.
+    fn set_tempo(&self, pace: f32) {
+        if let Ok(mut q) = self.queue.lock() {
+            if !q.speech {
+                q.pace = pace;
+                q.follow_pace();
+                self.wake.notify_one();
+            }
+        }
+    }
     fn stop(&self) {
         if let Ok(mut q) = self.queue.lock() {
             q.stop = true;
@@ -368,7 +395,11 @@ impl Song {
 /// The song that is mixed in next. Counted in frames of the output.
 struct Next {
     song: Arc<Song>,
+    /// As it was asked for, and as it is with the outgoing song at its pace.
+    planned: Blend,
     blend: Blend,
+    /// The paces of both songs that it was made for.
+    paces: [f32; 2],
     leave: u64,
     length: u64,
     /// Frames of the blend that were played. 0 while it has not begun.
@@ -508,21 +539,22 @@ impl Mix {
             std::mem::replace(&mut self.song, next.song).stop();
         }
         let mut q = self.song.queue.lock().map_err(|_| "audio queue unavailable")?;
-        let pace = q.pace;
-        q.cue(Tempo::speech(target, pace), false);
+        let tempo = q.tempo_at(target);
+        q.cue(tempo, false);
         self.song.wake.notify_one();
         Ok(())
     }
-    /// Goes on from the same place at another speed. `false` while two songs sound.
+    /// Plays speech from the same place at another speed. `false` while two songs sound.
     fn set_pace(&mut self, pace: f32) -> bool {
         if self.is_mixing() {
             return false;
         }
         let Ok(mut q) = self.song.queue.lock() else { return false };
+        q.speech = true;
         if q.pace != pace {
             q.pace = pace;
-            let at = q.tempo.position(q.played) as u64;
-            q.cue(Tempo::speech(at, pace), false);
+            let tempo = q.tempo_at(q.tempo.position(q.played) as u64);
+            q.cue(tempo, false);
             self.cuts += 1;
             self.song.wake.notify_one()
         }
@@ -550,6 +582,81 @@ struct StreamInner {
     seen_handovers: AtomicU64,
 }
 
+impl StreamInner {
+    fn plan_blend(&self, mix: &mut Mix, blend: Blend, audition: bool) -> bool {
+        let Mix { song, next, edits, reset_filters, channels, .. } = mix;
+        let Some(next) = next else { return false };
+        let Some(planned) = blend.fit(song.duration_ms, next.song.duration_ms) else { return false };
+        let paces = [&*song, &next.song].map(|s| s.queue.lock().map_or(1., |q| q.pace));
+        let blend = planned.paced(paces[0]);
+        let rate = self.out_rate;
+        let frames = |ms: u64| ms * u64::from(rate) / 1000;
+        let length = frames(blend.length_ms);
+        let leave = frames(blend.leave_ms);
+        let old = next.blend;
+        let live = next.at > 0;
+        // Keep elapsed beats when possible. A shorter transition may already
+        // have passed that beat; in that case preserve the playhead fraction.
+        let at = if next.at >= length {
+            (next.at * length / next.length).clamp(1, length - 1)
+        } else {
+            next.at
+        };
+        let entering = |from: u64| Tempo::entering(from, &blend, paces, length - at, rate);
+        let first = entering(0);
+        let move_a = live && (next.leave != leave || at != next.at);
+        next.wait_for_input |= audition;
+        let move_b = old.enter_ms != blend.enter_ms || old.speed != blend.speed || at != next.at || next.paces != paces
+            || paces[0] != paces[1] && old.is_synced() != blend.is_synced()
+            || (!first.is_steady() && (next.length != length || next.bypassed));
+        let period = (u64::from(blend.loop_ms) * u64::from(rate) + 500) / 1000;
+        let looping = period > 0 && period < length;
+        if move_a || (!live && audition) || looping {
+            let Ok(mut q) = song.queue.lock() else { return false };
+            let missing = looping && q.rebuild.map_or_else(
+                || q.phrase.as_ref().is_none_or(|p| p.frames(*channels) < period),
+                |(_, n)| n < period,
+            );
+            if move_a || (!live && audition) || (live && missing) {
+                let tempo = q.tempo_at(leave + (at as f64 * paces[0] as f64).round() as u64);
+                q.cue(tempo, live);
+                if live && looping {
+                    q.rebuild = Some((leave, period));
+                } else if live {
+                    q.phrase = None;
+                }
+                song.wake.notify_one();
+            }
+            if missing && !live {
+                q.phrase = Some(Phrase::new(rate, *channels, period));
+            }
+        }
+        if move_b {
+            let Ok(mut n) = next.song.queue.lock() else { return false };
+            let enter = frames(blend.enter_ms) + (at as f64 * first.speed(0)).round() as u64;
+            n.cue(entering(enter), live);
+            if live {
+                // Publish the new offset together with its new origin, even
+                // when several edits arrive between two callback buffers.
+                if let Ok(mut heard) = self.shared.heard.lock() {
+                    (heard.end, heard.from) = (enter, 0)
+                }
+            }
+            next.song.wake.notify_one();
+        }
+        *reset_filters |= old.filter != blend.filter || old.eq != blend.eq;
+        next.bypassed = false;
+        (next.planned, next.blend, next.paces) = (planned, blend, paces);
+        next.leave = leave;
+        next.length = length;
+        next.at = at;
+        if live || audition {
+            *edits += 1;
+        }
+        true
+    }
+}
+
 impl Drop for StreamInner {
     fn drop(&mut self) {
         if let Ok(mix) = self.shared.mix.lock() {
@@ -570,13 +677,20 @@ struct Start {
     lead: u64,
 }
 impl Start {
-    fn new(reader: &mut StreamDecoder, from: u64, speed: f64, shift: f32, rate: u32, channels: usize) -> Self {
-        let lead = if shift == 0. { 0 } else { Pitch::lead(rate).min((from as f64 / speed) as u64) };
-        let from = from - (lead as f64 * speed) as u64;
+    /// `tempo` is `played` frames old at `from`.
+    fn new(reader: &mut StreamDecoder, from: u64, tempo: Tempo, played: u64, shift: f32, (rate, channels): (u32, usize)) -> Self {
+        let lead = if shift == 0. && tempo.is_plain() { 0 } else { Pitch::lead(rate).min((from as f64 / tempo.speed(played)) as u64) };
+        let from = from - (lead as f64 * tempo.speed(played)) as u64;
+        let packet = reader.seek(from.saturating_mul(reader.rate as u64) / rate as u64);
+        Self { packet, ..Self::here(tempo, played, shift, lead, (rate, channels)) }
+    }
+    /// Without looking for the place, which the decoder is at.
+    fn here(tempo: Tempo, played: u64, shift: f32, lead: u64, (rate, channels): (u32, usize)) -> Self {
+        let moved = shift != 0. || !tempo.is_plain();
         Self {
-            packet: reader.seek(from.saturating_mul(reader.rate as u64) / rate as u64),
-            pitch: (shift != 0.).then(|| Pitch::new(shift, rate, reader.channels.min(channels), lead as usize)),
-            lead,
+            packet: Ok(true),
+            pitch: moved.then(|| Pitch::new(shift, rate, channels, lead as usize).paced(tempo, played)),
+            lead: (lead as f64 * tempo.pace(played)).round() as u64,
         }
     }
 }
@@ -600,19 +714,18 @@ fn run_stream_producer(
     // Fractions of a source frame are counted this finely, so the speed can change a little at a time.
     let one = dst_rate << 16;
     let mut generation = 0;
-    let mut tempo = Tempo::normal(0);
-    // Frames that were resampled, and those of them that went on from here.
-    let mut made = 0;
+    let (mut tempo, shift) = {
+        let q = song.queue.lock().unwrap();
+        (q.tempo, q.shift)
+    };
+    // How long the frames that were resampled are heard, and how many went on from here.
+    let mut made = 0.;
     let mut sent = 0;
     let mut phase = 0;
     let mut buf = Vec::new();
     let mut chunk = Vec::with_capacity(max_chunk);
-    let shift = song.queue.lock().unwrap().shift;
-    let mut start = Start {
-        packet: Ok(true),
-        pitch: (shift != 0.).then(|| Pitch::new(shift, out_rate, src_ch.min(dst_ch), 0)),
-        lead: 0,
-    };
+    let target = (out_rate, src_ch.min(dst_ch));
+    let mut start = Start::here(tempo, 0, shift, 0, target);
     let mut staged = None;
     let mut phrase = None;
     let mut rebuilding = false;
@@ -637,8 +750,8 @@ fn run_stream_producer(
         if current != generation {
             generation = current;
             tempo = wanted;
-            made = if rebuild.is_some() { 0 } else { played };
-            sent = made;
+            sent = if rebuild.is_some() { 0 } else { played };
+            made = sent as f64;
             stretch = tempo.speech.then(|| Stretch::new(out_rate, dst_ch, tempo.speed(0)));
             buf.clear();
             phase = 0;
@@ -647,10 +760,8 @@ fn run_stream_producer(
             }
             phrase = rebuild.map(|(_, period)| Phrase::new(out_rate, dst_ch, period));
             rebuilding = phrase.is_some();
-            let from = rebuild.map_or(tempo.position(made) as u64, |(leave, _)| leave);
-            // Speech gets its speed after all of this.
-            let speed = if stretch.is_some() { 1. } else { tempo.speed(made) };
-            start = Start::new(&mut reader, from, speed, shift, out_rate, dst_ch);
+            let from = rebuild.map_or(tempo.position(sent) as u64, |(leave, _)| leave);
+            start = Start::new(&mut reader, from, tempo, sent, shift, target);
         }
         // Slower speech gets longer than it was, and has to fit all the same.
         let space = if stretch.is_some() { space.min((space as f64 * tempo.speed(0) * 0.9) as usize).max(dst_ch) } else { space };
@@ -664,6 +775,8 @@ fn run_stream_producer(
         let ready = matches!(start.packet, Ok(true));
         chunk.clear();
         let frames = buf.len() / src_ch;
+        // Only the bend is made here. The pitch and what is for speech take care of the pace.
+        let long = if stretch.is_some() { 1. } else { 1. / tempo.pace(made as u64) };
         while hungry && chunk.len() < space {
             let i = (phase / one) as usize;
             if i >= frames || (ready && i + 1 == frames) {
@@ -676,11 +789,11 @@ fn run_stream_producer(
                 let b = buf[(i + 1).min(frames - 1) * src_ch + sc];
                 chunk.push(a + (b - a) * frac);
             }
-            phase += ((src_rate << 16) as f64 * if stretch.is_some() { 1. } else { tempo.speed(made) }) as u64;
+            phase += ((src_rate << 16) as f64 * tempo.bend(made as u64)) as u64;
             if start.lead > 0 {
                 start.lead -= 1
             } else {
-                made += 1
+                made += long
             }
         }
         let used = (phase / one).min(frames as u64);
@@ -715,10 +828,10 @@ fn run_stream_producer(
             // The ring still plays the previous loop. Cue the unlooped lane on
             // its original clock so switching looping off is instantaneous.
             rebuilding = false;
-            (made, sent) = (0, 0);
+            (made, sent) = (0., 0);
             buf.clear();
             phase = 0;
-            start = Start::new(&mut reader, tempo.from, tempo.speed(0), shift, out_rate, dst_ch);
+            start = Start::new(&mut reader, tempo.from, tempo, 0, shift, target);
             continue;
         }
         let mut q = song.queue.lock().unwrap();
@@ -751,6 +864,7 @@ fn run_stream_producer(
                 q.error = start.packet.as_ref().err().cloned();
                 q.eof = true;
             }
+            q.follow_pace()
         }
         drop(q);
         if !retiming {
@@ -1328,20 +1442,23 @@ impl Player {
         let duration_ms = if duration_ms == 0 { reader.duration_ms } else { duration_ms };
         let Ok(mix) = s.shared.mix.lock() else { return false };
         let (song_ms, channels) = (mix.song.duration_ms, mix.channels);
+        let pace = mix.song.queue.lock().map_or(1., |q| q.pace);
         drop(mix);
-        let Some(blend) = blend.fit(song_ms, duration_ms) else { return false };
+        let Some(planned) = blend.fit(song_ms, duration_ms) else { return false };
+        let paces = [pace, reader.pace];
+        let blend = planned.paced(pace);
         let frames = |ms: u64| ms * s.out_rate as u64 / 1000;
         let length = frames(blend.length_ms);
         let song = Arc::new(Song::of(&reader, s.out_rate, channels, duration_ms));
         if let Ok(mut q) = song.queue.lock() {
-            q.tempo = Tempo::matched(frames(blend.enter_ms), blend.speed, length, s.out_rate);
+            q.tempo = Tempo::entering(frames(blend.enter_ms), &blend, paces, length, s.out_rate);
             q.generation = 1;
         }
         // The longest menu choice is sixteen beats. Longer phrases at very
         // slow tempos can be requested later without reserving 35s for every pair.
         let reserve = (u64::from(s.out_rate) * 16).max(frames(u64::from(blend.loop_ms)) + 1);
         let phrase = Phrase::new(s.out_rate, channels, length.min(reserve));
-        let next = Next { song: song.clone(), blend, leave: frames(blend.leave_ms), length, at: 0, wait_for_input: false, bypassed: false };
+        let next = Next { song: song.clone(), planned, blend, paces, leave: frames(blend.leave_ms), length, at: 0, wait_for_input: false, bypassed: false };
         let Ok(mut mix) = s.shared.mix.lock() else { return false };
         if mix.is_mixing() {
             return false;
@@ -1379,70 +1496,22 @@ impl Player {
     /// playback keeps the outgoing song's clock until the scheduled handover.
     pub fn update_blend(&self, blend: Blend, audition: bool) -> bool {
         let PlayerInner::Stream(s) = &self.inner else { return false };
-        let Ok(mut mix) = s.shared.mix.lock() else { return false };
-        let Mix { song, next, edits, reset_filters, channels, .. } = &mut *mix;
-        let Some(next) = next else { return false };
-        let Some(blend) = blend.fit(song.duration_ms, next.song.duration_ms) else { return false };
-        let rate = s.out_rate;
-        let frames = |ms: u64| ms * u64::from(rate) / 1000;
-        let length = frames(blend.length_ms);
-        let leave = frames(blend.leave_ms);
-        let old = next.blend;
-        let live = next.at > 0;
-        // Keep elapsed beats when possible. A shorter transition may already
-        // have passed that beat; in that case preserve the playhead fraction.
-        let at = if next.at >= length {
-            (next.at * length / next.length).clamp(1, length - 1)
-        } else {
-            next.at
-        };
-        let move_a = live && (next.leave != leave || at != next.at);
-        next.wait_for_input |= audition;
-        let move_b = old.enter_ms != blend.enter_ms || old.speed != blend.speed || at != next.at
-            || (blend.speed != 1. && (next.length != length || next.bypassed));
-        let period = (u64::from(blend.loop_ms) * u64::from(rate) + 500) / 1000;
-        let looping = period > 0 && period < length;
-        if move_a || (!live && audition) || looping {
-            let Ok(mut q) = song.queue.lock() else { return false };
-            let missing = looping && q.rebuild.map_or_else(
-                || q.phrase.as_ref().is_none_or(|p| p.frames(*channels) < period),
-                |(_, n)| n < period,
-            );
-            if move_a || (!live && audition) || missing {
-                q.cue(Tempo::normal(leave + at), live);
-                if live && looping {
-                    q.rebuild = Some((leave, period));
-                } else if live {
-                    q.phrase = None;
-                } else if missing {
-                    q.phrase = Some(Phrase::new(rate, *channels, period));
-                }
-                song.wake.notify_one();
-            }
+        s.shared.mix.lock().is_ok_and(|mut mix| s.plan_blend(&mut mix, blend, audition))
+    }
+
+    /// Plays the song that is heard at another tempo, and the one that comes after it. The key stays,
+    /// and the sound goes on where it is.
+    pub fn set_tempo(&self, now: f32, next: f32) {
+        let PlayerInner::Stream(s) = &self.inner else { return };
+        let Ok(mut mix) = s.shared.mix.lock() else { return };
+        let paces = [now, next].map(crate::local::song_pace);
+        mix.shown().set_tempo(paces[0]);
+        let Some(coming) = mix.next.as_ref().filter(|n| n.at == 0 && n.paces != paces) else { return };
+        if let Ok(mut q) = coming.song.queue.lock() {
+            q.pace = paces[1]
         }
-        if move_b {
-            let Ok(mut n) = next.song.queue.lock() else { return false };
-            let enter = frames(blend.enter_ms) + (at as f64 * blend.speed as f64).round() as u64;
-            n.cue(Tempo::matched(enter, blend.speed, length - at, rate), live);
-            if live {
-                // Publish the new offset together with its new origin, even
-                // when several edits arrive between two callback buffers.
-                if let Ok(mut heard) = s.shared.heard.lock() {
-                    (heard.end, heard.from) = (enter, 0)
-                }
-            }
-            next.song.wake.notify_one();
-        }
-        *reset_filters |= old.filter != blend.filter || old.eq != blend.eq;
-        next.bypassed = false;
-        next.blend = blend;
-        next.leave = leave;
-        next.length = length;
-        next.at = at;
-        if live || audition {
-            *edits += 1;
-        }
-        true
+        let planned = coming.planned;
+        s.plan_blend(&mut mix, planned, false);
     }
 
     /// Hear just B, retaining the outgoing lane until Undo or the end of the overlap.
@@ -1450,11 +1519,13 @@ impl Player {
         let PlayerInner::Stream(s) = &self.inner else { return false };
         let Ok(mut mix) = s.shared.mix.lock() else { return false };
         let Some(next) = mix.next.as_mut().filter(|n| n.at > 0) else { return false };
-        if !next.bypassed && next.blend.speed != 1. {
+        if !next.bypassed {
             let Ok(mut q) = next.song.queue.lock() else { return false };
-            let position = q.tempo.position(q.played) as u64;
-            q.cue(Tempo::normal(position), true);
-            next.song.wake.notify_one();
+            if q.tempo.speed(q.played) != q.pace as f64 {
+                let tempo = q.tempo_at(q.tempo.position(q.played) as u64);
+                q.cue(tempo, true);
+                next.song.wake.notify_one();
+            }
         }
         next.bypassed = true;
         mix.edits += 1;
@@ -2015,6 +2086,53 @@ mod blends {
     }
 
     #[test]
+    fn two_songs_at_another_tempo_stay_on_the_beat() {
+        // A short sound every half second, from 100 ms on.
+        let beats = |hz: f32| wav(RATE, 1, (0..RATE * 20).map(move |i| match (i + RATE / 2 - RATE / 10) % (RATE / 2) {
+            n if n < RATE / 100 => (n as f32 * std::f32::consts::TAU * hz / RATE as f32).sin() * 0.6,
+            _ => 0.,
+        }));
+        thread::scope(|scope| {
+            for later in [false, true] {
+                scope.spawn(move || {
+                    let title = &format!("beats {later}");
+                    let [a, b] = [beats(900.), beats(1500.)];
+                    let (a, b) = if later { (a, b) } else { (a.paced(1.25), b.paced(0.8)) };
+                    let out = Player::play_decoder(a, 0, None, Default::default(), 1., title).unwrap();
+                    let blend = Blend { leave_ms: 2000, enter_ms: 500, length_ms: 2000, bars: 1, ..blend(VolumeBlend::Overlap) };
+                    assert!(out.blend_into(b, 0, blend));
+                    if later {
+                        out.set_tempo(1.25, 0.8);
+                    }
+                    wait("the start of the blend", || out.take_handover());
+                    let from = heard(title).len();
+                    wait("the end of the blend", || !out.is_mixing());
+                    let to = heard(title).len();
+                    assert!((to - from).abs_diff(RATE as usize * 8 / 5) < RATE as usize / 10, "it lasts as long as its beats: {}", to - from);
+                    // Both sound together, 400 ms from one time to the next. Far from its own tempo
+                    // a sound comes up to 10 ms early or late.
+                    let check = |tape: &[f32], step: usize| {
+                        let loud: Vec<usize> = (0..tape.len()).filter(|n| tape[*n].abs() > 0.2).collect();
+                        let off = |n: &&usize| (**n - loud[0]) % step;
+                        let wrong = loud.iter().find(|n| (RATE as usize / 40..step - RATE as usize / 66).contains(&off(n)));
+                        assert!(loud.len() > 400 && wrong.is_none(), "{title}, every {step}: {} loud, {:?}", loud.len(), wrong.map(|n| off(&n)));
+                    };
+                    check(&heard(title)[from + 4000..to - 2000], RATE as usize * 2 / 5);
+                    // It does not have to wait until the song is back at its own tempo.
+                    let at = after(title, 0, || out.set_tempo(1.5, 1.)) + RATE as usize / 5;
+                    after(title, 1700, || {});
+                    let (tape, begin) = (heard(title), Instant::now());
+                    check(&tape[at..], RATE as usize / 3);
+                    let place = out.position_ms();
+                    after(title, 1000, || {});
+                    let gone = begin.elapsed().as_secs_f32() * 1500.;
+                    assert!(((out.position_ms() - place) as f32 - gone).abs() < 100., "{} of {gone} ms", out.position_ms() - place);
+                });
+            }
+        });
+    }
+
+    #[test]
     fn the_incoming_song_starts_on_the_right_frame() {
         // Same format, and another rate with other channels.
         for (rate, channels) in [(RATE, 1), (48_000, 2)] {
@@ -2141,6 +2259,51 @@ mod blends {
         play(&mut mix, &mut blender, RATE as usize);
         assert!((mix.position() as f64 / RATE as f64 - 11.5).abs() < 0.001);
     }
+    #[test]
+    fn a_song_changes_its_tempo_while_it_plays() {
+        let tone = (0..RATE * 40).map(|n| (n as f32 * std::f32::consts::TAU * 220. / RATE as f32).sin() * 0.5);
+        let song = start(wav(RATE, 1, tone), None);
+        let mut mix = Mix::new(song.clone(), 1);
+        let mut blender = Blender::new(RATE, 1);
+        let there = |pace: f32| wait("the new tempo", || {
+            let q = song.queue.lock().unwrap();
+            q.tempo.rest() == pace && !q.retiming && q.samples.len() > RATE as usize / 2
+        });
+        play(&mut mix, &mut blender, RATE as usize);
+        for pace in [1.2, 0.7, 1.] {
+            let from = mix.position();
+            song.set_tempo(pace);
+            there(pace);
+            assert!(mix.position().abs_diff(from) <= 1, "it goes on at the same place");
+            let out = play(&mut mix, &mut blender, RATE as usize);
+            assert!((mix.position() as f32 - from as f32 - pace * RATE as f32).abs() < 3.);
+            let ups = out.windows(2).filter(|w| w[0] < 0. && w[1] >= 0.).count();
+            assert!(ups.abs_diff(220) < 3, "{pace}: {ups} Hz");
+            let quiet = out.chunks(441).map(|c| c.iter().fold(0f32, |m, x| m.max(x.abs()))).fold(f32::MAX, f32::min);
+            assert!(quiet > 0.45, "{pace}: as quiet as {quiet}");
+        }
+        // A slider sends more of them than a decoder can follow.
+        for n in 1..=100 {
+            song.set_tempo(1. + n as f32 * 0.004);
+            play(&mut mix, &mut blender, 220);
+        }
+        there(1.4);
+        // A seek keeps the tempo, and so does another key.
+        mix.seek(30 * RATE as u64).unwrap();
+        wait("the decoder", || song.queue.lock().unwrap().is_ready());
+        song.queue.lock().unwrap().retune(12.);
+        song.wake.notify_one();
+        wait("the new key", || !song.queue.lock().unwrap().retiming);
+        let out = play(&mut mix, &mut blender, RATE as usize);
+        assert!((mix.position() as f32 - 31.4 * RATE as f32).abs() < 3.);
+        let ups = out[4410..].windows(2).filter(|w| w[0] < 0. && w[1] >= 0.).count();
+        assert!(ups.abs_diff(396) < 4, "{ups} in 0.9 seconds");
+        // The end is where it was.
+        mix.seek(39 * RATE as u64).unwrap();
+        wait("the end", || song.queue.lock().unwrap().eof);
+        let left = song.queue.lock().unwrap().samples.len();
+        assert!(left.abs_diff((RATE as f32 / 1.4) as usize) < 5, "{left} frames");
+    }
     /// Plays without a clock.
     fn play(mix: &mut Mix, blender: &mut Blender, frames: usize) -> Vec<f32> {
         let mut out = vec![0.; frames];
@@ -2156,7 +2319,7 @@ mod blends {
         out
     }
     fn next(song: Arc<Song>, blend: Blend) -> Next {
-        Next { song, blend, leave: 44_100, length: 22_050, at: 0, wait_for_input: false, bypassed: false }
+        Next { song, planned: blend, blend, paces: [1.; 2], leave: 44_100, length: 22_050, at: 0, wait_for_input: false, bypassed: false }
     }
 
     #[test]
@@ -2168,7 +2331,7 @@ mod blends {
             let old = Arc::downgrade(&first);
             let mut mix = Mix::new(first, 1);
             let mut blender = Blender::new(RATE, 1);
-            let song = start(wav(rate, 1, count(rate, 20)), Some(Tempo::matched(22_050, 1.05, 22_050, RATE)));
+            let song = start(wav(rate, 1, count(rate, 20)), Some(Tempo::matched(22_050, 1.05, [1.; 2], 22_050, RATE)));
             mix.next = Some(next(song, blend(VolumeBlend::Cut)));
             play(&mut mix, &mut blender, 44_100 + 12_000);
             assert!(mix.is_mixing() && mix.handovers == 1);

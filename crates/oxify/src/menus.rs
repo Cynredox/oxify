@@ -482,6 +482,7 @@ enum Do {
     Loved(bool),
     SongOptions,
     Key,
+    Tempo,
     Shuffle,
     Repeat,
     Skip,
@@ -1423,7 +1424,10 @@ impl Desk {
                 if let Some(t) = self.movable() {
                     let shift = self.extra.transpose.of(&t.uri);
                     let entry = Entry::new(Icon::Sliders, tr("Key"), Do::Key);
-                    list.push(if shift == 0 { entry } else { entry.hint(transpose::signed(shift)) })
+                    list.push(if shift == 0 { entry } else { entry.hint(transpose::signed(shift)) });
+                    let pace = self.extra.paces.of(&t.uri);
+                    let entry = Entry::new(Icon::Clock, tr("Tempo"), Do::Tempo);
+                    list.push(if pace == 1. { entry } else { entry.hint(song_tempo::percent(pace)) })
                 }
                 // What a narrow player has no room for.
                 if self.v.apple.transport_folded && !self.v.expanded && self.audio.context_uri != oxify_core::dj::URI {
@@ -2320,8 +2324,12 @@ impl Desk {
                     }
                 }
                 Do::Key => {
-                    (self.v.key_from, self.v.key_from_more) = (Some(self.v.more.into()), true);
+                    self.v.key_menu = transpose::SongMenu::from_more(self.v.more);
                     ctx.set_popup(Self::key_menu_id(), true)
+                }
+                Do::Tempo => {
+                    self.v.tempo_menu = transpose::SongMenu::from_more(self.v.more);
+                    ctx.set_popup(Self::tempo_menu_id(), true)
                 }
                 Do::Flip(pane) => self.flip(pane),
                 Do::Canvas => {

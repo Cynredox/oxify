@@ -183,6 +183,12 @@ impl AsRef<[u8]> for AudioBytes {
 
 /// The furthest a song can be moved into another key, in semitones.
 pub const MAX_SHIFT: f32 = 12.;
+/// How much slower or faster than it was recorded a song can be played.
+pub const SONG_PACE: std::ops::RangeInclusive<f32> = 0.5..=1.5;
+
+pub(crate) fn song_pace(pace: f32) -> f32 {
+    if pace.is_finite() { pace.clamp(*SONG_PACE.start(), *SONG_PACE.end()) } else { 1. }
+}
 
 /// Keeps only the current decoded packet. The first is decoded synchronously
 /// so the output starts with a known rate, channel count and valid audio.
@@ -202,6 +208,8 @@ pub struct StreamDecoder {
     growing: Option<(Arc<GrowingAudio>, bool)>,
     /// How many semitones higher it is played.
     pub(crate) shift: f32,
+    /// How many times as fast it is played.
+    pub(crate) pace: f32,
     /// What its samples are multiplied by.
     pub(crate) gain: f32,
 }
@@ -210,6 +218,12 @@ impl StreamDecoder {
     /// Plays in another key, as fast as before.
     pub fn transposed(mut self, semitones: f32) -> Self {
         self.shift = if semitones.is_finite() { semitones.clamp(-MAX_SHIFT, MAX_SHIFT) } else { 0. };
+        self
+    }
+
+    /// Plays at another tempo, in the same key.
+    pub fn paced(mut self, pace: f32) -> Self {
+        self.pace = song_pace(pace);
         self
     }
 
@@ -335,6 +349,7 @@ impl StreamDecoder {
             duration_ms: 0,
             growing: None,
             shift: 0.,
+            pace: 1.,
             gain: 1.,
         };
         if !stream.advance()? {

@@ -61,6 +61,7 @@ mod smoke;
 mod spotify;
 mod themes;
 mod toolbar;
+mod song_tempo;
 mod transpose;
 mod tray;
 mod ui_kit;

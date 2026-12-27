@@ -7851,7 +7851,7 @@ async fn a_song_goes_into_another_key() {
         let song = w.desk().audio.now_playing.clone().expect("a song");
         let tempo = w.desk().tempo(&song.uri).cloned().expect("the bar asked for the tempo");
         let own = MusicKey::camelot(&tempo.key).expect("a key");
-        let on_bar = |key: MusicKey| format!("{:.0} BPM, {} {}", tempo.bpm, tr("Key"), key.place());
+        let on_bar = |key: MusicKey| format!("{} {}", tr("Key"), key.place());
         let shift = |w: &mut Walk| w.desk().extra.transpose.of(&song.uri);
         w.click(&on_bar(own));
         for f in 0..6 {
@@ -7930,6 +7930,146 @@ async fn a_song_goes_into_another_key() {
         w.save(&format!("key-{tag}-5"));
     }
 }
+/// The BPM on the player open a menu that plays the song, or all songs, at another tempo.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn a_song_plays_at_another_tempo() {
+    use crate::{song_tempo::percent, transpose::MusicKey};
+    for (tag, skin) in [("glass", Skin::Glass), ("sp", Skin::Spotify)] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.wait().await;
+        let song = w.desk().audio.now_playing.clone().expect("a song");
+        let tempo = w.desk().tempo(&song.uri).cloned().expect("the bar asked for the tempo");
+        let own = tempo.bpm.round();
+        let on_bar = |bpm: f32| format!("{bpm:.0} BPM");
+        let key = format!("{} {}", tr("Key"), tempo.key);
+        let bpm = |w: &mut Walk| (tempo.bpm * w.desk().extra.paces.of(&song.uri)).round();
+        // Each of the two tells what it is for.
+        for (n, (name, hint)) in [(on_bar(own), tr("Change the tempo")), (key.clone(), tr("Change the key"))].into_iter().enumerate() {
+            let a = w.node(&name).unwrap_or_else(|| panic!("{name}")).rect;
+            w.at(a.center());
+            w.frames(70);
+            w.save(&format!("bpm-{tag}-hint-{n}"));
+            assert!(!hint.is_empty());
+        }
+        w.click(&on_bar(own));
+        for f in 0..6 {
+            w.save(&format!("bpm-{tag}-open-{f}"));
+            w.frames(4);
+        }
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-0"));
+        assert!(w.host.ctx.popup_open(Desk::tempo_menu_id()) && !w.host.ctx.popup_open(Desk::key_menu_id()));
+        assert!(w.node(&MusicKey::camelot(&tempo.key).expect("a key").name()).is_none(), "no piano here");
+        for _ in 0..5 {
+            w.click(tr("A little faster"));
+        }
+        w.wait().await;
+        assert_eq!(bpm(&mut w), own + 5.);
+        assert!(w.node(&on_bar(own + 5.)).is_some(), "the player shows the new tempo");
+        assert_eq!(w.desk().audio.speed(), w.desk().extra.paces.of(&song.uri));
+        w.save(&format!("bpm-{tag}-1"));
+        // The slider: its middle is the tempo of the song.
+        let slider = w.host.ctx.access_nodes().iter().filter(|n| n.label == tr("Tempo")).map(|n| n.rect).next_back().expect("a slider");
+        w.press(vec2(slider.left() + slider.width() * 0.75, slider.center().y));
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-2"));
+        assert!((bpm(&mut w) - tempo.bpm * 1.25).abs() < 3., "{} of {own}", bpm(&mut w));
+        assert_eq!(w.desk().extra.paces.all, 1.);
+        // Neither the menu nor the player moves while it is dragged, or the slider would leave the pointer.
+        let still = |w: &Walk| {
+            let bpm = w.host.ctx.access_nodes().iter().find(|n| n.label.ends_with(" BPM")).expect("the tempo").rect;
+            let rect = |label: &str| w.node(label).unwrap_or_else(|| panic!("{label}")).rect;
+            (rect(tr("Auto")), rect(&key), bpm.right())
+        };
+        let (places, at) = (still(&w), |k: f32| vec2(slider.left() + slider.width() * k, slider.center().y));
+        w.at(at(0.75));
+        w.events(&[E::PointerDown]);
+        let mut before = f32::MAX;
+        for n in 0..=60 {
+            w.at(at(0.75 - n as f32 * 0.01));
+            w.frames(2);
+            assert_eq!(still(&w), places, "{tag}: step {n}");
+            let now = bpm(&mut w);
+            assert!(now <= before, "{tag}: from {before} to {now}");
+            before = now
+        }
+        // The knob ends a little before the track does.
+        assert!((0.58..0.66).contains(&(before / own)), "{before} of {own}");
+        w.save(&format!("bpm-{tag}-2-dragged"));
+        w.at(at(0.75));
+        w.events(&[E::PointerUp]);
+        w.wait().await;
+        w.click(tr("For all songs"));
+        w.wait().await;
+        let pace = w.desk().extra.paces.all;
+        assert!(pace > 1.2 && w.desk().extra.paces.songs.is_empty());
+        w.click(tr("Auto"));
+        w.wait().await;
+        assert_eq!((w.desk().extra.paces.all, bpm(&mut w)), (1., own));
+        w.click(tr("A little slower"));
+        w.wait().await;
+        assert_eq!((w.desk().extra.paces.all, bpm(&mut w), w.desk().extra.paces.songs.len()), (1., own - 1., 1));
+        // The key has a menu of its own, and one closes the other.
+        w.tap(Key::Escape);
+        for f in 0..6 {
+            w.save(&format!("bpm-{tag}-close-{f}"));
+            w.frames(4);
+        }
+        w.wait().await;
+        assert!(w.node(tr("For all songs")).is_none());
+        w.click(&key);
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-3-key"));
+        assert!(w.host.ctx.popup_open(Desk::key_menu_id()) && !w.host.ctx.popup_open(Desk::tempo_menu_id()));
+        // Its steps move nothing either.
+        let place = |w: &Walk| (w.node(tr("Auto")).expect("the menu").rect, w.node(&on_bar(own - 1.)).expect("the tempo").rect);
+        let places = place(&w);
+        for n in 0..12 {
+            w.click(tr("A semitone higher"));
+            for _ in 0..4 {
+                w.frames(1);
+                assert_eq!(place(&w), places, "{tag}: semitone {n}");
+            }
+        }
+        w.save(&format!("bpm-{tag}-3-key-moved"));
+        w.click(tr("Auto"));
+        w.wait().await;
+        w.click(&on_bar(own - 1.));
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-4-both"));
+        assert!(!w.host.ctx.popup_open(Desk::key_menu_id()), "both are open");
+        if w.host.ctx.popup_open(Desk::tempo_menu_id()) {
+            w.tap(Key::Escape);
+            w.wait().await;
+        }
+
+        // The other way in, for songs whose tempo nobody knows. It goes by percent.
+        w.wait().await;
+        w.desk().mixer.tempos.clear();
+        w.click(tr("More controls"));
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-5-more"));
+        w.click(tr("Tempo"));
+        w.wait().await;
+        w.desk().mixer.tempos.clear();
+        w.click(tr("Auto"));
+        for _ in 0..3 {
+            w.click(tr("A little slower"));
+        }
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-6-unknown"));
+        assert_eq!(percent(w.desk().extra.paces.of(&song.uri)), "−3%");
+        w.tap(Key::Escape);
+        w.go(Route::Settings).await;
+        w.scroll_to(tr("Tempo of all songs"), 400.).await;
+        w.save(&format!("bpm-{tag}-7-settings"));
+        w.click(&format!("{} (1)", tr("Reset")));
+        w.wait().await;
+        assert!(w.desk().extra.paces.songs.is_empty());
+    }
+}
 /// Music has no key on its player. The menu there leads to it.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
@@ -7965,6 +8105,20 @@ async fn apple_key() {
         assert_eq!(w.desk().extra.transpose.of(&song.uri), 0, "{tag}");
         w.tap(Key::Escape);
         w.wait().await;
+        // The tempo is the line below it.
+        w.click(tr("More controls"));
+        w.wait().await;
+        w.click(tr("Tempo"));
+        w.wait().await;
+        w.click(tr("A little slower"));
+        w.click(tr("A little slower"));
+        w.wait().await;
+        w.save(&format!("am-key-{tag}-4-tempo"));
+        assert!(w.desk().extra.paces.of(&song.uri) < 1., "{tag}");
+        w.click(tr("Auto"));
+        w.tap(Key::Escape);
+        w.wait().await;
+        assert!(w.desk().extra.paces == Default::default(), "{tag}");
     }
     w.desk().extra.appearance = Default::default();
 }
