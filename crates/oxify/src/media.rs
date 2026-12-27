@@ -685,7 +685,7 @@ mod macos {
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicI8, Ordering};
     use std::sync::{mpsc, Arc};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     type Event = NonNull<MPRemoteCommandEvent>;
     type Status = MPRemoteCommandHandlerStatus;
@@ -779,10 +779,7 @@ mod macos {
         let spawned = std::thread::Builder::new()
             .name("macos-now-playing-art".into())
             .spawn(move || {
-                let Ok(client) = reqwest::blocking::Client::builder()
-                    .timeout(Duration::from_secs(10))
-                    .build()
-                else {
+                let Some(client) = super::art_client() else {
                     return;
                 };
                 while let Ok(mut url) = req_rx.recv() {
@@ -1088,6 +1085,7 @@ mod macos {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::time::Duration;
 
         fn sample_state(at: Instant) -> PublishedState {
             PublishedState {
@@ -1246,6 +1244,15 @@ fn local_cover_bytes(url: &str) -> Option<Vec<u8>> {
     std::fs::read(&path).ok()
 }
 
+/// Loads covers for the media controls of the system, through the proxy like everything else.
+#[cfg(any(windows, target_os = "macos"))]
+fn art_client() -> Option<reqwest::blocking::Client> {
+    reqwest::blocking::ClientBuilder::from(oxify_core::proxy::client_builder())
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .ok()
+}
+
 #[cfg(windows)]
 fn fetch_art_bytes(client: &reqwest::blocking::Client, url: &str) -> Option<Vec<u8>> {
     if let Some(bytes) = local_cover_bytes(url) {
@@ -1363,10 +1370,9 @@ impl Media {
         std::thread::Builder::new()
             .name("smtc-art".into())
             .spawn(move || {
-                let client = reqwest::blocking::Client::builder()
-                    .timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .unwrap_or_else(|_| reqwest::blocking::Client::new());
+                let Some(client) = art_client() else {
+                    return;
+                };
                 while let Ok(mut job) = req_rx.recv() {
                     // Coalesce rapid skips so we only fetch the latest track's cover.
                     while let Ok(newer) = req_rx.try_recv() {

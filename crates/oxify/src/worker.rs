@@ -967,7 +967,7 @@ async fn export_tracks_job(
     }
     let sp = SpClient::new(j.api.clone()).with_quality(quality);
     let pf = Pathfinder::new(j.api.clone());
-    let http = reqwest::Client::builder()
+    let http = oxify_core::proxy::client_builder()
         .timeout(Duration::from_secs(15))
         .build()
         .unwrap_or_default();
