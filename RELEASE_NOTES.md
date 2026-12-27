@@ -1,13 +1,27 @@
-# Oxify 0.2.2
+# Oxify 0.2.3
 
-Everything new and fixed since **Oxify 0.2.1**.
+## What's new
 
-## What’s new
-
-- **Music theme & Apple Music Red:** Added the **Music** theme (matching official 2026 Apple Music / macOS Tahoe system blue accents, reorderable/hideable sidebar, cover-tinted pages, sortable/resizable song columns, floating & full-size lyric player, search suggestions, song previews, podcast transcripts, and taste-profile exclusions). Added the classic pre-2026 **Apple Music Red** palette as a built-in offline color theme under **Themes → Color themes**, and fixed download, Lossless, and queue tab icons to follow the active theme instead of hardcoded Spotify green.
-- **32 new languages, theme editor & layout:** Expanded localization to **38 languages**, added a built-in live **theme editor**, **song key transpose**, **resizable right inspector panel**, **drag cards straight into Your Library**, **unified concentric Liquid Glass radii**, smoother menu/field return animations, and a refreshed Connect device picker with a toggle to play separately.
-- **Podcasts, genres, lyrics & fixes:** Podcasts now play at 0.5× to 3×, resume where you left off, and show remaining time; added mood/genre buttons above Liked Songs, full genre and author pages, playlist Radio, “Show all” shelves, large cover viewer, listener profile menus, more Spotify link types, better LRCLIB word-timing bounds and voice syncing, Mix continuing into autoplay, no page flashes when switching pages or opening lyrics, lower covered-window CPU / glass VRAM, audio tag and recursive CSS memory guards, and stricter release workflow permissions.
-
-## Updating
-
-Open **Settings → Check for updates** inside Oxify, or download the installer/binary for your platform from the release assets below.
+- **Search inside playlists and Liked Songs:** Filter tracks by title, artist, or album directly in a playlist/Liked Songs view. Matching is case-insensitive, supports Polish-character folding, and matches multiple words across fields. Clearing the filter restores the normal list/sort. Playing a filtered result keeps the full playlist/order context (next/previous continue through the full source order), and duplicate tracks start at the correct occurrence. The Apple “Find in playlist” toolbar filter is preserved and uses the same queue-preserving playback behavior.
+- **Liked Songs glass moods and smoother list transitions:** Liked Songs gained glass mood controls, with animated list transitions and rising cover visuals when browsing/sorting.
+- **Live download/export progress in lists:** Track rows and list controls show live export/download progress while downloads are running.
+- **Playback tempo control:** Songs can be played at a different tempo/speed, with tempo controls integrated into playback/UI.
+- **Loudness normalization (Spotify-like volume):** Added an option to play songs at a consistent loudness similar to Spotify, including the follow-up fix to match Spotify desktop loudness behavior more closely.
+- **Unavailable track handling is safer:** Unavailable/broken tracks are detected more reliably, dimmed/labeled in the UI, and skipped instead of playing the wrong file or getting stuck.
+- **EQ / library filter / playback status improvements:** Optimized EQ, library filtering, and playback status update paths; added/finished the “Warmth” EQ label across all supported languages.
+- **Friends listening activity:** Added a Friends listening activity view/pane with sidebar/toolbar access, live activity updates, and color-theme accent support; the Listening Activity button was moved to the Music sidebar footer next to the profile area.
+- **App icon picker (Liquid Glass O-ring icons):** Added an app icon picker with new custom icon variants (classic, dark, graphite, midnight, silver), plus icon setup/install/tray integration.
+- **Icon fixes:** Fixed Windows icon metadata/marker issues, added missing small ICO sizes and rounded icon alpha masking, and fixed bundled icon cleanup detection.
+- **Menu action icons:** Every menu action now has its own icon.
+- **macOS window/sidebar polish:** Translucent sidebar on macOS and lighter window frames.
+- **Music theme layout tweak:** Track columns in the Music theme are more compact.
+- **Pick/cover visual polish:** Pick covers fade seamlessly into their tinted title footer.
+- **UI/rendering interaction improvements:** General UI/rendering/scroll/interaction polish across the glass UI and app views (including smoother/cleaner behavior in affected panels and lists).
+- **Jajanken color theme and related additions:** Added the Jajanken color theme, plus 1% volume-step support and a duplicate-add warning. Also included related macOS icon/script/packaging/docs/theme-doc updates bundled with that change.
+- **Playback bar performance:** Playing bars redraw less often, stay still when unfocused, and redraw less when the window is behind another window.
+- **Media control cover proxying:** System media-control cover art is fetched through the configured proxy path (export cover fetch also uses the proxy path).
+- **Compressed Spotify responses:** Spotify API responses request gzip compression for lower network transfer.
+- **Release build optimization:** Release builds use thin LTO with a single codegen unit.
+- **Media controls/wake reliability:** Pause/skip/now-playing state is reported more reliably to system media controls/tray/Discord, including when the window is covered or after wake/resume.
+- **macOS tray icon fix:** Added the missing macOS tray icon asset.
+- **Playback test stability fix:** Fixed a seek/blend timing issue in playback tests.
