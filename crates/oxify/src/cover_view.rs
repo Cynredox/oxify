@@ -15,10 +15,10 @@ const PART: f32 = 0.8;
 const GAP: f32 = 24.;
 const BUTTON: f32 = 48.;
 /// How long it comes and goes, and how small it is at first.
-const COMES: f64 = 0.3;
+const COMES: f64 = 0.1;
 const SMALL: f32 = 0.6;
-/// It follows the pointer in about 0.3 seconds.
-const FOLLOWS: Tuning = Tuning::new(0.3, 1.);
+/// It follows the pointer in about 0.1 seconds.
+const FOLLOWS: Tuning = Tuning::new(0.1, 1.);
 
 pub struct CoverView {
     art: ImageSet,
