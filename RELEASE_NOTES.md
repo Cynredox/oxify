@@ -1,6 +1,17 @@
-# Oxify 0.2.3
+# Oxify 0.2.4
 
 ## What’s new
+
+- **Lyrics in the big player:** In the Spotify and Glass themes, lyrics now sit and look as they do in the Music theme.
+- **Centered player beside lyrics:** In the Spotify and Glass themes, the cover and controls are now centered next to the lyrics instead of leaning left.
+- **Now Playing button in Spotify:** The strip at the right edge is gone. A button in the playback bar and the big player opens and closes the panel, and the page uses the full width while it is closed.
+- **Full screen with lyrics:** The Spotify and Glass themes now keep their own controls in full screen while lyrics are shown.
+- **Glass big player:** The library now slides away whenever the big player is open.
+- **Faster cover pop-up:** The large cover pop-up now appears and follows the pointer much faster.
+- **Smoother Music theme player:** Less is drawn behind the big player while it slides up.
+- **What’s new on demand:** Open these notes again from Settings, under About Oxify.
+- **More reliable What’s new pop-up:** It no longer waits for Home to load, and counts as read only after you close it.
+- **Full list in the app:** The What’s new pop-up now shows every change instead of the first three.
 
 - **Search inside playlists and Liked Songs:** Filter tracks by title, artist, or album directly in a playlist/Liked Songs view. Matching is case-insensitive, supports Polish-character folding, and matches multiple words across fields. Clearing the filter restores the normal list/sort. Playing a filtered result keeps the full playlist/order context (next/previous continue through the full source order), and duplicate tracks start at the correct occurrence. The Apple “Find in playlist” toolbar filter is preserved and uses the same queue-preserving playback behavior.
 - **Liked Songs glass moods and smoother list transitions:** Liked Songs gained glass mood controls, with animated list transitions and rising cover visuals when browsing/sorting.

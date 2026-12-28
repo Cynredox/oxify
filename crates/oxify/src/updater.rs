@@ -1267,7 +1267,7 @@ pub(super) fn update_secondary(ui: &mut Ui, slot: Rect, label: &str) -> bool {
     response.clicked()
 }
 
-// Keep the short in-app list available offline, including for manual upgrades.
+// Keep the in-app list available offline, including for manual upgrades.
 fn highlights() -> impl Iterator<Item = &'static str> {
     include_str!("../../../RELEASE_NOTES.md")
         .lines()
@@ -1276,7 +1276,6 @@ fn highlights() -> impl Iterator<Item = &'static str> {
         .take_while(|line| !line.starts_with('#'))
         .filter_map(|line| line.strip_prefix("- "))
         .filter(|line| cfg!(windows) || !line.starts_with("Windows:"))
-        .take(3)
 }
 
 /// Splits a `**Lead:** rest` bullet into a bold lead and wrapped body.
@@ -1572,7 +1571,7 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
         assert!(include_str!("../../../RELEASE_NOTES.md")
             .starts_with(&format!("# Oxify {CURRENT_VERSION}")));
-        assert!((1..=3).contains(&highlights().count()));
+        assert_eq!(highlights().count(), 33);
     }
 
     #[test]
