@@ -1,7 +1,7 @@
 use rust_glass::{Rect, vec2};
 
 const MUSIC_DECK: f32 = 152.;
-const SPLIT_MIN: f32 = 820.;
+pub(crate) const SPLIT_MIN: f32 = 820.;
 
 #[derive(Clone, Copy)]
 pub(crate) struct BigLayout {

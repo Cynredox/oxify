@@ -1,6 +1,6 @@
 //! The big player, and what the inspector says about the song.
 use super::*;
-use big_layout::big_layout;
+use big_layout::{SPLIT_MIN, big_layout};
 use changes::Change;
 use menus::Menu;
 use rust_glass::geometry::{lerp, smoothstep};
@@ -156,7 +156,14 @@ impl Desk {
                 let deck = w.min(480.);
                 (art, sub(b, (w - deck) * 0.5, h - DECK, deck, DECK))
             } else {
-                column(col, 0.)
+                let shift = if area.width() >= SPLIT_MIN {
+                    let center = (area.left() + area.width() * 0.5) * 0.5;
+                    (center - col * 0.5 - b.left()).max(0.)
+                } else {
+                    0.
+                };
+                let (art, deck) = column(col, 0.5);
+                (art.translate(vec2(shift, 0.)), deck.translate(vec2(shift, 0.)))
             };
             // The controls go down first and then below the cover, so they never cross it.
             let (first, then) = (smoothstep(0., 0.6, sung), smoothstep(0.3, 1., sung));
