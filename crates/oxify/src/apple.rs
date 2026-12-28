@@ -3,6 +3,7 @@
 //! those of Music on macOS, in points. Menus and dialogs are shared with the other versions and
 //! look at [`css::apple`] where they differ.
 use super::*;
+use crate::big_layout::big_layout;
 use changes::Change;
 use library::Rows;
 use menus::Menu;
@@ -891,9 +892,16 @@ impl Desk {
         // The big player comes up over all of this, which stays as it is until it is covered.
         let covered = expand >= 0.999;
         let seen = if covered { 0. } else { 1. };
-        let tint = self.backdrop_apple(ctx, room, content.as_deref(), own.unwrap_or(plain), seen);
+        // While the big player slides up, only the strip above it is seen. Clipping the page and the
+        // backdrop to it keeps the rest from being drawn under the opaque player every frame.
+        let stage_top = (!covered && expand > 0.001).then(|| Self::stage_rect(ctx, expand).top());
+        let uncovered = stage_top.map(|top| Rect {
+            min: s.min - vec2(64., 64.),
+            max: vec2(s.right() + 64., top + 1. / ctx.pixels_per_point),
+        });
+        let tint = self.backdrop_apple(ctx, room, content.as_deref(), own.unwrap_or(plain), seen, uncovered);
         if !covered {
-            self.sidebar_apple(ctx, rect(0., 0., SIDE, s.height()), tint, 1.);
+            self.sidebar_apple(ctx, rect(0., 0., SIDE, s.height()), tint, 1., stage_top);
         }
         // A click on nothing takes the mark off the song that was picked. One that only closes a menu
         // does not.
@@ -918,13 +926,16 @@ impl Desk {
         let left = self.v.prev_route.as_ref().and_then(|r| makes_room(r, self.v.prev_page.as_deref()));
         self.v.apple.left = own(left.unwrap_or(self.v.apple.fits));
         self.v.apple.room = room;
-        self.content(ctx, page, seen, (TOP, below), (TOP, below), (0., 0.), 1., 0.);
+        self.content(ctx, page, seen, (TOP, below), (TOP, below), (0., 0.), 1., 0., uncovered);
         self.v.page_targets = self.v.right_targets.len();
         if !covered {
             self.tools_apple(ctx, main, free, 1.);
-            // The covers that scroll below it are bright at times, and its text is white.
-            let glass = Material { dark_range: (0.07, 0.3), ..ctx.theme.thick };
-            Panel::new("player", bar).padding(0.).corner(Corner::Capsule).material(glass).presence(1.).show(ctx, |ui| self.bar_apple(ui, bar));
+            // The bar is hidden as soon as the big player reaches its top edge; until then it stays.
+            if stage_top.is_none_or(|top| top > bar.top()) {
+                // The covers that scroll below it are bright at times, and its text is white.
+                let glass = Material { dark_range: (0.07, 0.3), ..ctx.theme.thick };
+                Panel::new("player", bar).padding(0.).corner(Corner::Capsule).material(glass).presence(1.).show(ctx, |ui| self.bar_apple(ui, bar));
+            }
         }
         if expand > 0.001 {
             let was = ctx.set_negative(false);
@@ -1022,7 +1033,7 @@ impl Desk {
     }
     /// The page in the color `to`, and the picture on top of an artist. Returns the color on its way
     /// there.
-    fn backdrop_apple(&mut self, ctx: &mut Context, main: Rect, page: Option<&Page>, to: Color, shown: f32) -> Color {
+    fn backdrop_apple(&mut self, ctx: &mut Context, main: Rect, page: Option<&Page>, to: Color, shown: f32, clip: Option<Rect>) -> Color {
         let s = ctx.screen;
         let mut channel = |n: u8, v: f32| ctx.animate(Id::new(("apple-tint", n)), v, Tuning::SMOOTH);
         let tint = Color::rgb(channel(0, to.r), channel(1, to.g), channel(2, to.b));
@@ -1071,14 +1082,22 @@ impl Desk {
         }
         // Of the page only two fifths reach the sidebar, as in Music.
         if main_top < s.bottom() + 64. {
-            ctx.background().fill(Rect { min: vec2(SIDE, main_top), max: s.max + vec2(64., 64.) }, 0., tint);
+            let mut p = ctx.background();
+            if let Some(c) = clip {
+                p.clip = p.clip.intersect(c);
+            }
+            p.fill(Rect { min: vec2(SIDE, main_top), max: s.max + vec2(64., 64.) }, 0., tint);
         }
-        ctx.background().fill(Rect { min: s.min - vec2(64., 64.), max: vec2(SIDE, s.bottom() + 64.) }, 0., tint.fade(0.4));
+        let mut p = ctx.background();
+        if let Some(c) = clip {
+            p.clip = p.clip.intersect(c);
+        }
+        p.fill(Rect { min: s.min - vec2(64., 64.), max: vec2(SIDE, s.bottom() + 64.) }, 0., tint.fade(0.4));
         if let Some(Page::Artist(a)) = held.as_deref() {
-            self.photo_apple(ctx, main, a, tint, self.v.apple.held_scroll, shown * self.v.apple.held)
+            self.photo_apple(ctx, main, a, tint, self.v.apple.held_scroll, shown * self.v.apple.held, clip)
         }
         if let Some((a, alpha)) = active_artist {
-            self.photo_apple(ctx, main, a, tint, self.v.page_scroll, alpha)
+            self.photo_apple(ctx, main, a, tint, self.v.page_scroll, alpha, clip)
         }
         ctx.set_negative(was);
         tint
@@ -1086,7 +1105,7 @@ impl Desk {
     /// The picture on top of the page of an artist that is scrolled by `y`. It moves slower than the page.
     /// Its lower part is blurred and goes over into the page, and further down on the page all of it does.
     /// Below the sidebar and the sheet it goes on as in a mirror.
-    fn photo_apple(&mut self, ctx: &mut Context, page: Rect, a: &ArtistPage, tint: Color, y: f32, shown: f32) {
+    fn photo_apple(&mut self, ctx: &mut Context, page: Rect, a: &ArtistPage, tint: Color, y: f32, shown: f32, clip_to: Option<Rect>) {
         let art = &a.header_art;
         let gone = ((y - PHOTO_GOES.0) / (PHOTO_GOES.1 - PHOTO_GOES.0)).clamp(0., 1.);
         if art.sources.is_empty() || shown <= 0.001 || gone >= 1. {
@@ -1112,11 +1131,14 @@ impl Desk {
         // The energy saver goes without, but not behind the names of the sidebar.
         let blur = if ctx.quality == Quality::Low { 0. } else { PHOTO_BLUR };
         let (blur_start, tint_start) = (PHOTO_BLUR_START / PHOTO_TALL, 0.4 / PHOTO_TALL);
-        for (clip, x, u) in [
+        for (mut clip, x, u) in [
             (Rect { min: vec2(SIDE, far.top()), max: vec2(edge, far.bottom()) }, 0., uv),
             (Rect { min: vec2(edge, far.top()), max: far.max }, w, mirror_uv),
         ] {
-            if clip.width() < 1. {
+            if let Some(limit) = clip_to {
+                clip = clip.intersect(limit);
+            }
+            if clip.width() < 1. || clip.height() < 1. {
                 continue;
             }
             let mut p = ctx.background();
@@ -1136,7 +1158,10 @@ impl Desk {
             );
         }
         // Behind the sidebar, draw the mirrored photo already blurred so the sidebar needs no live blur pass.
-        let side_clip = Rect { min: far.min, max: vec2(SIDE, far.bottom()) };
+        let mut side_clip = Rect { min: far.min, max: vec2(SIDE, far.bottom()) };
+        if let Some(limit) = clip_to {
+            side_clip = side_clip.intersect(limit);
+        }
         if side_clip.width() >= 1. && side > 0.001 && b.bottom() > far.top() {
             let mut p = ctx.background();
             p.clip = p.clip.intersect(side_clip);
@@ -1333,11 +1358,14 @@ impl Desk {
         };
         self.v.chips.iter().chain(home).any(|c| c.id == id).then(|| Route::Home(id.into()))
     }
-    fn sidebar_apple(&mut self, ctx: &mut Context, a: Rect, tint: Color, shown: f32) {
+    fn sidebar_apple(&mut self, ctx: &mut Context, a: Rect, tint: Color, shown: f32, stage_top: Option<f32>) {
         let photo = self.v.apple.pictured;
         region(ctx, "apple-side", a, |ui| {
             ui.opacity = shown;
             ui.clip = a;
+            if let Some(top) = stage_top {
+                ui.clip.max.y = ui.clip.max.y.min(top + 1. / ui.ctx.pixels_per_point);
+            }
             ui.spacing = 0.;
             if photo > 0.001 {
                 ui.opacity = shown * photo;
@@ -2166,7 +2194,7 @@ impl Desk {
                 Pane::Connect => self.connect_pane(ui),
                 Pane::AudioOutput => self.devices(ui),
                 _ => match self.audio.now_playing.clone() {
-                    Some(t) => self.verse(ui, ui.available(), &t, self.audio.position_ms, false),
+                    Some(t) => self.verse(ui, ui.available(), &t, self.audio.position_ms, false, false),
                     None => {
                         state(ui, Icon::Quote, tr("No lyrics yet"), tr("They appear when a song plays"), None);
                     }
@@ -2362,9 +2390,14 @@ impl Desk {
 
     // ----- the big player -----
 
+    /// Where the big player stands, `t` of the way up from the lower edge of the window.
+    fn stage_rect(ctx: &Context, t: f32) -> Rect {
+        let ppp = ctx.pixels_per_point;
+        ctx.screen.translate(vec2(0., (ctx.screen.height() * (1. - t) * ppp).round() / ppp))
+    }
     /// The big player, `t` of the way up from the lower edge of the window.
-    fn stage_apple(&mut self, ctx: &mut Context, t: f32) {
-        let s = ctx.screen.translate(vec2(0., (ctx.screen.height() * (1. - t) * ctx.pixels_per_point).round() / ctx.pixels_per_point));
+    pub(crate) fn stage_apple(&mut self, ctx: &mut Context, t: f32) {
+        let s = Self::stage_rect(ctx, t);
         let song = self.audio.now_playing.clone();
         let color = self.cover_color(song.as_ref().map(|t| (&t.art, t.color)));
         let id = Id::new("stage");
@@ -2379,26 +2412,18 @@ impl Desk {
         }
         Ui::new(ctx, layer, id, s).in_rect("all", s, |ui| {
             let a = ui.available();
-            let (w, h) = (a.width(), a.height());
             let queue = self.v.pane == Pane::Queue;
             let words = self.v.stage.mode == 1 && song.is_some() && !queue;
             let beside = words || queue;
-            let split = beside && w >= 820.;
-            // Deck height without bottom volume (volume lives in the top-right glass capsule).
-            const DECK: f32 = 152.;
-            let most = if split { w * 0.34 } else { w * 0.56 };
-            let z = (h - DECK - 120.).min(most).clamp(160., 520.);
-            let mid = if split { w * 0.25 } else { w * 0.5 };
-            let top = ((h - z - DECK) * 0.5).max(76.);
-            let art = sub(a, (mid - z * 0.5).round(), top.round(), z, z);
-            let deck = if beside && !split { z.max(320.).min(w - 60.) } else { z.max(280.) };
-            let b = rect(a.left() + mid - deck * 0.5, if beside && !split { a.bottom() - DECK - 18. } else { art.bottom() + 22. }, deck, DECK);
-            if !beside || split {
+            let layout = big_layout(a, 152., beside);
+            let art = layout.art;
+            let b = layout.deck;
+            if layout.show_art {
                 if song.is_some() {
                     self.now_art(ui, art);
                 } else {
                     ui.painter().fill(art, 12., Color::white(0.14));
-                    app_mark(ui, Rect::from_center_size(art.center(), Vec2::splat((z * 0.42).round())));
+                    app_mark(ui, Rect::from_center_size(art.center(), Vec2::splat((art.width() * 0.42).round())));
                 }
                 let r = hit(ui, "art", art, self.play_state().1).0;
                 if r.clicked() {
@@ -2410,13 +2435,9 @@ impl Desk {
             self.deck_apple(ui, b, song.as_ref());
 
             // Right column: lyrics (same position) or Continue Playing queue.
-            let side = if split {
-                rect(a.left() + w * 0.5, a.top() + 76., w * 0.5 - 48., h - 138.)
-            } else {
-                rect(a.left() + 40., a.top() + 68., w - 80., h - DECK - 96.)
-            };
+            let side = layout.lyrics;
             if let (true, Some(song)) = (words, &song) {
-                self.verse(ui, side, song, self.audio.position_ms, true)
+                self.verse(ui, side, song, self.audio.position_ms, true, true)
             } else if queue {
                 let q_rect = Rect::from_center_size(side.center(), vec2(side.width().min(540.), side.height()));
                 self.continue_playing_apple(ui, q_rect);
@@ -2471,6 +2492,16 @@ impl Desk {
             let wheel = ui.scroll_wheel(ui.make_id("stage-vol-wheel"), vol_pill, false, true);
             if wheel.y != 0. {
                 self.set_volume_active((self.audio.volume + wheel.y / 56. * 0.05).clamp(0., 1.))
+            }
+
+            // The Spotify panel opens from the big player, where the bar is gone.
+            if css::spotify() {
+                let side_a = Rect::from_min_size(vec2(a.right() - 88. - 12. - 36., a.bottom() - 48.), vec2(36., 36.));
+                let open = self.v.pane != Pane::None;
+                let label = if open { tr("Hide Now Playing view") } else { tr("Show Now Playing view") };
+                if icon(ui, "stage-sidebar", side_a, Icon::Sidebar, label, open) {
+                    self.flip(if open { Pane::None } else { Pane::Details })
+                }
             }
 
             // Bottom-right Liquid Glass segmented toggle pill: [ Lyrics | Queue ].

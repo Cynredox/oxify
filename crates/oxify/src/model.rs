@@ -1111,8 +1111,6 @@ pub struct View {
     pub pane_seen: Option<Pane>,
     pub pane_prev: Option<Pane>,
     pub pane_at: f64,
-    /// The pointer is on the strip that opens the song, where the right edge is drawn, and how far a drag has pulled the panel.
-    pub side_peek: bool,
     pub inspector_edge: Rect,
     pub side_pull: f32,
     /// 0 for the queue, 1 for what was played before.

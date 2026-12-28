@@ -9,10 +9,7 @@ use spotify::{card_color, panel_color};
 const WIDTH: f32 = 378.;
 const NARROWEST: f32 = 252.;
 /// What is left of the panel when it is closed, and that under the pointer.
-pub const STRIP: f32 = 36.;
 pub const PEEK: f32 = 46.8;
-/// How much of the song shows through there.
-const PEEK_SHOWN: f32 = 0.16;
 /// How long the song takes to its place when the panel opens.
 const OPENS: f64 = 0.2;
 /// From the edge of the panel to its cards. Scroll bars lie on the edge itself.
@@ -141,18 +138,16 @@ impl Desk {
     pub fn side_width(&self) -> f32 {
         if self.extra.side_width > 0. { self.extra.side_width.clamp(NARROWEST, WIDTH) } else { WIDTH }
     }
-    /// The closed panel. The song shines through it under the pointer, and a press opens it.
-    pub fn side_strip(&mut self, ui: &mut Ui, a: Rect, peek: f32) {
-        if peek > 0.005 {
-            let b = rect(a.left(), a.top(), self.side_width(), a.height());
-            self.side_views(ui, b, [Some((3, PEEK_SHOWN * peek.min(1.))), None], |d, ui, _| d.side_view(ui, Pane::Details))
-        }
-        let (r, h) = hit(ui, "show", a, tr("Show Now Playing view"));
-        ui.painter().icon(a.center(), 16., Icon::ChevronLeft, muted_color().lerp(text_color(), h));
-        self.v.side_peek = r.hovered;
-        if r.clicked() {
-            self.v.side_peek = false;
-            self.flip(Pane::Details)
+    /// The button that opens and closes the panel with the song. It opens the details when the
+    /// panel is closed and hides whatever is open otherwise; a press, never a hover.
+    pub(crate) fn sidebar_button(&mut self, ui: &mut Ui, a: Rect, id: &str) -> bool {
+        let open = self.v.pane != Pane::None;
+        let label = if open { tr("Hide Now Playing view") } else { tr("Show Now Playing view") };
+        if icon(ui, id, a, Icon::Sidebar, label, open) {
+            self.v.pane = if open { Pane::None } else { Pane::Details };
+            true
+        } else {
+            false
         }
     }
     /// The gap between the page and the panel. It shows a line while it can be dragged.

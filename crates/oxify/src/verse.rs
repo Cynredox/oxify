@@ -91,6 +91,73 @@ fn chip(ui: &mut Ui, key: &str, a: Rect, label: &str, on: bool) -> bool {
     r.clicked()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum VerseSizeKind {
+    Now,
+    FlatBig,
+    Big,
+    Card,
+    Page,
+}
+
+/// The decisions that do not depend on the measured width. `flat` is the Spotify page's
+/// black-on-dark style, `music` is the big Apple look, and `now_playing` forces both even when
+/// the column is narrow. The lyrics page passes `big` without `now_playing`, so it keeps its
+/// own size and centring.
+struct VerseLook {
+    size: VerseSizeKind,
+    flat: bool,
+    music: bool,
+    centered: bool,
+    focus: f32,
+    wrap: f32,
+    lead_fade: bool,
+    footer_flat: bool,
+}
+
+fn verse_look(big: bool, flat: bool, music: bool, now_playing: bool, card: Option<bool>, panel: bool, apple: bool) -> VerseLook {
+    let size = if now_playing || music {
+        VerseSizeKind::Now
+    } else if flat {
+        VerseSizeKind::FlatBig
+    } else if big {
+        VerseSizeKind::Big
+    } else if card.is_some() {
+        VerseSizeKind::Card
+    } else {
+        VerseSizeKind::Page
+    };
+    VerseLook {
+        size,
+        flat,
+        music,
+        centered: big && !flat && !music,
+        focus: if card.is_some() {
+            0.5
+        } else if music || now_playing {
+            0.36
+        } else if panel {
+            0.3
+        } else {
+            0.5
+        },
+        wrap: if big || now_playing { 0.83 } else { 0.90 },
+        lead_fade: apple || now_playing,
+        footer_flat: flat || apple || now_playing,
+    }
+}
+
+fn verse_size(look: &VerseLook, laid_width: f32, factor: f32) -> f32 {
+    let base = match look.size {
+        VerseSizeKind::Now => (laid_width * 0.062).clamp(26., 46.),
+        VerseSizeKind::FlatBig => (laid_width * 0.034).clamp(24., 48.),
+        VerseSizeKind::Big => (laid_width * 0.045).clamp(29., 64.),
+        VerseSizeKind::Card => 18.,
+        VerseSizeKind::Page => 20.,
+    };
+    base * factor
+}
+
 impl Desk {
     /// How the lines of a song are read, once that is worked out.
     fn readings(&mut self, uri: &str, l: &lyrics::Lyrics) -> Option<Arc<Vec<LineReading>>> {
@@ -132,16 +199,16 @@ impl Desk {
             self.save()
         }
     }
-    pub fn verse(&mut self, ui: &mut Ui, a: Rect, song: &Track, pos: u64, big: bool) {
-        self.verse_in(ui, a, song, pos, big, None)
+    pub fn verse(&mut self, ui: &mut Ui, a: Rect, song: &Track, pos: u64, big: bool, now_playing: bool) {
+        self.verse_in(ui, a, song, pos, big, None, now_playing)
     }
     /// The lines on a card of the color of the cover. The one that is sung goes down to the middle and stays
     /// there, with what was sung above it. They only follow
     /// the song, as the wheel is for the page with the card, and can be pressed while the card is `open`.
     pub fn verse_card(&mut self, ui: &mut Ui, a: Rect, song: &Track, pos: u64, open: bool) {
-        self.verse_in(ui, a, song, pos, false, Some(open))
+        self.verse_in(ui, a, song, pos, false, Some(open), false)
     }
-    fn verse_in(&mut self, ui: &mut Ui, a: Rect, song: &Track, pos: u64, big: bool, card: Option<bool>) {
+    fn verse_in(&mut self, ui: &mut Ui, a: Rect, song: &Track, pos: u64, big: bool, card: Option<bool>, now_playing: bool) {
         let key = Route::Lyrics(song.uri.clone());
         if song.uri.starts_with("spotify:track:") {
             self.ensure(&key)
@@ -177,32 +244,24 @@ impl Desk {
         let width = a.width().min(1380.);
         // Something that slides in is a fraction of a point wider in one frame than in the next. The lines
         // must not be laid out anew for that.
-        let wide_id = ui.make_id(("verse-width", big, card.is_some()));
+        let wide_id = ui.make_id(("verse-width", big, card.is_some(), now_playing));
         let laid_width = ui.ctx.try_get::<f32>(wide_id).filter(|w| (w - width).abs() < 1.).unwrap_or(width);
         ui.ctx.set(wide_id, laid_width);
         // Left aligned on the color of the cover, and what is sung stays white.
         let flat = big && css::spotify();
-        // Large and on the left, everything but the line that is sung faint.
-        let music = big && css::apple();
+        let apple = css::apple();
+        // Now playing is Music's look even in a narrow column; the lyrics page keeps its own.
+        let music = now_playing || (big && apple);
+        let panel = apple && !big;
+        let look = verse_look(big, flat, music, now_playing, card, panel, apple);
         // Black text needs a cover that is bright enough, and the big player is dark at the bottom.
         let dark = self.v.expanded || self.cover_color(Some((&song.art, song.color))).luma() < 0.36;
-        let size = if flat {
-            (laid_width * 0.034).clamp(24., 48.)
-        } else if music {
-            (laid_width * 0.062).clamp(26., 46.)
-        } else if big {
-            (laid_width * 0.045).clamp(29., 64.)
-        } else if card.is_some() {
-            18.
-        } else {
-            20.
-        } * [0.85, 1., 1.16][self.extra.lyric_size.min(2)];
-        let centered = big && !flat && !music;
+        let size = verse_size(&look, laid_width, [0.85, 1., 1.16][self.extra.lyric_size.min(2)]);
+        let centered = look.centered;
         // How far down the line that is sung stands.
         let full = a.height() - if card.is_some() { 0. } else { 34. };
-        let panel = css::apple() && !big;
-        let focus = if card.is_some() { 0.5 } else if music { 0.36 } else if panel { 0.3 } else { 0.5 };
-        let wrap = laid_width * if big { 0.83 } else { 0.90 };
+        let focus = look.focus;
+        let wrap = laid_width * look.wrap;
         let style = TextStyle::new(size).weight(Weight::Bold).wrap(wrap).align(if centered {
             TextAlign::Center
         } else if l.is_rtl {
@@ -213,7 +272,7 @@ impl Desk {
         let small_style = TextStyle { size: size * 0.72, weight: Weight::Semibold, ..style };
         let b = rect(a.center().x - width * 0.5, a.top(), width, full);
         let paper = card.map(|_| self.cover_color(Some((&song.art, song.color))).lerp(Color::WHITE, 0.72));
-        let done = ui.in_rect(("verse", &song.uri, big, card.is_some()), b, |ui| {
+        let done = ui.in_rect(("verse", &song.uri, big, card.is_some(), now_playing), b, |ui| {
             let now = clock(ui, pos, playing).saturating_add_signed(self.extra.offset as i64);
             let source = (Arc::as_ptr(page.as_ref().unwrap()) as usize, found.as_ref().map_or(0, |r| Arc::as_ptr(r) as usize));
             let metric = ui.make_id(("metric", wrap.to_bits(), size.to_bits(), source, show, song.duration_ms));
@@ -251,7 +310,16 @@ impl Desk {
             let fade = (b.height() * 0.22).min(size * 2.7);
             // Dots take no room before and after their time.
             let height = |n: usize| if laid[n].0.line.is_some() || active == Some(n) { laid[n].1 } else { 0. };
-            let (lead, tail) = if synced { (if css::apple() { fade * 0.3 } else { (b.height() - size - pad).max(0.) * focus }, (b.height() - laid.last().unwrap().1).max(0.) * (1. - focus)) } else { (0., 0.) };
+            let (lead, tail) = if synced {
+                let lead = if look.lead_fade {
+                    fade * 0.3
+                } else {
+                    (b.height() - size - pad).max(0.) * focus
+                };
+                (lead, (b.height() - laid.last().unwrap().1).max(0.) * (1. - focus))
+            } else {
+                (0., 0.)
+            };
             // On a card the button is over the last lines.
             let (lead, tail) = if card.is_some() { (0., 46.) } else { (lead, if panel { b.height() * PANEL_REST } else { tail }) };
             let manual = ui.make_id("manual");
@@ -434,8 +502,58 @@ impl Desk {
         if card.is_some() {
             return;
         }
-        self.verse_foot(ui, rect(b.left(), a.top() + full + 6., width, 26.), l, flat || css::apple())
+        self.verse_foot(ui, rect(b.left(), a.top() + full + 6., width, 26.), l, look.footer_flat)
     }
+}
+
+#[test]
+fn now_playing_look_is_the_same_in_narrow_and_wide_columns() {
+    let narrow = verse_look(false, false, true, true, None, false, false);
+    let wide = verse_look(true, false, true, true, None, false, false);
+    assert_eq!(narrow.size, wide.size);
+    assert_eq!(narrow.focus, wide.focus);
+    assert_eq!(narrow.wrap, wide.wrap);
+    assert!(narrow.lead_fade && wide.lead_fade);
+    assert!(narrow.footer_flat && wide.footer_flat);
+    assert!(!wide.centered);
+    assert_eq!(verse_size(&narrow, 420., 1.), verse_size(&wide, 420., 1.));
+    assert!((verse_size(&narrow, 420., 1.) - 26.04).abs() < 0.01);
+    // Spotify's flat look must not choose its small page size for the now-playing view.
+    let narrow_spotify = verse_look(false, true, true, true, None, false, false);
+    assert_eq!(narrow_spotify.size, VerseSizeKind::Now);
+    assert_eq!(narrow_spotify.focus, 0.36);
+}
+
+#[test]
+fn spotify_lyrics_page_keeps_its_own_style() {
+    let page = verse_look(true, true, false, false, None, false, false);
+    assert_eq!(page.size, VerseSizeKind::FlatBig);
+    assert!(!page.music);
+    assert_eq!(page.focus, 0.5);
+    assert!(!page.lead_fade);
+    assert!(page.footer_flat);
+    assert!((verse_size(&page, 1000., 1.) - (1000.0_f32 * 0.034_f32).clamp(24.0, 48.0)).abs() < 0.01);
+}
+
+#[test]
+fn glass_lyrics_page_keeps_its_own_style() {
+    let page = verse_look(true, false, false, false, None, false, false);
+    assert_eq!(page.size, VerseSizeKind::Big);
+    assert!(page.centered);
+    assert_eq!(page.focus, 0.5);
+    assert!(!page.lead_fade);
+    assert!(!page.footer_flat);
+    assert!((verse_size(&page, 1000., 1.) - (1000.0_f32 * 0.045_f32).clamp(29.0, 64.0)).abs() < 0.01);
+}
+
+#[test]
+fn apple_narrow_page_keeps_its_panel_style() {
+    let page = verse_look(false, false, false, false, None, true, true);
+    assert_eq!(page.size, VerseSizeKind::Page);
+    assert_eq!(page.focus, 0.3);
+    assert!(page.lead_fade);
+    assert!(page.footer_flat);
+    assert!(!page.centered);
 }
 
 #[test]

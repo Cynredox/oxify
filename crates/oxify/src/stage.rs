@@ -1,5 +1,6 @@
 //! The big player, and what the inspector says about the song.
 use super::*;
+use big_layout::big_layout;
 use changes::Change;
 use menus::Menu;
 use rust_glass::geometry::{lerp, smoothstep};
@@ -85,6 +86,17 @@ impl Desk {
     pub fn stage(&mut self, ctx: &mut Context, area: Rect, rest: Rect, t: f32) {
         let playing = self.audio.now_playing.clone();
         let words = self.v.stage.mode == 1 && playing.is_some();
+        let layout = if !css::apple() && words {
+            Some(big_layout(area, 240., true))
+        } else {
+            None
+        };
+        // Lyrics off keeps each theme's own big player. With lyrics on, the non-Apple themes share
+        // Music's geometry so the same song looks the same at every width.
+        if !css::apple() && self.v.fullscreen && !words {
+            self.stage_apple(ctx, t);
+            return;
+        }
         // What nobody has seen yet has nowhere to come from.
         let id = Id::new("stage-words");
         if t < 0.05 {
@@ -95,8 +107,12 @@ impl Desk {
         if self.v.expanded || self.v.stage.rest.1 != ctx.screen.size() {
             self.v.stage.rest = (rest, ctx.screen.size())
         }
+        let lyrics = match &layout {
+            Some(l) => l.lyrics,
+            None => lyrics_place(self.v.stage.rest.0),
+        };
         match &playing {
-            Some(song) if sung > 0. => self.stage_words(ctx, song, t * smoothstep(0.45, 1., sung)),
+            Some(song) if sung > 0. => self.stage_words(ctx, song, t * smoothstep(0.45, 1., sung), lyrics),
             _ => self.v.stage.words = None,
         }
         // By whole pixels, or icons and letters would tremble against each other.
@@ -144,23 +160,28 @@ impl Desk {
             };
             // The controls go down first and then below the cover, so they never cross it.
             let (first, then) = (smoothstep(0., 0.6, sung), smoothstep(0.3, 1., sung));
-            let art = art.lerp(&small, first);
-            let at = whole(vec2(lerp(deck.left(), low.left(), then), lerp(deck.top(), low.top(), first)));
-            let deck = Rect::from_min_size(at, vec2(lerp(deck.width(), low.width(), then), DECK));
-            let gone = if narrow { first } else { 0. };
+            let (target_art, target_deck, show) = match &layout {
+                Some(l) if l.show_art => (l.art, l.deck, true),
+                Some(l) => (Rect::default(), l.deck, false),
+                None => (art, deck, true),
+            };
+            let art = if show { target_art.lerp(&small, first) } else { Rect::default() };
+            let at = whole(vec2(lerp(target_deck.left(), low.left(), then), lerp(target_deck.top(), low.top(), first)));
+            let deck = Rect::from_min_size(at, vec2(lerp(target_deck.width(), low.width(), then), if layout.is_some() { 240. } else { DECK }));
+            let gone = if !show { 1. } else if narrow { first } else { 0. };
             if gone < 0.999 {
                 ui.opacity = t * (1. - gone);
                 self.stage_art(ui, art)
             }
             ui.opacity = t;
-            self.deck(ui, deck)
+            self.deck(ui, deck, layout.is_some())
         });
     }
     /// The lyrics of the big player. They have nothing to do with how the rest of it moves: they are
     /// in their place from the start, and only come into sight.
-    fn stage_words(&mut self, ctx: &mut Context, song: &Track, shown: f32) {
+    fn stage_words(&mut self, ctx: &mut Context, song: &Track, shown: f32, lyrics: Rect) {
         let rest = self.v.stage.rest.0;
-        let place = lyrics_place(rest).snap(ctx.pixels_per_point);
+        let place = lyrics.snap(ctx.pixels_per_point);
         let there = self.pages.contains_key(&Route::Lyrics(song.uri.clone()));
         let (time, window) = (ctx.time, ctx.screen.size());
         let since = match &self.v.stage.words {
@@ -179,10 +200,10 @@ impl Desk {
         region(ctx, "stage-words", place, |ui| {
             if shown > 0.001 {
                 ui.opacity = shown;
-                self.verse(ui, place, song, pos, big)
+self.verse(ui, place, song, pos, big, true)
             } else {
                 // Loaded and laid out before they are needed.
-                ui.hidden(|ui| self.verse(ui, place, song, pos, big))
+                ui.hidden(|ui| self.verse(ui, place, song, pos, big, true))
             }
         })
     }
@@ -208,7 +229,7 @@ impl Desk {
         }
     }
     /// Title, artists, seek line, transport and tools, `DECK` high.
-    fn deck(&mut self, ui: &mut Ui, a: Rect) {
+    fn deck(&mut self, ui: &mut Ui, a: Rect, compact: bool) {
         let w = a.width();
         let song = self.audio.now_playing.clone();
         let name = song.as_ref().map_or(tr("Nothing playing"), |t| {
@@ -254,9 +275,13 @@ impl Desk {
             self.progress(ui, sub(a, -4., 112., w + 8., 32.));
         }
         self.transport(ui, vec2(a.center().x, a.top() + 176.), if w < 300. { 0.9 } else { 1.1 });
-        let y = 220.;
+        let y = if compact { 200. } else { 220. };
         self.volume(ui, sub(a, -6., y + 1., (w - 128.).min(170.), 34.));
         let words = self.v.stage.mode == 1;
+        if css::spotify() {
+            // The panel is reachable from the big player, where the bar is gone.
+            self.sidebar_button(ui, sub(a, w - 144., y, 36., 36.), "stage-sidebar");
+        }
         if icon(ui, "stage-words", sub(a, w - 108., y, 36., 36.), Icon::Lyrics, tr("Lyrics"), words) {
             self.show_mode(if words { 0 } else { 1 })
         }

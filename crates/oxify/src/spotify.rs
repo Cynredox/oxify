@@ -73,17 +73,12 @@ impl Desk {
         if pane_mode {
             self.v.last_pane = self.v.pane;
         }
-        // The song that plays leaves a strip at the edge of the window when it is closed.
-        let strip_mode = song.is_some() && !pane_mode && !mix_editor;
-        let peek = ctx.animate_bool(Id::new("side-peek"), strip_mode && self.v.side_peek, Tuning::SMOOTH).max(0.);
-        let closed = if strip_mode { lerp(sidebar::STRIP, sidebar::PEEK, peek) } else { 0. };
-        // Hovering the closed strip grows it over the page edge; only an opened
-        // panel resizes the page and its scroll bar.
-        let reserved = if strip_mode { sidebar::STRIP } else { 0. };
-        let edge_strip = if song.is_some() { sidebar::STRIP } else { 0. };
-        let most = s.width() - 3. * gap - PAGE_MIN - edge_strip;
+        // The song leaves no strip at the edge of the window. The panel opens with the button in the bar
+        // and the big player, and the page takes the whole width while it is closed.
+        let full = self.v.fullscreen;
+        let most = s.width() - 3. * gap - PAGE_MIN;
         // The panel opens in place of the strip.
-        let side = if pane_mode { Some(self.side_width() + gap - edge_strip) } else { mix_editor.then_some(t.side + gap) };
+        let side = if pane_mode { Some(self.side_width() + gap) } else { mix_editor.then_some(t.side + gap) };
         let (edge, room) = self.fit_library(ctx, most, side);
         let slide = |ctx: &mut Context, name: &str, on: bool| ctx.animate_bool(Id::new(name), on, SLIDE).clamp(0., 1.);
         let fold = slide(ctx, "library-fold", self.v.rail);
@@ -106,7 +101,7 @@ impl Desk {
         } else if pane_mode && !covers {
             side.left()
         } else {
-            s.right() - reserved
+            s.right()
         };
         // On whole pixels, or a panel that opens next to the page moves all that is on it by one.
         let main = Rect { min: vec2(shelf.right() + gap, top), max: vec2(right - gap, bottom) }.snap(ctx.pixels_per_point);
@@ -134,7 +129,7 @@ impl Desk {
             };
             match song.as_ref().filter(|_| lyrics_mode) {
                 Some(song) => self.lyrics_page(ctx, main, song, 1. - expand),
-                None => self.content(ctx, body, (1. - expand * 2.).max(0.), (SIDE, 32.), (SIDE, 32.), (0., 0.), 1., 0.),
+                None => self.content(ctx, body, (1. - expand * 2.).max(0.), (SIDE, 32.), (SIDE, 32.), (0., 0.), 1., 0., None),
             }
             // After the page, whose scroll position it follows. It lies in the background all the same.
             self.page_panel(ctx, main, 1. - expand);
@@ -163,7 +158,11 @@ impl Desk {
             let color = self.cover_color(song.as_ref().map(|t| (&t.art, t.color)));
             ctx.background().gradient(s, 0., color.lerp(BLACK, 0.35).fade(expand), color.lerp(BLACK, 0.82).fade(expand), vec2(0., 1.));
             let right = if pane_mode { side.left() } else { s.right() };
-            let area = Rect { min: vec2(SIDE, strip + 16.), max: vec2(right - SIDE, s.bottom() - 16.) };
+            let area = if full {
+                Rect::from_min_size(vec2(0., 0.), s.size())
+            } else {
+                Rect { min: vec2(SIDE, strip + 16.), max: vec2(right - SIDE, s.bottom() - 16.) }
+            };
             self.stage(ctx, area, area, expand)
         }
         if pane_mode {
@@ -173,23 +172,6 @@ impl Desk {
             }
         } else {
             self.v.pane_seen = None;
-            if strip_mode && expand < 0.5 {
-                // It goes on beyond the window, so only its left corners are round.
-                let a = Rect { min: vec2(s.right() - closed, top), max: vec2(s.right(), bottom) };
-                // The divider and the strip peek travel over the page edge; clip
-                // the page visually to its new rounded edge without reflowing it.
-                let page_right = s.right() - closed - gap;
-                let layer = ctx.layer(Id::new("side-strip-gap"), Order::Content);
-                let shade = css::active().bg_top.unwrap_or(BLACK).fade((1. - expand).clamp(0., 1.));
-                let mut p = ctx.painter(layer, s);
-                let page_area = Rect { min: vec2(main.left(), top), max: vec2(page_right, bottom) };
-                let outside = p.add_mask(page_area, corner(), true, Feather::default());
-                let x = (page_right - corner()).max(main.left());
-                p.with_mask(outside, |p| p.fill(rect(x, top, s.right() - x, bottom - top), 0., shade));
-                slab("inspector", Rect { max: a.max + vec2(24., 0.), ..a }).presence(1. - expand).show(ctx, |ui| self.side_strip(ui, a, peek));
-            } else {
-                self.v.side_peek = false
-            }
         }
         self.recent_searches(ctx);
         self.library_menu(ctx);
@@ -517,7 +499,7 @@ impl Desk {
             ui.opacity = shown;
             ui.painter().fill(a, corner(), color);
             let pad = if a.width() < 700. { 24. } else { 64. };
-            self.verse(ui, a.shrink2(vec2(pad, 16.)), song, self.audio.position_ms, true);
+            self.verse(ui, a.shrink2(vec2(pad, 16.)), song, self.audio.position_ms, true, false);
             if icon(ui, "close-lyrics", sub(a, a.width() - 48., 12., 36., 36.), Icon::Close, tr("Close panel"), false) {
                 self.v.pane = Pane::None
             }
@@ -556,7 +538,7 @@ impl Desk {
         }
         // What the other tools leave next to the timeline. The slider gets shorter before it goes.
         let dj = if self.dj_access == Some(true) { 42. } else { 0. };
-        let room = (w - 146. - dj - (w + mid) * 0.5 - 8.).min(170.);
+        let room = (w - 180. - dj - (w + mid) * 0.5 - 8.).min(170.);
         let loud = room >= 90.;
         let mut x = w - 44.;
         self.more_button(ui, sub(a, x, 23., 34., 34.), loud);
@@ -570,7 +552,10 @@ impl Desk {
                 self.flip(pane)
             }
         }
-        self.dj_button(ui, sub(a, x - 40., 22., 36., 36.))
+        let dj = sub(a, x - 40., 22., 36., 36.);
+        self.dj_button(ui, dj);
+        // The panel opens here, at the left end of the line, and does not peek under the pointer.
+        self.sidebar_button(ui, sub(a, dj.left() - 46., 23., 34., 34.), "bar-sidebar");
     }
     // ----- page heads -----
 

@@ -4421,11 +4421,10 @@ async fn spotify_version_at_every_size() {
         assert!(outside.is_empty(), "{tag}: {outside:?} are cut off");
     }
 }
-/// The song closes to a strip at the edge of the window, looks out of it under the pointer, comes
-/// back with a press, and is as wide as it is pulled.
+/// The song's panel opens with the bar button, and the closed song leaves no strip at the edge.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
-async fn the_song_closes_to_a_strip() {
+async fn the_song_panel_is_a_button() {
     let mut w = Walk::scaled((2560, 1440), 1.112).await;
     w.host.ctx.theme.scroll_bars = true;
     w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
@@ -4433,18 +4432,16 @@ async fn the_song_closes_to_a_strip() {
     w.go(list("m_road")).await;
     let screen = w.host.ctx.screen;
     let show = "Show Now Playing view";
-    let strip = w.node(show).expect("the strip").rect;
-    assert!((strip.width() - sidebar::STRIP).abs() < 0.5 && strip.right() == screen.right(), "{strip:?}");
-    assert!(w.find("Song details").is_none(), "the bar has no button for it");
-    w.save("np-1-strip");
-    w.at(strip.center());
+    let button = w.host.ctx.access_nodes().iter().find(|n| n.label == show && n.rect.top() > screen.bottom() - 90.).map(|n| n.rect);
+    let button = button.expect("the bar has a button for it");
+    assert!(button.width() > 30., "{button:?}");
+    assert!(w.host.ctx.access_nodes().iter().all(|n| n.label != show || n.rect.right() < screen.right() - 100.), "the closed song leaves no strip");
+    w.save("np-1-bar");
+    w.at(button.center());
     w.frames(60);
-    let peek = w.node(show).unwrap().rect;
-    assert!((peek.width() - sidebar::PEEK).abs() < 0.5, "{peek:?}");
-    w.save("np-2-peek");
-    w.events(&[E::PointerDown]);
-    w.events(&[E::PointerUp]);
-    w.frames(5);
+    assert!(w.node(show).is_some(), "the pointer alone does not open it");
+    w.press(button.center());
+    w.wait().await;
     assert!(w.desk().v.pane == Pane::Details);
     w.save("np-3-opening");
     w.frames(40);
@@ -4483,6 +4480,49 @@ async fn the_song_closes_to_a_strip() {
     w.wait().await;
     assert!(w.find("Song details").is_none() && w.find("Devices").is_some());
     w.save("np-8-menu");
+}
+/// Maximizing the mini player in Liquid Glass takes the library away, and bringing it back restores it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn glass_maximize_hides_library() {
+    let mut w = Walk::playing(NORMAL).await;
+    w.app.0.set_skin(&mut w.host.ctx, Skin::Glass);
+    w.play("water", 1, 74_000, true).await;
+    w.wait().await;
+    assert!(w.find("Search in Library").is_some(), "the library is there before");
+    w.desk().expand_player();
+    w.wait().await;
+    w.frames(60);
+    assert!(w.find("Search in Library").is_none(), "the big player covers the window");
+    w.desk().expand_player();
+    w.wait().await;
+    w.frames(60);
+    assert!(w.find("Search in Library").is_some(), "the library comes back");
+}
+/// Full screen keeps the song a button and opens the panel from the big player.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn spotify_fullscreen_has_no_strip() {
+    let mut w = Walk::scaled((2560, 1440), 1.112).await;
+    w.app.0.set_skin(&mut w.host.ctx, Skin::Spotify);
+    w.play("water", 1, 74_000, true).await;
+    w.go(list("m_road")).await;
+    let screen = w.host.ctx.screen;
+    let show = "Show Now Playing view";
+    let strip = |w: &Walk| w.host.ctx.access_nodes().iter().find(|n| n.label == show && n.rect.right() > screen.right() - 1.).map(|n| n.rect);
+    let in_bar = |w: &Walk| w.host.ctx.access_nodes().iter().find(|n| n.label == show && n.rect.top() > screen.bottom() - 81.).map(|n| n.rect);
+    assert!(strip(&w).is_none(), "the closed song is a button, not a strip");
+    assert!(in_bar(&w).is_some(), "the bar has a button for it");
+    w.desk().full_screen();
+    w.wait().await;
+    w.frames(60);
+    assert!(strip(&w).is_none(), "full screen has no strip");
+    let button = w.host.ctx.access_nodes().iter().find(|n| n.label == show && n.rect.right() > screen.right() - 200. && n.rect.bottom() > screen.bottom() - 120.).expect("the big player has a button");
+    w.press(button.rect.center());
+    w.wait().await;
+    assert!(w.desk().v.pane == Pane::Details);
+    w.frames(40);
+    assert!(w.find("Hide Now Playing view").is_some(), "the button shows the panel is open");
 }
 /// The page keeps its smallest width next to a wide library and the open panel.
 #[tokio::test(flavor = "multi_thread")]

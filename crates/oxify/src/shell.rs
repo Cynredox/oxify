@@ -1,6 +1,7 @@
 //! The window: the library on the left, the page next to it below the search, the inspector on
 //! the right, and the player under all of them.
 use super::*;
+use crate::updater::{log_news_blocked, news_gate};
 use rust_glass::geometry::lerp;
 
 /// Width of the library when it is folded to covers.
@@ -197,15 +198,31 @@ impl Desk {
         self.v.library_drop_over = false;
         let show_news = self.news.as_ref().is_some_and(|news| {
             news.visible()
-                || (matches!(self.route, Route::Home(_))
-                    && self.pages.contains_key(&self.route)
-                    && !self.v.expanded
-                    && !self.v.editing
-                    && !self.dj.open
-                    && self.v.menu.is_none()
-                    && !self.updater.visible()
-                    && !ctx.any_active())
+                || news_gate(
+                    matches!(self.route, Route::Home(_)),
+                    self.v.expanded,
+                    self.v.editing,
+                    self.dj.open,
+                    self.v.menu.is_none(),
+                )
         });
+        if !show_news {
+            if let Some(news) = &self.news {
+                if !news.visible() {
+                    log_news_blocked(&format!(
+                        "route={} home_page={} expanded={} editing={} dj={} menu={} updater={} active={}",
+                        matches!(self.route, Route::Home(_)),
+                        self.pages.contains_key(&self.route),
+                        self.v.expanded,
+                        self.v.editing,
+                        self.dj.open,
+                        self.v.menu.is_some(),
+                        self.updater.visible(),
+                        ctx.any_active(),
+                    ));
+                }
+            }
+        }
         if show_news {
             ctx.set_focus(None);
         } else if let Some(action) = self.v.recording {
@@ -321,7 +338,8 @@ impl Desk {
             side_open.then_some(inspector_w + gap).or_else(|| editing.then_some(t.side + gap)),
         );
         let fold = slide(ctx, "library-fold", self.v.rail);
-        let away = slide(ctx, "library-away", self.v.fullscreen && self.v.expanded);
+        // The big player covers the window, so the library goes with it, as in Music.
+        let away = slide(ctx, "library-away", self.v.expanded);
         let expand = player_slide(ctx, self.v.expanded);
         let lang_ease = if self.v.lang_at > 0. && !self.extra.reduce {
             let v = ((ctx.time - self.v.lang_at) / 0.34).clamp(0., 1.) as f32;
@@ -379,7 +397,7 @@ impl Desk {
             // The page ends below that line and dissolves there, so nothing runs into the search.
             let body = Rect { min: vec2(page.left(), top + TOOLBAR), max: page.max };
             let insets = (16., bar_h + gap + 20.);
-            self.content(ctx, body, chrome, insets, insets, (28., 72.), lang_alpha, lang_slide);
+            self.content(ctx, body, chrome, insets, insets, (28., 72.), lang_alpha, lang_slide, None);
         }
         self.v.page_targets = self.v.right_targets.len();
         self.dj.anchor = dj::NOWHERE;
@@ -602,6 +620,7 @@ impl Desk {
     }
     /// The page of the current route with its transitions. `insets` keep room for bars that
     /// float over `body`, `fade` dissolves the edges.
+    #[allow(clippy::too_many_arguments)]
     pub fn content(
         &mut self,
         ctx: &mut Context,
@@ -612,6 +631,7 @@ impl Desk {
         fade: (f32, f32),
         lang_alpha: f32,
         lang_slide: f32,
+        clip_to: Option<Rect>,
     ) {
         // Everything on the page moves by whole pixels, or each part of it would round its own way
         // and tremble against the others.
@@ -757,7 +777,7 @@ impl Desk {
         // Between the library and the page a cover flies over the glass, not under it.
         let over = self.v.cover_morph.as_ref().is_some_and(|m| [m.from, m.to].iter().any(|r| r.width() > 1. && r.left() < body.left() - GUTTER));
         region(ctx, "content", body, |ui| {
-            let clip = if css::apple() {
+            let mut clip = if css::apple() {
                 // Below the sheet shelves go on.
                 let b = body.expand2(vec2(apple::PAD, 0.));
                 Rect { max: vec2(b.right().max(ui.ctx.screen.right()), b.bottom()), ..b }
@@ -769,6 +789,9 @@ impl Desk {
             } else {
                 body
             };
+            if let Some(limit) = clip_to {
+                clip = clip.intersect(limit);
+            }
             ui.clip = clip;
             if slide.map_or(holds && old_a <= 0.001 && !waits, |s| s.2 >= 1.) {
                 self.v.prev_page = None;

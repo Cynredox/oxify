@@ -2231,7 +2231,7 @@ impl Desk {
         if !searching { group(ui, tr("Keyboard")); }
         self.shortcut_settings(ui, &q);
         if !searching { group(ui, tr("About Oxify")); }
-        if !searching || settings_hit_any(&q, &["About Oxify", "debug", "update", "license", "version", "bug"]) {
+        if !searching || settings_hit_any(&q, &["About Oxify", "debug", "update", "license", "version", "bug", "whats new", "what’s new", "what's new", "new in"]) {
             if searching {
                 settings_mark();
             }
@@ -2273,6 +2273,23 @@ impl Desk {
                 ) && !checking
                 {
                     self.updater.check_now();
+                }
+                {
+                    let u = row(ui, 42.);
+                    let label = tf(
+                        "What’s new in {version}",
+                        &[("version", updater::CURRENT_VERSION)],
+                    );
+                    if pill(
+                        ui,
+                        "whats-new",
+                        sub(u, 0., 0., u.width(), 42.),
+                        &label,
+                        Some(Icon::Info),
+                        false,
+                    ) {
+                        self.news = Some(updater::News::replay(ui.ctx.time));
+                    }
                 }
             }
             #[cfg(windows)]

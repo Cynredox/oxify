@@ -29,6 +29,7 @@ mod mini;
 mod mixer;
 mod mix_ui;
 mod model;
+pub(crate) mod big_layout;
 mod stage;
 mod sung;
 mod verse;

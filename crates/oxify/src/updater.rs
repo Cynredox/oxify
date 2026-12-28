@@ -1320,6 +1320,57 @@ fn remember_version(dir: &Path, current: &str) {
     }
 }
 
+/// The popup is remembered only after the user dismisses it, not when it finishes opening.
+/// Otherwise a popup that was open while the app was restarted would count as read.
+pub(super) fn should_mark_seen(done: bool, _t: f32) -> bool {
+    done
+}
+
+/// The popup is app-level: it does not wait for Home to load, for the update sheet, or for the
+/// frame to be inactive. It only waits while the user is in a transient UI.
+pub(super) fn news_gate(
+    route_home: bool,
+    expanded: bool,
+    editing: bool,
+    dj_open: bool,
+    menu_none: bool,
+) -> bool {
+    route_home && !expanded && !editing && !dj_open && menu_none
+}
+
+fn log_news(line: &str) {
+    let Ok(mut file) = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(user_data::data_dir().join("whats-new.log"))
+    else {
+        return;
+    };
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let _ = writeln!(file, "{stamp} {line}");
+}
+
+/// Logs why the popup did not appear, at most once every five seconds. It holds versions and
+/// UI state only, never an account, song or file name.
+pub(super) fn log_news_blocked(reasons: &str) {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let Ok(mut last) = LAST.lock() else {
+        return;
+    };
+    let now = std::time::Instant::now();
+    if let Some(previous) = last.as_ref() {
+        if previous.elapsed() < Duration::from_secs(5) {
+            return;
+        }
+    }
+    *last = Some(now);
+    drop(last);
+    log_news(&format!("blocked: {reasons}"));
+}
+
 #[derive(Default)]
 pub(super) struct News {
     opened: Option<f64>,
@@ -1333,10 +1384,25 @@ impl News {
             return None;
         }
         let dir = user_data::data_dir();
-        pending_news(&dir, CURRENT_VERSION).then_some(Self {
+        let last = fs::read_to_string(dir.join("last-version")).ok();
+        let pending = pending_news(&dir, CURRENT_VERSION);
+        log_news(&format!(
+            "startup current={CURRENT_VERSION} last={last:?} pending={pending}"
+        ));
+        pending.then_some(Self {
             pending: Some(dir),
             ..Self::default()
         })
+    }
+
+    /// Opens the current release notes without waiting for the next update, for example from
+    /// Settings. Dismissing it still marks the current version as seen.
+    pub(super) fn replay(now: f64) -> Self {
+        Self {
+            pending: Some(user_data::data_dir()),
+            opened: Some(now),
+            ..Self::default()
+        }
     }
 
     pub fn visible(&self) -> bool {
@@ -1345,7 +1411,11 @@ impl News {
 
     pub fn show(&mut self, ctx: &mut Context) -> bool {
         let now = ctx.time;
+        let first = self.opened.is_none();
         let open = *self.opened.get_or_insert(now);
+        if first {
+            log_news("shown");
+        }
         let t = if ctx.theme.reduce_motion {
             if self.closing.is_some() {
                 return true;
@@ -1465,12 +1535,11 @@ impl News {
                     false,
                 );
             });
-        if t >= 0.95 || done {
+        if should_mark_seen(done, t) {
             if let Some(dir) = self.pending.take() {
                 remember_version(&dir, CURRENT_VERSION);
+                log_news("dismissed");
             }
-        }
-        if done {
             self.closing.get_or_insert(now);
             ctx.request_repaint();
         }
@@ -1504,6 +1573,26 @@ mod tests {
         assert!(include_str!("../../../RELEASE_NOTES.md")
             .starts_with(&format!("# Oxify {CURRENT_VERSION}")));
         assert!((1..=3).contains(&highlights().count()));
+    }
+
+    #[test]
+    fn the_news_is_marked_only_after_it_is_closed() {
+        // Opening the popup must not count as reading it: the user may have restarted
+        // while it was open, and then it should show again.
+        assert!(!should_mark_seen(false, 1.0));
+        assert!(should_mark_seen(true, 0.0));
+    }
+
+    #[test]
+    fn the_news_does_not_wait_for_home_or_the_update_sheet() {
+        // Home readiness, the update sheet and frame activity are deliberately not inputs
+        // here: the popup is app-level and should not be lost behind any of them.
+        assert!(news_gate(true, false, false, false, true));
+        assert!(!news_gate(true, true, false, false, true));
+        assert!(!news_gate(true, false, true, false, true));
+        assert!(!news_gate(true, false, false, true, true));
+        assert!(!news_gate(true, false, false, false, false));
+        assert!(!news_gate(false, false, false, false, true));
     }
 
     #[test]
