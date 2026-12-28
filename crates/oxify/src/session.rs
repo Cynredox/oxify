@@ -2653,6 +2653,12 @@ impl Desk {
                 friendly(self.local.error.as_deref().unwrap_or_default()),
             );
         }
+        if self.local.notice_serial != self.v.notice_serial {
+            self.v.notice_serial = self.local.notice_serial;
+            if let Some(notice) = self.local.notice.as_deref() {
+                ctx.toast(Some(Icon::Warning), friendly(notice));
+            }
+        }
         if self.local.finished_serial != self.v.finished {
             self.v.finished = self.local.finished_serial;
             self.v.seek = None

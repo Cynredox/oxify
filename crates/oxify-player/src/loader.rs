@@ -9,7 +9,7 @@ use oxify_core::{ApiClient, AudioCache, SpClient, SpotifyError};
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{Notify, Semaphore};
 
 /// What a finished wait gives the player: audio to stream now, or the name of
@@ -28,6 +28,7 @@ enum Progress {
 
 pub(crate) struct Load {
     pub(crate) uri: String,
+    started: Instant,
     progress: Mutex<Progress>,
     changed: Condvar,
     urgent: Notify,
@@ -38,11 +39,16 @@ impl Load {
     fn new(uri: &str) -> Self {
         Self {
             uri: uri.to_string(),
+            started: Instant::now(),
             progress: Mutex::new(Progress::Waiting),
             changed: Condvar::new(),
             urgent: Notify::new(),
             task: Mutex::new(None),
         }
+    }
+
+    pub(crate) fn age(&self) -> Duration {
+        self.started.elapsed()
     }
 
     fn progress(&self) -> MutexGuard<'_, Progress> {

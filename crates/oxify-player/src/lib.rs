@@ -24,6 +24,9 @@ use oxify_core::{loudness::Levels, ApiClient, AudioCache, AuthSession, Loudness,
 /// How many consecutive license-restricted tracks auto-advance may skip before
 /// stopping with the last error.
 const MAX_AUTO_SKIPS: u8 = 8;
+/// How long a track may take to deliver enough audio to start before it is
+/// reported as unplayable and skipped when the player chose it.
+const TRACK_LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How long before a blend the next song is fetched, and how long before its decoder starts.
 const BLEND_FETCH_MS: u64 = 20_000;
@@ -39,6 +42,10 @@ fn stream_title(track: &Track) -> String {
 
 fn license_restricted(err: &SpotifyError) -> bool {
     matches!(err, SpotifyError::Status { status, .. } if *status == 403)
+}
+
+fn load_timed_out(err: &SpotifyError) -> bool {
+    matches!(err, SpotifyError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut)
 }
 
 /// Typical tracks are decoded from memory so disk contention cannot stall the
@@ -168,6 +175,9 @@ pub struct PlayerState {
     pub empty_next_serial: u64,
     pub error_serial: u64,
     pub error: Option<String>,
+    /// A short message about a track that was skipped, such as after it took too long to load.
+    pub notice_serial: u64,
+    pub notice: Option<String>,
     pub format_label: String,
     /// Audio format number of the stream that is playing, when known.
     pub stream_format: Option<u32>,
@@ -214,6 +224,8 @@ impl Default for PlayerState {
             empty_next_serial: 0,
             error_serial: 0,
             error: None,
+            notice_serial: 0,
+            notice: None,
             format_label: String::new(),
             stream_format: None,
             sample_rate: 0,
@@ -1417,6 +1429,7 @@ struct Engine {
     /// The pending track was chosen by playback finishing, not by a user action.
     pending_auto: bool,
     auto_skips: u8,
+    load_timeout: Duration,
     dj_levels: Vec<f32>,
     device_losses: Vec<Instant>,
     coming: Option<ComingSong>,
@@ -1479,6 +1492,7 @@ impl Engine {
             paces: Paces::default(),
             pending_auto: false,
             auto_skips: 0,
+            load_timeout: TRACK_LOAD_TIMEOUT,
             dj_levels: Vec::new(),
             device_losses: Vec::new(),
             coming: None,
@@ -1902,7 +1916,22 @@ impl Engine {
             if let Some(res) = load.wait(Duration::from_millis(15)) {
                 return Some(res);
             }
+            // A prefetched song may have been waiting for a while before it was needed.
+            if load.age() >= self.load_timeout {
+                self.release_load(None);
+                return Some(Err(SpotifyError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "track load timed out",
+                ))));
+            }
         }
+    }
+
+    /// Tells the UI that the current song was skipped while the next one loads.
+    fn announce_skip(&mut self) {
+        self.state.notice = Some("Skipped track: took too long to load".into());
+        self.state.notice_serial = self.state.notice_serial.wrapping_add(1);
+        self.publish();
     }
 
     /// Picks the track after one that cannot be played. Only for tracks the
@@ -2235,10 +2264,14 @@ impl Engine {
             match opened {
                 Some(Ok((format, decoder))) => self.play_stream(track, format, decoder),
                 Some(Err(e)) => {
-                    // A license-restricted track must not halt auto-advance:
+                    // A license-restricted or stalled track must not halt auto-advance:
                     // skip it and try the following queue/autoplay entry.
-                    if license_restricted(&e) || !track.playable {
+                    let timed_out = load_timed_out(&e);
+                    if license_restricted(&e) || !track.playable || timed_out {
                         if let Some(next) = self.skip_broken(auto, &track) {
+                            if timed_out {
+                                self.announce_skip();
+                            }
                             track = next;
                             continue 'load;
                         }
@@ -4351,6 +4384,41 @@ mod blends {
         assert!(!is_other_song(&song(false, 0), &audio));
         // One that plays as itself is left alone.
         assert!(!is_other_song(&song(true, 180_000), &audio));
+    }
+
+    #[test]
+    fn a_timed_out_automatic_track_is_skipped_and_announced() {
+        let (mut engine, _tx) = engine();
+        engine.load_timeout = Duration::from_millis(60);
+        let a = track("a");
+        let mut b = track("b");
+        b.uri = "local:file:b".into();
+        engine.queue.auto_advance = true;
+        engine.queue.set_context("list".into(), "spotify:album:x".into(), vec![a.clone(), b], 0);
+        let load = engine.loader.stalled(&a.uri);
+        engine.active = Some(load);
+        engine.pending_auto = true;
+        engine.start_pending(a);
+        assert_eq!(engine.state.notice_serial, 1);
+        assert!(engine.state.notice.as_deref().is_some_and(|n| n.starts_with("Skipped track")));
+        assert_eq!(engine.auto_skips, 2, "both the stalled and the broken local track were skipped");
+        assert!(engine.state.error.is_some());
+    }
+
+    #[test]
+    fn a_timed_out_track_the_user_picked_reports_its_error() {
+        let (mut engine, _tx) = engine();
+        engine.load_timeout = Duration::from_millis(60);
+        let a = track("a");
+        engine.queue.auto_advance = true;
+        engine.queue.set_context("list".into(), "spotify:album:x".into(), vec![a.clone(), track("b")], 0);
+        let load = engine.loader.stalled(&a.uri);
+        engine.active = Some(load);
+        engine.start_pending(a);
+        assert_eq!(engine.state.notice_serial, 0);
+        assert!(engine.state.error.as_deref().is_some_and(|e| e.contains("track load timed out")));
+        assert_eq!(engine.state.now_playing.as_ref().unwrap().title, "a");
+        assert_eq!(engine.queue.peek_next().unwrap().title, "b", "a manual pick is not skipped");
     }
 
     #[test]
