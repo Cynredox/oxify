@@ -632,6 +632,15 @@ impl Desk {
         .then(|| quality_line(&self.audio.format_label))
         .flatten();
         let three = (format_line.is_some() || old_format.is_some()) && a.height() >= size * 3.05;
+        let format_width = if three {
+            [format_line.as_ref(), old_format.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|(line, _)| ui.ctx.measure(line, size * 0.74, Weight::Regular).x)
+                .fold(0., f32::max)
+        } else {
+            0.
+        };
         fn name(t: &Track) -> &str {
             if t.title.is_empty() {
                 tr("Untitled")
@@ -655,7 +664,7 @@ impl Desk {
                 t.artists.iter().map(|ar| ui.ctx.measure(&ar.name, by_size, Weight::Regular).x).sum::<f32>()
                     + sep * (t.artists.len() - 1) as f32
             };
-            title.max(artists + if t.explicit { 24. } else { 0. }).ceil()
+            title.max(artists + if t.explicit { 24. } else { 0. }).max(format_width).ceil()
         };
         let can_like = !local_files::is_local_uri(&t.uri) && t.narration.is_none();
         let show_heart;
