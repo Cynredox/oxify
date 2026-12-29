@@ -7,7 +7,6 @@ from pathlib import Path
 
 LABELS = {
     "README.md": ("Setup", "Portable EXE"),
-    "README_RU.md": ("Установщик", "Портативный EXE"),
 }
 
 
