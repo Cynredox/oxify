@@ -1459,7 +1459,13 @@ impl Desk {
             self.v.connect = snapshot;
             if error_changed {
                 if let Some(message) = error {
-                    ctx.toast(Some(Icon::Warning), connect_toast(&message));
+                    // One message is enough: what is refused once is refused for a while.
+                    let quiet = if message == "Rate limited" { 60. } else { 6. };
+                    let said = self.v.connect_said.as_ref().is_some_and(|(m, at)| *m == message && ctx.time - at < quiet);
+                    if !said {
+                        ctx.toast(Some(Icon::Warning), connect_toast(&message));
+                        self.v.connect_said = Some((message, ctx.time))
+                    }
                 }
             }
         }
@@ -1467,8 +1473,8 @@ impl Desk {
         if let Some(rv) = self.v.connect_volume.as_mut() {
             if ctx.time - rv.changed_at > 1.2 {
                 self.v.connect_volume = None;
-            } else if ctx.time - rv.sent_at >= 0.06 {
-                rv.sent_at = ctx.time;
+            } else if rv.sent != Some(rv.value) {
+                rv.sent = Some(rv.value);
                 send_volume = Some((rv.target.clone(), rv.value));
             }
         }

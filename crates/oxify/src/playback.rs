@@ -479,13 +479,12 @@ impl Desk {
             return;
         }
         if let Some(target) = remote {
-            if let Some(rv) = self.v.connect_volume.as_mut() {
-                rv.target = target;
+            if let Some(rv) = self.v.connect_volume.as_mut().filter(|rv| rv.target == target) {
                 rv.value = v;
                 rv.changed_at = now;
             } else {
                 self.v.connect_volume = Some(RemoteVolume {
-                    target, value: v, changed_at: now, sent_at: f64::NEG_INFINITY,
+                    target, value: v, changed_at: now, sent: None,
                 });
             }
         } else {
