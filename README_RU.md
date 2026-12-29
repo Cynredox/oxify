@@ -189,7 +189,7 @@ Oxify также подготовлен для публикации в Linux-р�
 
 ## Discord Rich Presence
 
-Откройте десктопное приложение Discord и включите **Settings → Discord Rich Presence → Share listening activity** в Oxify. Oxify использует собственное зарегистрированное приложение Discord (`1583970475883626640`) через [настольный RPC Discord](https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence#rich-presence-without-authentication). Токен бота или отдельный лаунчер не нужны.
+Откройте десктопное приложение Discord и включите **Settings → Discord Rich Presence → Share listening activity** в Oxify. Oxify использует собственное зарегистрированное приложение Discord (`1587593971281039573`) через [настольный RPC Discord](https://docs.discord.com/developers/discord-social-sdk/development-guides/setting-rich-presence#rich-presence-without-authentication). Токен бота или отдельный лаунчер не нужны.
 
 Активность показывает название трека, исполнителя и прогресс воспроизведения. Для публичных треков и эпизодов Spotify нажатие на название или обложку открывает их в Spotify. Кнопка **GitHub** открывает [репозиторий Oxify](https://github.com/Cynredox/oxify). Discord показывает эту кнопку только другим пользователям. При паузе или остановке активность исчезает. Когда воспроизведение продолжается, она снова показывает текущую позицию в треке. Кто её видит, зависит от настроек Activity Privacy в Discord.
 

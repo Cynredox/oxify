@@ -109,7 +109,7 @@ impl DiscordPresence {
 }
 
 /// Public application registered for Oxify's desktop Rich Presence.
-pub const DEFAULT_CLIENT_ID: &str = "1583970475883626640";
+pub const DEFAULT_CLIENT_ID: &str = "1587593971281039573";
 const GITHUB_URL: &str = "https://github.com/Cynredox/oxify";
 const OXIFY_LOGO: &str =
     "https://raw.githubusercontent.com/Cynredox/oxify/v0.1.2/assets/oxify_logo.png";
@@ -817,7 +817,7 @@ mod tests {
 
     #[test]
     fn built_in_application_id_is_valid() {
-        assert_eq!(DEFAULT_CLIENT_ID, "1583970475883626640");
+        assert_eq!(DEFAULT_CLIENT_ID, "1587593971281039573");
         assert!(valid_client_id(DEFAULT_CLIENT_ID));
     }
 
