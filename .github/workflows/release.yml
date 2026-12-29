@@ -10,6 +10,9 @@ on:
 permissions:
   contents: read
 
+env:
+  OXIFY_PING_URL: ${{ vars.OXIFY_PING_URL }}
+
 jobs:
   version:
     runs-on: ubuntu-latest

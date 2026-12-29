@@ -340,6 +340,7 @@ impl Desk {
             extra.language = Some(crate::i18n::Language::detect());
         }
         crate::i18n::set(extra.language.unwrap_or_default());
+        crate::ping::set_off(extra.no_ping);
         if std::mem::take(&mut extra.no_sweep) {
             extra.lyric_mode = LyricMode::Line;
         }

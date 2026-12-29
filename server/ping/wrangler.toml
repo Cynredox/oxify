@@ -1,0 +1,11 @@
+name = "oxify-ping"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "oxify-ping"
+database_id = "PASTE_ID_HERE"

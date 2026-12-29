@@ -44,6 +44,7 @@ mod motion;
 mod native;
 mod offline;
 mod pace;
+mod ping;
 mod page_cache;
 mod pages;
 mod playback;
@@ -853,6 +854,8 @@ fn run_app() -> Result<(), String> {
     if let Some(e) = &mut stored {
         themes::start(e.custom.as_deref(), e.theme.as_deref())
     }
+    ping::set_off(stored.as_ref().is_some_and(|e| e.no_ping));
+    ping::start();
     let app = Oxify {
         #[cfg(windows)]
         start_minimized: startup == autostart::Mode::Minimized,

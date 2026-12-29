@@ -148,6 +148,10 @@ Key files include `interface.json`, `prefs.json`, `local_files.json`, `cache/aud
 
 ---
 
+## Install count
+
+Official builds send one empty request a day, so the number of installs in use can be counted. It says only whether it is the first one this month and the first one ever. It carries no ID and no account or song data, and the server keeps only totals. Turn off "Count this install" in Settings to stop it. Builds made without `OXIFY_PING_URL` never send it.
+
 ## Contributing
 
 Contributions, bug reports, and feature ideas are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.

@@ -756,6 +756,8 @@ pub struct Extras {
     pub discord_migrated: bool,
     pub discord_source: DiscordSource,
     pub canvas: bool,
+    /// Leaves this install out of the daily count.
+    pub no_ping: bool,
     pub reduce: bool,
     /// The library is folded to covers.
     pub compact: bool,
