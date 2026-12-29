@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::paint::{ANY_IMAGE, Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, ShapeInst};
+use crate::paint::{ANY_IMAGE, Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, SOFT_IMAGE, ShapeInst};
 use crate::text::{ATLAS_SIZE, SPRITE_ATLAS_SIZE, TextEngine};
 
 /// Format of the scene. With its two bits of alpha the scene is opaque.
@@ -992,6 +992,8 @@ struct Level {
     /// The level of the blur chain that the texture starts with: 1 where no glass reads the full size
     /// copy, which would be three quarters of the memory.
     base: u32,
+    /// The first level, for the shaders that sample the chain.
+    _shift: wgpu::Buffer,
     mip_views: Vec<wgpu::TextureView>,
     mip_groups: Vec<wgpu::BindGroup>,
     glass_group: wgpu::BindGroup,
@@ -1036,6 +1038,7 @@ pub struct Renderer {
     /// Format of the scene and of the backdrops made of it.
     scene_format: wgpu::TextureFormat,
     shape_pipe: wgpu::RenderPipeline,
+    soft_pipe: wgpu::RenderPipeline,
     clear_pipe: wgpu::RenderPipeline,
     glass_pipe: wgpu::RenderPipeline,
     half_pipe: wgpu::RenderPipeline,
@@ -1163,8 +1166,12 @@ fn pipe(
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend,
-                // What is opaque stays so when more is painted on it.
-                write_mask: wgpu::ColorWrites::ALL,
+                // The scene keeps no alpha; the half target and the output need it.
+                write_mask: if format == SCENE_FORMAT {
+                    wgpu::ColorWrites::COLOR
+                } else {
+                    wgpu::ColorWrites::ALL
+                },
             })],
         }),
         multiview_mask: None,
@@ -1172,18 +1179,19 @@ fn pipe(
     })
 }
 
-/// The pipelines that draw into the scene, whose format they have: shapes, the clear color, glass, blur
-/// and the copy of what lies still. `layouts` are those of shapes, glass and blur.
+/// The pipelines that draw into the scene, whose format they have: shapes, soft images, the clear
+/// color, glass, blur and the copy of what lies still. `layouts` are those of shapes, glass and blur.
 fn scene_pipes(
     device: &wgpu::Device,
     s: &Shaders,
     [shape, glass, blur]: &[wgpu::PipelineLayout; 3],
     format: wgpu::TextureFormat,
-) -> [wgpu::RenderPipeline; 5] {
+) -> [wgpu::RenderPipeline; 6] {
     use wgpu::PrimitiveTopology::{TriangleList, TriangleStrip};
     let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
     [
         pipe(device, "shape", shape, &s.shape, ("vs", "fs"), TriangleStrip, format, over),
+        pipe(device, "shape soft", shape, &s.shape, ("vs", "fs_soft"), TriangleStrip, format, over),
         // Takes the place of what was there, for the clear color.
         pipe(device, "clear", shape, &s.shape, ("vs", "fs"), TriangleStrip, format, None),
         pipe(device, "glass", glass, &s.glass, ("vs", "fs"), TriangleStrip, format, over),
@@ -1260,7 +1268,7 @@ impl Renderer {
         );
         let atlas_layout = layout("atlas", &[texture(0, fr), texture(1, fr)]);
         let image_layout = layout("image", &[texture(0, fr)]);
-        let backdrop_layout = layout("backdrop", &[texture(0, fr)]);
+        let backdrop_layout = layout("backdrop", &[texture(0, fr), uniform(1, fr, false)]);
         let blur_layout = layout("blur", &[texture(0, fr), sampler_entry(1, fr)]);
         let stats_layout = layout(
             "stats",
@@ -1270,6 +1278,7 @@ impl Renderer {
                 texture(2, cs),
                 sampler_entry(3, cs),
                 uniform(4, cs, true),
+                uniform(5, cs, false),
             ],
         );
 
@@ -1278,7 +1287,7 @@ impl Renderer {
             pipe_layout(&device, &[&glass_layout, &backdrop_layout]),
             pipe_layout(&device, &[&blur_layout]),
         ];
-        let [shape_pipe, clear_pipe, glass_pipe, blur_pipe, bed_pipe] =
+        let [shape_pipe, soft_pipe, clear_pipe, glass_pipe, blur_pipe, bed_pipe] =
             scene_pipes(&device, &shaders, &layouts, scene_format);
         use wgpu::PrimitiveTopology::{TriangleList, TriangleStrip};
         let half_pipe = pipe(
@@ -1376,6 +1385,7 @@ impl Renderer {
             queue,
             scene_format,
             shape_pipe,
+            soft_pipe,
             clear_pipe,
             glass_pipe,
             half_pipe,
@@ -1795,6 +1805,13 @@ impl Renderer {
             view_formats: &[],
         });
         let full = backdrop.create_view(&Default::default());
+        let shift = d.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("backdrop shift"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.queue.write_buffer(&shift, 0, bytemuck::bytes_of(&[base as f32, 0.0, 0.0, 0.0]));
         let mip_views: Vec<_> = (0..MIPS - base)
             .map(|i| {
                 backdrop.create_view(&wgpu::TextureViewDescriptor {
@@ -1808,10 +1825,10 @@ impl Renderer {
         let glass_group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("backdrop"),
             layout: &self.backdrop_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&full),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&full) },
+                wgpu::BindGroupEntry { binding: 1, resource: shift.as_entire_binding() },
+            ],
         });
         let stats_group = d.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stats"),
@@ -1829,9 +1846,10 @@ impl Renderer {
                         size: std::num::NonZeroU64::new(std::mem::size_of::<StatInfo>() as u64),
                     }),
                 },
+                wgpu::BindGroupEntry { binding: 5, resource: shift.as_entire_binding() },
             ],
         });
-        let level = Level { backdrop, base, mip_views, mip_groups, glass_group, stats_group };
+        let level = Level { backdrop, base, _shift: shift, mip_views, mip_groups, glass_group, stats_group };
         let t = self.targets.as_mut().expect("targets exist");
         while t.levels.len() <= pass {
             t.levels.push(None);
@@ -2109,7 +2127,7 @@ impl Renderer {
             pipe_layout(&self.device, &[&self.glass_layout, &self.backdrop_layout]),
             pipe_layout(&self.device, &[&self.blur_layout]),
         ];
-        [self.shape_pipe, self.clear_pipe, self.glass_pipe, self.blur_pipe, self.bed_pipe] =
+        [self.shape_pipe, self.soft_pipe, self.clear_pipe, self.glass_pipe, self.blur_pipe, self.bed_pipe] =
             scene_pipes(&self.device, &Shaders::new(&self.device), &layouts, format);
         self.targets = None;
         self.bed = Bed::default();
@@ -2120,6 +2138,34 @@ impl Renderer {
     #[cfg(target_os = "macos")]
     pub fn has_scene_alpha(&self) -> bool {
         self.scene_format == CLEAR_FORMAT
+    }
+
+    /// Draws shapes, switching to the soft image pipeline for their kind.
+    fn draw_shape_range<'a>(
+        &'a self,
+        rp: &mut wgpu::RenderPass<'a>,
+        shapes: &[ShapeInst],
+        start: u32,
+        end: u32,
+        mode: &mut u8,
+    ) {
+        let mut at = start;
+        while at < end {
+            let soft = shapes[at as usize].kind == SOFT_IMAGE;
+            let mut to = at + 1;
+            while to < end && (shapes[to as usize].kind == SOFT_IMAGE) == soft {
+                to += 1;
+            }
+            let want = if soft { 3 } else { 1 };
+            if *mode != want {
+                *mode = want;
+                rp.set_pipeline(if soft { &self.soft_pipe } else { &self.shape_pipe });
+                rp.set_bind_group(0, &self.shape_group, &[]);
+                rp.set_bind_group(1, &self.atlas_group, &[]);
+            }
+            rp.draw(0..4, at..to);
+            at = to;
+        }
     }
 
     pub fn render(&mut self, data: &DrawData, target: &wgpu::TextureView, w: u32, h: u32) {
@@ -2356,16 +2402,14 @@ impl Renderer {
                 })],
                 ..Default::default()
             });
-            rp.set_pipeline(&self.shape_pipe);
-            rp.set_bind_group(0, &self.shape_group, &[]);
-            rp.set_bind_group(1, &self.atlas_group, &[]);
+            let mut mode = 0;
             for item in &plan.passes[0].items {
                 let Item::Shapes { start, end, image } = *item else { break };
                 let end = end.min(bedded as u32);
                 let img = self.images.get(&image.0).or_else(|| self.images.get(&ANY_IMAGE.0));
                 if let (true, Some((_, g))) = (start < end, img) {
                     rp.set_bind_group(2, g, &[]);
-                    rp.draw(0..4, start..end);
+                    self.draw_shape_range(&mut rp, &plan.shapes, start, end, &mut mode);
                 }
             }
         }
@@ -2536,16 +2580,10 @@ impl Renderer {
                             if start >= end {
                                 continue;
                             }
-                            if mode != 1 {
-                                mode = 1;
-                                rp.set_pipeline(&self.shape_pipe);
-                                rp.set_bind_group(0, &self.shape_group, &[]);
-                                rp.set_bind_group(1, &self.atlas_group, &[]);
-                            }
                             let img = self.images.get(&image.0).or_else(|| self.images.get(&ANY_IMAGE.0));
                             if let Some((_, g)) = img {
                                 rp.set_bind_group(2, g, &[]);
-                                rp.draw(0..4, start..end);
+                                self.draw_shape_range(&mut rp, &plan.shapes, start, end, &mut mode);
                             }
                         }
                         Item::Glass(index) => {
