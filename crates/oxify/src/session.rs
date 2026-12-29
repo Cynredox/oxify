@@ -2538,7 +2538,7 @@ impl Desk {
                     }
                 }
                 Event::ConnectTracks(requested, tracks) => {
-                    self.v.connect_fetching.clear();
+                    self.v.finish_connect_fetch(&requested);
                     for track in tracks {
                         self.v.record_connect_track(track);
                     }
