@@ -1129,9 +1129,11 @@ impl QueueModel {
     /// Upcoming list: user queue first, then context order (respecting shuffle
     /// and repeat-context wrapping).
     pub fn upcoming(&self, limit: usize) -> Vec<UpcomingItem> {
+        let plays = |t: &Track| t.is_playable() && !self.is_blocked(t);
+        let in_context = |t: &Track| plays(t) && !(self.skip_dj_speech && t.narration.is_some());
         let mut out = Vec::new();
         for (i, t) in self.up_next.iter().enumerate() {
-            if self.is_blocked(t) {
+            if !plays(t) {
                 continue;
             }
             if out.len() >= limit {
@@ -1148,7 +1150,7 @@ impl QueueModel {
             while n < len && out.len() < limit {
                 let idx = self.shuffle_order[n];
                 if let Some(t) = self.context_tracks.get(idx) {
-                    if !self.is_blocked(t) {
+                    if in_context(t) {
                         out.push(UpcomingItem {
                             source: UpcomingSource::Context(idx),
                             track: t.clone(),
@@ -1163,7 +1165,7 @@ impl QueueModel {
                 while n <= self.shuffle_pos && n < len && out.len() < limit {
                     let idx = self.shuffle_order[n];
                     if let Some(t) = self.context_tracks.get(idx) {
-                        if !self.is_blocked(t) {
+                        if in_context(t) {
                             out.push(UpcomingItem {
                                 source: UpcomingSource::Context(idx),
                                 track: t.clone(),
@@ -1175,10 +1177,7 @@ impl QueueModel {
             }
         } else {
             for idx in self.context_index + 1..len {
-                if self.skip_dj_speech && self.context_tracks[idx].narration.is_some() {
-                    continue;
-                }
-                if self.is_blocked(&self.context_tracks[idx]) {
+                if !in_context(&self.context_tracks[idx]) {
                     continue;
                 }
                 if out.len() >= limit {
@@ -1195,7 +1194,7 @@ impl QueueModel {
                         break;
                     }
                     if let Some(t) = self.context_tracks.get(idx) {
-                        if self.is_blocked(t) {
+                        if !in_context(t) {
                             continue;
                         }
                         out.push(UpcomingItem {
@@ -1210,7 +1209,7 @@ impl QueueModel {
             let mut idx = self.autoplay_next;
             while idx < self.autoplay_tracks.len() && out.len() < limit {
                 if let Some(t) = self.autoplay_tracks.get(idx) {
-                    if !self.is_blocked(t) {
+                    if plays(t) {
                         out.push(UpcomingItem {
                             source: UpcomingSource::Autoplay(idx),
                             track: t.clone(),
@@ -3780,6 +3779,19 @@ mod tests {
         q.play_next(track("u2"));
         assert!(q.remove_upcoming(2, &track("u2").uri));
         assert_eq!(titles(&q), ["u2", "u3", "b"]);
+    }
+
+    #[test]
+    fn upcoming_skips_the_same_unplayable_tracks_as_next() {
+        let mut q = QueueModel::new();
+        let unavailable = Track { playable: false, ..track("unavailable") };
+        q.set_context("ctx".into(), "c".into(), vec![track("a"), unavailable.clone(), track("b")], 0);
+        q.add_to_queue(unavailable);
+        q.append_autoplay(vec![Track { playable: false, ..track("other") }, track("c")]);
+        assert_eq!(titles(&q), ["b", "c"]);
+        for _ in 0..2 {
+            assert_eq!(q.upcoming(1)[0].track.uri, q.next_track(true).unwrap().uri);
+        }
     }
 
     #[test]
