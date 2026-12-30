@@ -38,7 +38,7 @@ Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format 
   - High-resolution cover art embedded in supported containers plus `cover.jpg` / `cover.png` saved inside per-album/playlist subfolders
   - Zero-padded filenames matching Spotify order (`01 - Artist - Title.<ext>`, `1-01 - ...` for multi-disc releases)
   - Optional synced **`.lrc` lyrics** sidecar files
-- **Lyrics & Readings** — Word- and line-synced lyrics (Spotify + LRCLIB fallback) with animated sweep, offset controls, and romanization/reading support for Japanese, Korean, and Chinese.
+- **Lyrics & Readings** — Word- and line-synced lyrics from Spotify, LyricsPlus, lrc.red, AMLL, and LRCLIB, with animated sweep, offset controls, backing vocals, and romanization/reading support for Japanese, Korean, and Chinese.
 - **Listening Tools** — Built-in equalizer, transition/mix editor with waveform view, mini player, Spotify Connect receiver, Discord Rich Presence (with activity choice), DJ X support, local file library, and global hotkeys.
 - **Multi-Language UI** — Localized in English, Russian, Polish, German, Spanish, Indonesian, and French.
 
@@ -145,6 +145,8 @@ Oxify stores its own local configuration, cache, and offline manifest separately
 | macOS | `~/Library/Application Support/oxify` |
 
 Key files include `interface.json`, `prefs.json`, `local_files.json`, `cache/audio`, `cache/pages`, and `connect.log`. Auth tokens and session credentials are never committed or logged.
+
+When Spotify does not have the lyrics, Oxify also asks the open lyrics sources LyricsPlus, lrc.red, AMLL, and LRCLIB. Those requests send only the metadata needed to find the song: title, artist, album, track length, and — where available — ISRC and Spotify track ID. No account or listening data is sent.
 
 ---
 
