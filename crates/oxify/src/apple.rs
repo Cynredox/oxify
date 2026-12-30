@@ -952,7 +952,7 @@ impl Desk {
             self.sheet_apple(ctx, sheet, tint, seen)
         }
         if editing && mix > 0.001 && !covered {
-            self.mix_apple(ctx, editor)
+            self.mix_apple(ctx, editor, tint, mix_full)
         }
         self.recent_searches(ctx);
         self.library_menu(ctx);
@@ -963,7 +963,7 @@ impl Desk {
     }
 
     /// The editor of a transition, always dark: its waves are made for that.
-    fn mix_apple(&mut self, ctx: &mut Context, a: Rect) {
+    fn mix_apple(&mut self, ctx: &mut Context, a: Rect, tint: Color, mix_full: f32) {
         let was = ctx.set_negative(false);
         let id = Id::new("apple-mix");
         let layer = ctx.layer(id, Order::Bar);
@@ -972,9 +972,19 @@ impl Desk {
         ui.clip = ui.clip.intersect(a);
         ui.surface = Surface::Content { dark: true };
         ui.painter().glass(&Glass::new(a, 0., Material::blur(VEIL_BLUR)));
-        ui.painter().fill(a, 0., Color::gray(0.12).alpha(0.86));
-        ui.painter().fill(Rect { max: vec2(a.left() + 1., a.bottom()), ..a }, 0., Color::white(0.13));
-        self.mix_panel(&mut ui);
+        let veil = tint.lerp(Color::gray(0.09), 0.76).alpha(lerp(0.82, 0.90, mix_full));
+        ui.painter().fill(a, 0., veil);
+        if mix_full < 0.999 {
+            ui.painter().fill(
+                Rect { max: vec2(a.left() + 1., a.bottom()), ..a },
+                0.,
+                Color::white(0.13 * (1. - mix_full)),
+            );
+        }
+        // Keep the Mix header below the window's minimize/maximize/close buttons.
+        let head = if chrome::left() { 0. } else { chrome::buttons(ui.ctx, self.v.whole_screen).height() };
+        let body = Rect { min: a.min + vec2(0., head), ..a };
+        ui.in_rect("apple-mix-body", body, |ui| self.mix_panel(ui));
         ctx.set_negative(was);
     }
 

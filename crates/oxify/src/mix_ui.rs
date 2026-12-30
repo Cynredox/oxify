@@ -23,6 +23,8 @@ const NARROWEST: f32 = 296.;
 fn field_color(hover: f32) -> Color {
     if css::spotify() {
         Color::hex(CARD_BG).lerp(Color::hex(0x2a2a2a), hover)
+    } else if css::apple() {
+        Color::white(0.09 + 0.06 * hover)
     } else {
         Color::white(0.07 + 0.06 * hover)
     }
@@ -37,6 +39,12 @@ fn wave_bezel(ui: &mut Ui, r: &Response, a: Rect, hover: f32) -> (Rect, f32, Col
         ui.painter().stroke(b, 12., 1., Color::white(0.12));
         return (b, 1., WHITE);
     }
+    if css::apple() {
+        let b = a.shrink(press(ui, r));
+        ui.painter().fill(b, 12., Color::white(0.14 + 0.08 * hover));
+        ui.painter().stroke(b, 12., 1., Color::white(0.18 + 0.08 * hover));
+        return (b, 1., WHITE);
+    }
     // The waves are its page, not the glass of the panel below them.
     let panel = std::mem::replace(&mut ui.surface, Surface::Content { dark: true });
     let (gel, ink) = bezel(ui, r, Tone::Main, 0.);
@@ -45,7 +53,13 @@ fn wave_bezel(ui: &mut Ui, r: &Response, a: Rect, hover: f32) -> (Rect, f32, Col
 }
 /// Corners are rounder in glass.
 fn corner(r: f32) -> f32 {
-    if css::spotify() { r } else { r + 4. }
+    if css::spotify() {
+        r
+    } else if css::apple() {
+        r + 2.
+    } else {
+        r + 4.
+    }
 }
 
 /// Where the editor is.
@@ -59,15 +73,22 @@ pub(crate) struct Place {
 fn green_button(ui: &mut Ui, key: impl Hash, a: Rect, label: &str, enabled: bool) -> bool {
     let (r, h) = hit(ui, key, a, label);
     let gel = PressEffect::update(ui.ctx, &r, enabled as u8 as f32);
-    let bg = if !css::spotify() {
+    let bg = if css::apple() {
+        accent_color().lerp(WHITE, 0.16 * h).fade(if enabled { 1. } else { 0.35 })
+    } else if !css::spotify() {
         accent_color().lerp(WHITE, 0.2 * h).fade(if enabled { 1. } else { 0.3 })
     } else if enabled {
         accent_color().lerp(Color::hex(0x3be478), h)
     } else {
         Color::hex(0x174c2c)
     };
+    let ink = if css::apple() {
+        WHITE.fade(if enabled { 1. } else { 0.6 })
+    } else {
+        Color::BLACK
+    };
     ui.painter().fill(gel.rect, button_corner(gel.rect.height()), bg);
-    button_words(ui, a, &gel, label, None, 14., Weight::Bold, Color::BLACK);
+    button_words(ui, a, &gel, label, None, 14., if css::apple() { Weight::Semibold } else { Weight::Bold }, ink);
     if r.hovered && !enabled {
         ui.ctx.cursor = Cursor::NotAllowed;
     }
@@ -81,7 +102,14 @@ fn tool(ui: &mut Ui, key: impl Hash, a: Rect, i: Icon, label: &str, enabled: boo
     }
     let (r, h) = hit(ui, key, a, label);
     let gel = PressEffect::update(ui.ctx, &r, 1.);
-    ui.painter().fill(gel.rect, button_corner(gel.rect.height()), Color::white(0.1 * h));
+    if css::apple() {
+        ui.painter().fill(gel.rect, button_corner(gel.rect.height()), Color::white(0.08 + 0.08 * h));
+        if h > 0.01 {
+            ui.painter().stroke(gel.rect, button_corner(gel.rect.height()), 1., Color::white(0.12 * h));
+        }
+    } else {
+        ui.painter().fill(gel.rect, button_corner(gel.rect.height()), Color::white(0.1 * h));
+    }
     ui.painter().icon(gel.rect.center(), 18. * gel.scale, i, MUTED.lerp(WHITE, h));
     if r.hovered {
         tooltip(ui.ctx, r.id, a, label);
@@ -286,7 +314,7 @@ impl Desk {
         let x = a.left();
         let title = tr("Edit transition");
         let room = (right - x - 8.).max(1.);
-        let l = clamp(ui, title, 16., Weight::Bold, room, 1);
+        let l = clamp(ui, title, 16., if css::apple() { Weight::Semibold } else { Weight::Bold }, room, 1);
         let r = rect(x, a.top(), l.size.x, a.height());
         ui.painter()
             .text(vec2(x, r.center().y - l.size.y * 0.5), &l, WHITE);
@@ -296,8 +324,11 @@ impl Desk {
         }
         if room >= l.size.x + 46. {
             let badge = rect(r.right() + 8., r.center().y - 8., 36., 16.);
-            ui.painter().fill(badge, 4., accent_color());
-            center(ui, badge, tr("Beta"), 11., Weight::Bold, Color::BLACK);
+            ui.painter().fill(badge, if css::apple() { 8. } else { 4. }, accent_color());
+            center(ui, badge, tr("Beta"), 11., Weight::Bold, if css::apple() { WHITE } else { Color::BLACK });
+        }
+        if css::apple() {
+            ui.painter().fill(rect(a.left(), a.bottom() - 1., a.width(), 1.), 0., Color::white(0.08));
         }
         action
     }
