@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Trafik ışığı tarzı pencere düğmeleri",
+ "Window button position": "Pencere düğmelerinin konumu",
+ "Left|side": "Sol",
+ "Right|side": "Sağ",
  "Checking playlist…": "Çalma listesi kontrol ediliyor…",
  "Add anyway": "Yine de ekle",
  "Add “{track}” to “{playlist}” anyway?": "“{track}” yine de “{playlist}” listesine eklensin mi?",

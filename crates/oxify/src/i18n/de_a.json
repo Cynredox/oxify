@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Fensterschaltflächen im Ampel-Stil",
+ "Window button position": "Position der Fensterschaltflächen",
+ "Left|side": "Links",
+ "Right|side": "Rechts",
  "Checking playlist…": "Playlist wird geprüft…",
  "Add anyway": "Trotzdem hinzufügen",
  "Add “{track}” to “{playlist}” anyway?": "„{track}“ trotzdem zu „{playlist}“ hinzufügen?",

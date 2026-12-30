@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Κουμπιά παραθύρου τύπου φαναριού",
+ "Window button position": "Θέση κουμπιών παραθύρου",
+ "Left|side": "Αριστερά",
+ "Right|side": "Δεξιά",
  "Checking playlist…": "Έλεγχος λίστας…",
  "Add anyway": "Προσθήκη παρ’ όλα αυτά",
  "Add “{track}” to “{playlist}” anyway?": "Να προστεθεί το «{track}» στη λίστα «{playlist}» παρ’ όλα αυτά;",

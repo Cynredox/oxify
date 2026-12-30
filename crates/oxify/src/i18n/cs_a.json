@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Tlačítka okna jako semafor",
+ "Window button position": "Umístění tlačítek okna",
+ "Left|side": "Vlevo",
+ "Right|side": "Vpravo",
  "Checking playlist…": "Kontrola playlistu…",
  "Add anyway": "Přesto přidat",
  "Add “{track}” to “{playlist}” anyway?": "Přesto přidat „{track}“ do „{playlist}“?",

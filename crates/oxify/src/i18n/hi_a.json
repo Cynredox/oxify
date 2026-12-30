@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "ट्रैफ़िक लाइट जैसे विंडो बटन",
+ "Window button position": "विंडो बटन की जगह",
+ "Left|side": "बाईं ओर",
+ "Right|side": "दाईं ओर",
  "Checking playlist…": "प्लेलिस्ट जाँची जा रही है…",
  "Add anyway": "फिर भी जोड़ें",
  "Add “{track}” to “{playlist}” anyway?": "क्या फिर भी “{track}” को “{playlist}” में जोड़ें?",

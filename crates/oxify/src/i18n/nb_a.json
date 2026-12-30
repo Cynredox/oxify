@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Vindusknapper som trafikklys",
+ "Window button position": "Plassering av vindusknapper",
+ "Left|side": "Venstre",
+ "Right|side": "Høyre",
  "Checking playlist…": "Sjekker spillelisten…",
  "Add anyway": "Legg til likevel",
  "Add “{track}” to “{playlist}” anyway?": "Vil du legge til «{track}» i «{playlist}» likevel?",

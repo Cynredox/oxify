@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Fönsterknappar som trafikljus",
+ "Window button position": "Fönsterknapparnas placering",
+ "Left|side": "Vänster",
+ "Right|side": "Höger",
  "Checking playlist…": "Kontrollerar spellistan…",
  "Add anyway": "Lägg till ändå",
  "Add “{track}” to “{playlist}” anyway?": "Vill du lägga till ”{track}” i ”{playlist}” ändå?",

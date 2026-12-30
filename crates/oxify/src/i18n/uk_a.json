@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Кнопки вікна у стилі світлофора",
+ "Window button position": "Розташування кнопок вікна",
+ "Left|side": "Ліворуч",
+ "Right|side": "Праворуч",
  "Checking playlist…": "Перевіряємо плейліст…",
  "Add anyway": "Усе одно додати",
  "Add “{track}” to “{playlist}” anyway?": "Усе одно додати «{track}» до «{playlist}»?",

@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "紅綠燈樣式的視窗按鈕",
+ "Window button position": "視窗按鈕位置",
+ "Left|side": "左側",
+ "Right|side": "右側",
  "Checking playlist…": "正在檢查播放清單…",
  "Add anyway": "仍要新增",
  "Add “{track}” to “{playlist}” anyway?": "仍要將〈{track}〉新增至「{playlist}」嗎？",

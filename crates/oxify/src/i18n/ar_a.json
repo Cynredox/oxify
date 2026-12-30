@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "أزرار النافذة بنمط إشارة المرور",
+ "Window button position": "موضع أزرار النافذة",
+ "Left|side": "يسار",
+ "Right|side": "يمين",
  "Checking playlist…": "جارٍ فحص قائمة التشغيل…",
  "Add anyway": "إضافة على أي حال",
  "Add “{track}” to “{playlist}” anyway?": "هل تريد إضافة «{track}» إلى «{playlist}» على أي حال؟",

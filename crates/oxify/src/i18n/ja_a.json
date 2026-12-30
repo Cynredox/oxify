@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "信号機スタイルのウィンドウボタン",
+ "Window button position": "ウィンドウボタンの位置",
+ "Left|side": "左",
+ "Right|side": "右",
  "Checking playlist…": "プレイリストを確認中…",
  "Add anyway": "このまま追加",
  "Add “{track}” to “{playlist}” anyway?": "「{track}」を「{playlist}」に追加しますか？",

@@ -25,6 +25,12 @@ pub const PAGE: Color = Color::hex(0x1f1f1f);
 /// From the edge of the page to what is on it.
 pub const PAD: f32 = 35.;
 pub const SIDE: f32 = 200.;
+/// And with the window buttons at the left end, where the name of the app moves beside them.
+const SIDE_BUTTONS: f32 = 232.;
+/// How wide the sidebar is.
+pub fn sidebar_width() -> f32 {
+    if chrome::left() { SIDE_BUTTONS } else { SIDE }
+}
 /// Height of an entry in the sidebar.
 const LINE: f32 = 32.;
 /// Middle of the line with the traffic lights and the buttons of the page.
@@ -869,7 +875,7 @@ impl Desk {
         }
 
         // What floats over the page makes room for the sheet, and so do pages with songs.
-        let main = Rect { min: vec2(SIDE, 0.), max: s.max };
+        let main = Rect { min: vec2(sidebar_width(), 0.), max: s.max };
         let page = main.shrink2(vec2(PAD, 0.));
         let wide = self.look.side;
         let free = Rect { max: vec2(s.right() - wide * out, s.bottom()), ..main };
@@ -901,7 +907,7 @@ impl Desk {
         });
         let tint = self.backdrop_apple(ctx, room, content.as_deref(), own.unwrap_or(plain), seen, uncovered);
         if !covered {
-            self.sidebar_apple(ctx, rect(0., 0., SIDE, s.height()), tint, 1., stage_top);
+            self.sidebar_apple(ctx, rect(0., 0., sidebar_width(), s.height()), tint, 1., stage_top);
         }
         // A click on nothing takes the mark off the song that was picked. One that only closes a menu
         // does not.
@@ -1071,7 +1077,7 @@ impl Desk {
                     let b = rect(main.left(), -PHOTO_SLOWER * y.max(0.), w, w * PHOTO_TALL);
                     if gone < 1.
                         && b.top() <= s.top()
-                        && b.left() <= SIDE
+                        && b.left() <= sidebar_width()
                         && b.right() + w >= s.right()
                         && self.photo_ready(ctx, &a.header_art, w.max(b.height())).is_some_and(|(_, s_img, _)| s_img >= 0.999)
                     {
@@ -1086,13 +1092,13 @@ impl Desk {
             if let Some(c) = clip {
                 p.clip = p.clip.intersect(c);
             }
-            p.fill(Rect { min: vec2(SIDE, main_top), max: s.max + vec2(64., 64.) }, 0., tint);
+            p.fill(Rect { min: vec2(sidebar_width(), main_top), max: s.max + vec2(64., 64.) }, 0., tint);
         }
         let mut p = ctx.background();
         if let Some(c) = clip {
             p.clip = p.clip.intersect(c);
         }
-        p.fill(Rect { min: s.min - vec2(64., 64.), max: vec2(SIDE, s.bottom() + 64.) }, 0., tint.fade(0.4));
+        p.fill(Rect { min: s.min - vec2(64., 64.), max: vec2(sidebar_width(), s.bottom() + 64.) }, 0., tint.fade(0.4));
         if let Some(Page::Artist(a)) = held.as_deref() {
             self.photo_apple(ctx, main, a, tint, self.v.apple.held_scroll, shown * self.v.apple.held, clip)
         }
@@ -1132,7 +1138,7 @@ impl Desk {
         let blur = if ctx.quality == Quality::Low { 0. } else { PHOTO_BLUR };
         let (blur_start, tint_start) = (PHOTO_BLUR_START / PHOTO_TALL, 0.4 / PHOTO_TALL);
         for (mut clip, x, u) in [
-            (Rect { min: vec2(SIDE, far.top()), max: vec2(edge, far.bottom()) }, 0., uv),
+            (Rect { min: vec2(sidebar_width(), far.top()), max: vec2(edge, far.bottom()) }, 0., uv),
             (Rect { min: vec2(edge, far.top()), max: far.max }, w, mirror_uv),
         ] {
             if let Some(limit) = clip_to {
@@ -1158,7 +1164,7 @@ impl Desk {
             );
         }
         // Behind the sidebar, draw the mirrored photo already blurred so the sidebar needs no live blur pass.
-        let mut side_clip = Rect { min: far.min, max: vec2(SIDE, far.bottom()) };
+        let mut side_clip = Rect { min: far.min, max: vec2(sidebar_width(), far.bottom()) };
         if let Some(limit) = clip_to {
             side_clip = side_clip.intersect(limit);
         }
@@ -1166,7 +1172,7 @@ impl Desk {
             let mut p = ctx.background();
             p.clip = p.clip.intersect(side_clip);
             let mask = p.add_mask(
-                Rect { min: vec2(far.left(), far.top()), max: vec2(SIDE, b.bottom()) },
+                Rect { min: vec2(far.left(), far.top()), max: vec2(sidebar_width(), b.bottom()) },
                 0.,
                 false,
                 Feather { bottom: w * (PHOTO_TALL - 0.4), ..Feather::default() },
@@ -1201,7 +1207,7 @@ impl Desk {
         let far = ui.ctx.screen.expand(64.);
         let was = ui.ctx.set_negative(false);
         let mut p = ui.ctx.background();
-        p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(SIDE, far.bottom()) });
+        p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(sidebar_width(), far.bottom()) });
         let mask = p.add_mask(a, corner, false, Feather { left: soft, top: soft, right: soft, bottom: soft });
         p.with_mask(mask, |p| p.image(a, corner, blurred, UV, Color::white(shown)));
         ui.ctx.set_negative(was);
@@ -1226,7 +1232,7 @@ impl Desk {
         // The color is that of the card, also in a light window.
         let was = ui.ctx.set_negative(false);
         let mut p = ui.ctx.background();
-        p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(SIDE, far.bottom()) });
+        p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(sidebar_width(), far.bottom()) });
         let feather = Feather { left: soft, top: soft, right: soft, bottom: soft };
         let mask = if round { p.add_soft_mask(a, corner, soft) } else { p.add_mask(a, corner, false, feather) };
         p.with_mask(mask, |p| p.image(a, corner, blurred, UV, Color::white(shown)));
@@ -1244,9 +1250,9 @@ impl Desk {
         for (words, y, ink) in [(item_title(&c.uri, &c.title), first, 0.3), (&small, second, 0.18)] {
             let wide = ui.ctx.measure(words, 12.5, Weight::Medium).x.min(cover.width());
             let left = if foot.is_some() || c.round { cover.center().x - wide * 0.5 } else { cover.left() };
-            if wide > 0. && left < SIDE {
+            if wide > 0. && left < sidebar_width() {
                 let mut p = ui.ctx.background();
-                p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(SIDE, far.bottom()) });
+                p.clip = p.clip.intersect(Rect { min: far.min, max: vec2(sidebar_width(), far.bottom()) });
                 p.shadow(rect(left, cover.bottom() + y - 4., wide, 8.), 4., 13., Color::white(ink * ui.opacity))
             }
         }
@@ -1376,7 +1382,9 @@ impl Desk {
             ui.painter().fill(sub(a, a.width() - 1., 0., 1., a.height()), 0., Color::white(0.13));
             if chrome::own_frame() {
                 // Windows has the name of the app there. macOS has the buttons of the window.
-                text(ui, rect(a.left() + 18., TOOLS - 14., a.width() - 36., 28.), "Oxify", 13., Weight::Semibold, Color::white(0.75))
+                // Beside the buttons of the window when they are at this end.
+                let x = a.left() + (chrome::taken_left(ui.ctx, self.v.whole_screen) + 4.).max(18.);
+                text(ui, rect(x, TOOLS - 14., a.right() - x - 18., 28.), "Oxify", 13., Weight::Semibold, Color::white(0.75))
             }
             let foot = a.bottom() - 58.;
             let list = Rect { min: vec2(a.left(), TOP - 1.), max: vec2(a.right(), foot) };
@@ -1423,7 +1431,7 @@ impl Desk {
         let mut clicked = None;
         let (changed, all) = ui.reorder_rows(("side-group", group), &mut items, |ui, e| {
             let next = ui.next_pos();
-            if !rect(next.x, next.y, SIDE, LINE).intersects(&ui.clip) {
+            if !rect(next.x, next.y, sidebar_width(), LINE).intersects(&ui.clip) {
                 row(ui, LINE);
                 return;
             }
@@ -1580,7 +1588,7 @@ impl Desk {
         let column = if Place::of(&self.route) == Some(Place::Artists) { artists_width(self.extra.artists_width, main.width()) } else { 0. };
         let history = rect(main.left() + column + 9., TOOLS - 18., if forward { 70. } else if back { 36. } else { 0. }, 36.);
         // With the sheet open the window buttons are above that.
-        let right = (free.right() - 10.).min(chrome::buttons(ctx, self.v.whole_screen).left() - 8.);
+        let right = (free.right() - 10.).min(ctx.screen.right() - chrome::taken_right(ctx, self.v.whole_screen) - 8.);
         if matches!(self.route, Route::Search(_)) {
             self.history_apple(ctx, history, bar("apple-history", history, shown));
             // In the middle, and between the two ends where the page is too narrow for that.
@@ -2148,7 +2156,7 @@ impl Desk {
         // What floats over the page does not float over what is on the sheet.
         let floating = std::mem::take(&mut self.v.floating);
         // It begins below the window buttons, where Oxify has its own.
-        let head = chrome::buttons(ui.ctx, self.v.whole_screen).height();
+        let head = if chrome::left() { 0. } else { chrome::buttons(ui.ctx, self.v.whole_screen).height() };
         self.pane_apple(&mut ui, Rect { min: a.min + vec2(0., head), ..a });
         self.v.floating = floating
     }
@@ -2448,7 +2456,8 @@ impl Desk {
             let glass_mat = Material { dark_range: (0.08, 0.30), shadow: 0.12, ..ui.ctx.theme.regular };
             let top_y = a.top() + TOOLS;
             let can_mini = self.can_mini_player();
-            let tl_x = if self.v.whole_screen || chrome::own_frame() { a.left() + 14. } else { a.left() + 80. };
+            let beside = a.left() + chrome::taken_left(ui.ctx, self.v.whole_screen).max(14.);
+            let tl_x = if self.v.whole_screen || chrome::own_frame() { beside } else { a.left() + 80. };
             let tl_w = if can_mini { 66. } else { 32. };
             let tl_pill = rect(tl_x, top_y - 16., tl_w, 32.);
             stage_glass(ui, "stage-tl-pill", tl_pill, glass_mat);
@@ -2466,7 +2475,7 @@ impl Desk {
 
             // Top-right Liquid Glass volume capsule (slider with thumb + speaker/mute icon).
             let vol_w = 166.;
-            let vol_right = (a.right() - 14.).min(chrome::buttons(ui.ctx, self.v.whole_screen).left() - 8.);
+            let vol_right = (a.right() - 14.).min(ui.ctx.screen.right() - chrome::taken_right(ui.ctx, self.v.whole_screen) - 8.);
             let vol_pill = rect(vol_right - vol_w, top_y - 16., vol_w, 32.);
             stage_glass(ui, "stage-vol-pill", vol_pill, glass_mat);
             let track = rect(vol_pill.left() + 14., vol_pill.center().y - 2.5, vol_w - 50., 5.);
@@ -3064,7 +3073,7 @@ impl Desk {
                         let x = start + lead + room.between(lines.map(|l| (i / l) as f32)) * pitch;
                         let y = room.between(lines.map(|l| (i % l) as f32)) * SONG;
                         let c = sub(area, x, y, pitch - gap, SONG);
-                        if from < SIDE + 1. && c.left() < SIDE {
+                        if from < sidebar_width() + 1. && c.left() < sidebar_width() {
                             let art = &rows.tracks[i].art;
                             self.below_side_art(ui, sub(c, 0., 4., 48., 48.), art, Corner::Radius(cover_radius(48.)))
                         }
@@ -3105,7 +3114,7 @@ impl Desk {
         let words = (first - ART - 16.).max(60.);
         let b = sub(b, -x * (1. - next), 36., first, ART);
         let art = sub(b, 0., 0., ART, ART);
-        if art.left() < SIDE {
+        if art.left() < sidebar_width() {
             self.below_side_art(ui, art, &c.art, Corner::Radius(cover_radius(ART)))
         }
         if !b.intersects(&ui.clip) {
@@ -3665,7 +3674,7 @@ impl Desk {
                 let area = ui.allocate(vec2(max + view.width(), view.height()));
                 for (n, c) in cards.iter().enumerate() {
                     let b = sub(area, a.left() - view.left() + n as f32 * (z + gap), SHADOW, z, z + 78.);
-                    if view.left() < SIDE + 1. && b.left() < SIDE {
+                    if view.left() < sidebar_width() + 1. && b.left() < sidebar_width() {
                         let foot = (b.height() - z, self.pick_color(c));
                         self.below_side(ui, sub(b, 0., 0., z, z), c, Some(foot))
                     }
@@ -4069,7 +4078,7 @@ impl Desk {
     fn beside_artists(&self, ctx: &Context, w: f32) -> [f32; 2] {
         let given = (ctx.screen.right() - self.v.apple.free).max(0.);
         // In a narrow window the sheet lies on the page.
-        let gives = if ctx.screen.width() - SIDE - self.look.side < PLAYER_MIN { 0. } else { self.look.side };
+        let gives = if ctx.screen.width() - sidebar_width() - self.look.side < PLAYER_MIN { 0. } else { self.look.side };
         [w + given, w + given - gives]
     }
     /// All artists as a grid, `whole` wide without the sheet. One that is clicked is picked in the column

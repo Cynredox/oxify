@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Közlekedési lámpás ablakgombok",
+ "Window button position": "Ablakgombok helye",
+ "Left|side": "Balra",
+ "Right|side": "Jobbra",
  "Checking playlist…": "Lejátszási lista ellenőrzése…",
  "Add anyway": "Hozzáadás mégis",
  "Add “{track}” to “{playlist}” anyway?": "Mégis hozzáadod ezt a számot („{track}”) a(z) „{playlist}” listához?",

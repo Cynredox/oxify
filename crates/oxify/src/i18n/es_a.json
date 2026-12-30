@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Botones de ventana tipo semáforo",
+ "Window button position": "Posición de los botones de ventana",
+ "Left|side": "Izquierda",
+ "Right|side": "Derecha",
  "Checking playlist…": "Comprobando la playlist…",
  "Add anyway": "Añadir de todos modos",
  "Add “{track}” to “{playlist}” anyway?": "¿Añadir «{track}» a «{playlist}» de todos modos?",

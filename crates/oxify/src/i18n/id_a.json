@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Tombol jendela ala lampu lalu lintas",
+ "Window button position": "Posisi tombol jendela",
+ "Left|side": "Kiri",
+ "Right|side": "Kanan",
  "Checking playlist…": "Memeriksa playlist…",
  "Add anyway": "Tetap tambahkan",
  "Add “{track}” to “{playlist}” anyway?": "Tetap tambahkan “{track}” ke “{playlist}”?",

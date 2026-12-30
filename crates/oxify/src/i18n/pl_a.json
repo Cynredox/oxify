@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Przyciski okna w stylu sygnalizacji świetlnej",
+ "Window button position": "Położenie przycisków okna",
+ "Left|side": "Po lewej",
+ "Right|side": "Po prawej",
  "Checking playlist…": "Sprawdzanie playlisty…",
  "Add anyway": "Dodaj mimo to",
  "Add “{track}” to “{playlist}” anyway?": "Czy mimo to dodać „{track}” do „{playlist}”?",

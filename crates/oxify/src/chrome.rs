@@ -1,13 +1,17 @@
 use super::*;
 use rust_glass::{geometry::lerp, winit::window::ResizeDirection};
-use std::cell::RefCell;
-#[cfg(test)]
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 /// Height of the strip that moves the window, in points.
 const STRIP: f32 = 36.;
 /// Width kept free for the window controls at the right end of the strip.
 const CONTROLS: f32 = 105.;
+/// The same for the traffic lights: their diameter, from the middle of one to the middle of the next, the
+/// room on both sides of the three, all as on macOS, and how wide that makes them.
+const LIGHT: f32 = 12.;
+const APART: f32 = 20.;
+const MARGIN: f32 = 12.;
+const LIGHTS: f32 = 3. * APART + 2. * MARGIN;
 pub const OWN_FRAME: bool = !cfg!(target_os = "macos");
 /// Size of a window button in the Apple Music version: as wide as in Windows 11, and as tall as the line with
 /// the buttons of the page, so that all of their signs are in one row.
@@ -65,6 +69,27 @@ thread_local! {
     /// Lets a Mac draw the window as it is on Windows and Linux.
     pub static AS_ELSEWHERE: Cell<bool> = const { Cell::new(false) };
 }
+thread_local! {
+    /// The listener wants traffic lights for window buttons, and these at the left end.
+    static TRAFFIC: Cell<(bool, bool)> = const { Cell::new((false, false)) };
+}
+/// Takes over which window buttons the listener wants, before a frame is laid out: traffic lights or
+/// those of before, and the lights at the `left` end.
+pub fn set_style(lights: bool, left: bool) {
+    TRAFFIC.set((lights, left))
+}
+fn traffic() -> bool {
+    TRAFFIC.get().0
+}
+/// Whether Oxify draws window buttons at the left end, which it does with traffic lights only. Those of
+/// macOS are there anyway.
+pub fn left() -> bool {
+    own_frame() && TRAFFIC.get() == (true, true)
+}
+/// The width the buttons keep free in the strip.
+fn reserved() -> f32 {
+    if traffic() { LIGHTS } else { CONTROLS }
+}
 /// Whether Oxify draws the window buttons.
 pub fn own_frame() -> bool {
     #[cfg(test)]
@@ -73,20 +98,70 @@ pub fn own_frame() -> bool {
     }
     OWN_FRAME
 }
-/// Where the Apple Music version has the window buttons: in the upper right corner, equally wide at any
-/// zoom. Without a size where there are none, on macOS and on a `whole` screen.
+/// Where the Apple Music version has the window buttons: in the upper right corner, or in the left one
+/// if the listener puts the traffic lights there, equally wide at any zoom. Without a size where there
+/// are none, on macOS and on a `whole` screen.
 pub fn buttons(ctx: &Context, whole: bool) -> Rect {
     let a = ctx.screen;
     let zoom = ZOOM.load(std::sync::atomic::Ordering::Relaxed).max(1) as f32 / 100.;
-    let size = if own_frame() && !whole { vec2(3. * BUTTON.x / zoom, BUTTON.y) } else { Vec2::ZERO };
-    rect(a.right() - size.x, a.top(), size.x, size.y)
+    let wide = if traffic() { LIGHTS } else { 3. * BUTTON.x };
+    let size = if own_frame() && !whole { vec2(wide / zoom, BUTTON.y) } else { Vec2::ZERO };
+    let x = if left() { a.left() } else { a.right() - size.x };
+    rect(x, a.top(), size.x, size.y)
+}
+/// How much of the left end of the first line the window buttons take.
+pub fn taken_left(ctx: &Context, whole: bool) -> f32 {
+    if left() { buttons(ctx, whole).width() } else { 0. }
+}
+/// How much of the right end of the first line the window buttons take.
+pub fn taken_right(ctx: &Context, whole: bool) -> f32 {
+    if left() { 0. } else { buttons(ctx, whole).width() }
 }
 
-/// The middle one of them.
-#[cfg(windows)]
-fn maximize_place(ctx: &Context) -> Rect {
-    let b = buttons(ctx, false);
-    rect(b.left() + b.width() / 3., b.top(), b.width() / 3., b.height())
+/// Where the three buttons in `block` take the pointer, from the left. Traffic lights are as on a Mac at the
+/// left end, and have the close button in the corner at the right end, where Windows has it. The outer one
+/// reaches the edge of the window, so that a pointer thrown into the corner is on it.
+fn places(block: Rect) -> [(Action, Rect); 3] {
+    use Action::{Close, Maximize, Minimize};
+    if !traffic() {
+        let wide = block.width() / 3.;
+        let order = [Minimize, Maximize, Close];
+        return std::array::from_fn(|n| (order[n], rect(block.left() + n as f32 * wide, block.top(), wide, block.height())));
+    }
+    let unit = block.width() / LIGHTS;
+    let order = if left() { [Close, Minimize, Maximize] } else { [Minimize, Maximize, Close] };
+    let edge = if left() { 0 } else { 2 };
+    std::array::from_fn(|n| {
+        let (mut from, mut to) = (middle(block, n) - APART * 0.5 * unit, middle(block, n) + APART * 0.5 * unit);
+        if n == edge {
+            (from, to) = (if left() { block.left() } else { from }, if left() { to } else { block.right() });
+        }
+        (order[n], rect(from, block.top(), to - from, block.height()))
+    })
+}
+/// The middle of the `n`th traffic light from the left.
+fn middle(block: Rect, n: usize) -> f32 {
+    block.left() + (MARGIN + (n as f32 + 0.5) * APART) * block.width() / LIGHTS
+}
+/// The place of one of them.
+#[cfg(any(windows, test))]
+fn place_of(block: Rect, kind: Action) -> Rect {
+    places(block).into_iter().find(|p| p.0 == kind).map_or(block, |p| p.1)
+}
+/// Where the traffic lights are in the strip of the Liquid Glass and Spotify versions.
+fn strip_lights(screen: Rect) -> Rect {
+    let x = if left() { screen.left() } else { screen.right() - LIGHTS };
+    rect(x, 8., LIGHTS, 26.)
+}
+/// Where one of the buttons is in that strip.
+#[cfg(any(windows, test))]
+fn strip_place(screen: Rect, kind: Action) -> Rect {
+    let n = match kind {
+        Action::Minimize => 0,
+        Action::Maximize => 1,
+        _ => 2,
+    };
+    if traffic() { place_of(strip_lights(screen), kind) } else { button(screen, n) }
 }
 
 /// What a point on the first line of the Apple Music version is on.
@@ -115,9 +190,9 @@ impl Line {
         Self { widgets: ctx.widgets_in(all), buttons: buttons(ctx, false), all, pixels_per_point: ctx.pixels_per_point }
     }
     fn part(&self, p: Vec2) -> Part {
-        if self.buttons.contains(p) {
-            let n = ((p.x - self.buttons.left()) / self.buttons.width() * 3.) as u8;
-            return if n == 1 { Part::Maximize } else { Part::Taken };
+        // Around the traffic lights the window can still be moved.
+        if let Some((kind, _)) = places(self.buttons).into_iter().find(|b| b.1.contains(p)) {
+            return if kind == Action::Maximize { Part::Maximize } else { Part::Taken };
         }
         // What has scrolled below this line does not count, nor does the shade behind a dialog.
         let takes = |&(r, sense, order): &(Rect, Sense, Order)| sense != Sense::Hover && order > Order::Content && r.width() < self.all.width();
@@ -712,7 +787,8 @@ unsafe extern "system" fn test_frame(
                 None => {}
             }
             let zoom = ZOOM.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.;
-            if y < STRIP * zoom && x < w - CONTROLS * zoom {
+            let clear = if left() { x > reserved() * zoom } else { x < w - reserved() * zoom };
+            if y < STRIP * zoom && clear {
                 return LRESULT(HTCAPTION as isize);
             }
         }
@@ -764,7 +840,7 @@ fn zone(p: Vec2, size: Vec2, maximized: bool) -> Zone {
         });
     }
     match p.y < STRIP {
-        true if right > CONTROLS => Zone::Caption,
+        true if (if left() { p.x } else { right }) > reserved() => Zone::Caption,
         true => Zone::Controls,
         false => Zone::Client,
     }
@@ -835,8 +911,8 @@ fn button(screen: Rect, n: usize) -> Rect {
 }
 
 /// Title and window buttons. `native` leaves moving and resizing to the
-/// system.
-pub fn strip(ctx: &mut Context, maximized: bool, native: bool) -> Option<Action> {
+/// system. `active` is whether the window has the keyboard.
+pub fn strip(ctx: &mut Context, maximized: bool, native: bool, active: bool) -> Option<Action> {
     let a = ctx.screen;
     let id = Id::new("chrome");
     // Above modal scrims, so an open dialog never traps the window.
@@ -845,16 +921,20 @@ pub fn strip(ctx: &mut Context, maximized: bool, native: bool) -> Option<Action>
     let mut action = if native {
         None
     } else {
-        frame(&mut ui, maximized, rect(0., 0., a.width() - CONTROLS, STRIP))
+        frame(&mut ui, maximized, rect(if left() { reserved() } else { 0. }, 0., a.width() - reserved(), STRIP))
     };
+    // The name of the app stays clear of the buttons.
     text(
         &mut ui,
-        rect(24., 7., 100., 26.),
+        rect(if left() { reserved() } else { 24. }, 7., 100., 26.),
         "Oxify",
         13.,
         Weight::Bold,
         text_color(),
     );
+    if traffic() {
+        return traffic_lights(&mut ui, strip_lights(a), maximized, active, true).or(action);
+    }
     let bar = rect(a.right() - 102., 8., 92., 26.);
     let over = ui.interact(ui.make_id("bar"), bar, Sense::Hover).hovered;
     let theme = css::active();
@@ -943,6 +1023,79 @@ fn sign(ui: &mut Ui, kind: Action, m: Vec2, z: f32, square: f32, line: f32, c: C
         }
     }
 }
+/// The three traffic lights in `block`. Their signs show while the pointer or the keyboard is at them.
+fn traffic_lights(ui: &mut Ui, block: Rect, maximized: bool, active: bool, tips: bool) -> Option<Action> {
+    let id = Id::new("lights");
+    let unit = block.width() / LIGHTS;
+    let over = ui.ctx.input.pointer.is_some_and(|p| block.contains(p));
+    let square = ui.ctx.animate_bool(id.with("max"), maximized, Tuning::SNAP).clamp(0., 1.);
+    let mut action = None;
+    let mut cells = Vec::with_capacity(3);
+    let mut focused = false;
+    for (n, (kind, b)) in places(block).into_iter().enumerate() {
+        let label = match kind {
+            Action::Minimize => tr("Minimize window"),
+            Action::Close => tr("Close window"),
+            _ if maximized => tr("Restore window"),
+            _ => tr("Maximize window"),
+        };
+        let (r, _) = hit(ui, ("light", n), b, label);
+        let d = press(ui, &r);
+        // Neither Windows nor macOS has a hand there.
+        if r.hovered {
+            ui.ctx.cursor = rust_glass::context::Cursor::Default;
+            if tips {
+                tooltip(ui.ctx, r.id, r.rect, label)
+            }
+        }
+        focused |= ui.ctx.shows_focus(r.id);
+        if r.clicked() {
+            action = Some(kind)
+        }
+        cells.push((kind, vec2(middle(block, n), b.center().y), d));
+    }
+    let signs = ui.ctx.animate_bool(id.with("signs"), over || focused, Tuning::SNAP).clamp(0., 1.);
+    let dim = if ui.ctx.theme.dark || !css::spotify() { Color::white(0.22) } else { Color::black(0.16) };
+    for (kind, m, d) in cells {
+        let (face, ink) = match kind {
+            Action::Close => (Color::hex(0xff5f57), Color::hex(0x6e0a05)),
+            Action::Minimize => (Color::hex(0xfebc2e), Color::hex(0x8a5300)),
+            _ => (Color::hex(0x28c840), Color::hex(0x005a0c)),
+        };
+        // Gray in a window in the back, until one comes to use them.
+        let face = if active || over || focused { face.lerp(Color::BLACK, 0.2 * d) } else { dim };
+        let r = LIGHT * 0.5 * unit;
+        ui.painter().fill(Rect::from_center_size(m, Vec2::splat(2. * r)), Corner::Circular(r), face);
+        if signs > 0.01 {
+            light_sign(ui, kind, m, unit, square, ink.fade(signs));
+        }
+    }
+    action
+}
+/// The sign on a light around `m`, `u` points to one of its design. `square` is how far the window is maximized.
+fn light_sign(ui: &mut Ui, kind: Action, m: Vec2, u: f32, square: f32, c: Color) {
+    let mut p = ui.painter();
+    let line = 1.4 * u;
+    match kind {
+        Action::Minimize => p.line(m - vec2(3.5 * u, 0.), m + vec2(3.5 * u, 0.), line, c),
+        // Two corners that point outwards, and inwards on the button that restores.
+        Action::Maximize => {
+            for way in [-1., 1.] {
+                let (outer, inner) = (vec2(3. * way, 3. * way) * u, vec2(0.6 * way, 0.6 * way) * u);
+                let (tip, leg) = (outer.lerp(inner, square), 3.8 * u * way * (1. - 2. * square));
+                for n in 0..6 {
+                    let t = leg * (1. - n as f32 / 6.);
+                    p.line(m + tip - vec2(t, 0.), m + tip - vec2(0., t), 0.9 * u, c)
+                }
+            }
+        }
+        _ => {
+            let z = 2.8 * u;
+            p.line(m - vec2(z, z), m + vec2(z, z), line, c);
+            p.line(m + vec2(-z, z), m + vec2(z, -z), line, c);
+        }
+    }
+}
 /// The window buttons of the Apple Music version, which look like those of Windows 11. They are in one line
 /// with the buttons of the page, and whatever that line has free moves the window. `active` is whether the
 /// window has the keyboard.
@@ -966,8 +1119,12 @@ pub fn strip_apple(ctx: &mut Context, maximized: bool, native: bool, active: boo
             ui.ctx.set(held.with("moves"), moves);
             ui.ctx.request_repaint()
         }
-        let bar = if moves { rect(a.left(), a.top(), place.left() - a.left(), apple::TOP) } else { Rect::default() };
+        let from = if left() { place.right() } else { a.left() };
+        let bar = if moves { rect(from, a.top(), a.width() - place.width(), apple::TOP) } else { Rect::default() };
         action = frame(&mut ui, maximized, bar)
+    }
+    if traffic() {
+        return traffic_lights(&mut ui, place, maximized, active, false).or(action);
     }
     let square = ui.ctx.animate_bool(id.with("max"), maximized, Tuning::SNAP).clamp(0., 1.);
     let unit = place.width() / (3. * BUTTON.x);
@@ -1024,7 +1181,8 @@ pub fn controls(ctx: &mut Context, w: &Window) {
     }
     #[cfg(windows)]
     {
-        let (b, k) = (if css::apple() { maximize_place(ctx) } else { button(ctx.screen, 1) }, ctx.pixels_per_point);
+        let b = if css::apple() { place_of(buttons(ctx, false), Action::Maximize) } else { strip_place(ctx.screen, Action::Maximize) };
+        let k = ctx.pixels_per_point;
         let px = |v: f32| (v * k).round() as i32;
         *MAXIMIZE.lock().unwrap_or_else(|e| e.into_inner()) =
             RECT { left: px(b.left()), top: px(b.top()), right: px(b.right()), bottom: px(b.bottom()) };
@@ -1033,7 +1191,7 @@ pub fn controls(ctx: &mut Context, w: &Window) {
         strip_apple(ctx, w.is_maximized(), cfg!(windows), w.has_focus())
     } else {
         LINE.set(None);
-        strip(ctx, w.is_maximized(), cfg!(windows))
+        strip(ctx, w.is_maximized(), cfg!(windows), w.has_focus())
     };
     let Some(action) = action else {
         return;
@@ -1127,7 +1285,7 @@ mod tests {
     /// Runs one frame of the strip without a GPU.
     fn frame_at(ctx: &mut Context, time: f64, maximized: bool, ev: &[E]) -> Option<Action> {
         ctx.begin_frame(vec2(800., 600.), 1., time, ev);
-        let action = strip(ctx, maximized, false);
+        let action = strip(ctx, maximized, false, true);
         if matches!(action, Some(Action::Move | Action::Resize(_))) {
             assert!(ctx.hand_off_press());
         }
@@ -1242,6 +1400,51 @@ mod tests {
     }
 
     #[test]
+    fn traffic_lights_work_at_either_end() {
+        for (left, order, xs) in [
+            (false, [Action::Minimize, Action::Maximize, Action::Close], [738., 758., 778.]),
+            (true, [Action::Close, Action::Minimize, Action::Maximize], [22., 42., 62.]),
+        ] {
+            set_style(true, left);
+            let mut c = Context::new();
+            frame_at(&mut c, 0., false, &[]);
+            for (n, (x, want)) in xs.into_iter().zip(order).enumerate() {
+                let t = 1. + n as f64;
+                frame_at(&mut c, t, false, &[E::PointerMoved(vec2(x, 20.))]);
+                frame_at(&mut c, t + 0.1, false, &[E::PointerDown]);
+                assert_eq!(frame_at(&mut c, t + 0.2, false, &[E::PointerUp]), Some(want), "left {left}");
+            }
+            // The rest of the strip moves the window, at the other end too.
+            let (lights, free) = if left { (40., 780.) } else { (780., 40.) };
+            assert_eq!(zone(vec2(lights, 20.), vec2(800., 600.), false), Zone::Controls);
+            assert_eq!(zone(vec2(free, 20.), vec2(800., 600.), false), Zone::Caption);
+        }
+        set_style(false, false);
+    }
+
+    #[test]
+    fn traffic_lights_in_the_line_reach_the_corner() {
+        AS_ELSEWHERE.set(true);
+        for (left, corner, maximize, beside) in [(false, 799., 758., 700.), (true, 1., 62., 90.)] {
+            set_style(true, left);
+            let mut c = Context::new();
+            for time in [0., 1.] {
+                c.begin_frame(vec2(800., 600.), 1., time, &[]);
+                strip_apple(&mut c, false, false, true);
+                c.end_frame();
+            }
+            let part = |x, y| LINE.with_borrow(|l| l.as_ref().map(|l| l.part(vec2(x, y))));
+            assert_eq!(part(corner, 1.), Some(Part::Taken));
+            assert_eq!(part(maximize, 30.), Some(Part::Maximize));
+            assert_eq!(part(beside, 30.), Some(Part::Caption));
+            let taken = if left { (LIGHTS, 0.) } else { (0., LIGHTS) };
+            assert_eq!((taken_left(&c, false), taken_right(&c, false)), taken);
+        }
+        set_style(false, false);
+        AS_ELSEWHERE.set(false);
+    }
+
+    #[test]
     fn a_widget_over_the_strip_wins() {
         let mut c = Context::new();
         for (t, ev) in [
@@ -1250,7 +1453,7 @@ mod tests {
             (1.1, vec![E::PointerMoved(vec2(320., 20.))]),
         ] {
             c.begin_frame(vec2(800., 600.), 1., t, &ev);
-            assert_eq!(strip(&mut c, false, false), None);
+            assert_eq!(strip(&mut c, false, false, true), None);
             let layer = c.layer(Id::new("menu"), Order::Popup);
             let r = rect(200., 10., 200., 200.);
             c.interact(Id::new("menu-item"), r, r, layer, Sense::Click);
@@ -1362,7 +1565,7 @@ mod tests {
     impl App for Demo {
         fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
             background(ctx, self.0, 0x8056fa);
-            strip(ctx, self.1, false);
+            strip(ctx, self.1, false, true);
         }
     }
 

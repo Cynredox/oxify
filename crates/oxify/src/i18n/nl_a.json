@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Vensterknoppen als verkeerslicht",
+ "Window button position": "Positie van vensterknoppen",
+ "Left|side": "Links",
+ "Right|side": "Rechts",
  "Checking playlist…": "Afspeellijst controleren…",
  "Add anyway": "Toch toevoegen",
  "Add “{track}” to “{playlist}” anyway?": "‘{track}’ toch aan ‘{playlist}’ toevoegen?",

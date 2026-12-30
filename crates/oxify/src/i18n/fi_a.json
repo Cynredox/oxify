@@ -1,4 +1,8 @@
 {
+ "Traffic light window buttons": "Liikennevalotyyliset ikkunapainikkeet",
+ "Window button position": "Ikkunan painikkeiden sijainti",
+ "Left|side": "Vasen",
+ "Right|side": "Oikea",
  "Checking playlist…": "Tarkistetaan soittolistaa…",
  "Add anyway": "Lisää silti",
  "Add “{track}” to “{playlist}” anyway?": "Lisätäänkö ”{track}” silti soittolistalle ”{playlist}”?",
