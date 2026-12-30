@@ -131,6 +131,7 @@ impl OfflinePlaylist {
             feed: None,
             made_for: String::new(),
             public: None,
+            mix: Default::default(),
         }
     }
 

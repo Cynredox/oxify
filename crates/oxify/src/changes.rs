@@ -174,6 +174,8 @@ impl Change {
                 }
             }
             Page::List(l) => {
+                // Spotify also counts entries that the track list leaves out.
+                let hidden = l.total_tracks.saturating_sub(l.tracks.len() as u64);
                 match self {
                     Like(t, true) => {
                         l.tracks.insert(0, t.clone());
@@ -221,7 +223,7 @@ impl Change {
                     }
                     _ => (),
                 }
-                l.total_tracks = l.tracks.len() as u64;
+                l.total_tracks = hidden.saturating_add(l.tracks.len() as u64);
                 l.total_ms = l.tracks.iter().map(|t| t.duration_ms).sum()
             }
             _ => (),
@@ -302,7 +304,6 @@ impl Desk {
                 self.likes.remove(&t.uri);
             }
         }
-        self.v.revision += 1;
         let membership = if let Save(i, value) = &c {
             Some((
                 i.uri.clone(),
@@ -443,12 +444,17 @@ mod tests {
         let mut p = Page::List(PlaylistPage {
             tracks: vec![t.clone(), t.clone(), t],
             uids: vec!["a".into(), "b".into(), "c".into()],
+            added_by: ["A", "B", "C"].map(|name| PlaylistMember {
+                name: name.into(),
+                ..Default::default()
+            }).to_vec(),
             ..Default::default()
         });
         Move("p".into(), "a".into(), Position::AfterUid("b".into())).preview(&mut p, false);
         Remove("p".into(), "c".into()).preview(&mut p, false);
         let Page::List(l) = p else { panic!() };
         assert_eq!(l.uids, ["b", "a"]);
+        assert_eq!(l.added_by.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["B", "A"]);
         assert_eq!(l.total_tracks, 2);
     }
 }

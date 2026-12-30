@@ -417,6 +417,28 @@ impl SpClient {
         self.api.get_json(&url).await
     }
 
+    /// GET /playlist/v2/playlist/{id}?format=json with the Mix lens requested.
+    ///
+    /// The `spotify-apply-lenses: auto` header is the one the desktop client
+    /// sends when it opens a playlist: the server applies the `mix` lens by
+    /// itself only when the playlist is mixed in Spotify, so the list attributes
+    /// (`mix`, `mix-type`, `has-custom-transitions`) and the per-item stored
+    /// `automix.auto_transition_recipe` values come back only for such playlists.
+    /// This is a plain playlist read with the account token; no playback or
+    /// Premium-only endpoint is involved, so free accounts use the same path.
+    pub async fn playlist_v2_mix_json(&self, playlist_id: &str) -> Result<Value, SpotifyError> {
+        let id = playlist_id
+            .strip_prefix("spotify:playlist:")
+            .unwrap_or(playlist_id);
+        let url = format!("{SPCLIENT_BASE}{PATH_PLAYLIST_V2}{id}?format=json");
+        self.api
+            .get_json_with_headers(
+                &url,
+                &[("Accept", "application/json"), ("spotify-apply-lenses", "auto")],
+            )
+            .await
+    }
+
     /// `[verified]` GET /playlist/v2/user/{username}/rootlist?format=json
     pub async fn rootlist_v2_json(&self, username: &str) -> Result<Value, SpotifyError> {
         let encoded = encode_segment(username);

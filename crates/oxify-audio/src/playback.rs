@@ -415,6 +415,7 @@ struct Mix {
     channels: usize,
     song: Arc<Song>,
     next: Option<Next>,
+    gapless: Option<Arc<Song>>,
     /// Counts the times a blend handed over to the incoming song.
     handovers: u64,
     /// Counts the seeks.
@@ -425,7 +426,7 @@ struct Mix {
 }
 impl Mix {
     fn new(song: Arc<Song>, channels: usize) -> Self {
-        Self { channels, song, next: None, handovers: 0, cuts: 0, edits: 0, reset_filters: false }
+        Self { channels, song, next: None, gapless: None, handovers: 0, cuts: 0, edits: 0, reset_filters: false }
     }
     fn is_mixing(&self) -> bool {
         self.next.as_ref().is_some_and(|next| next.at > 0)
@@ -443,9 +444,26 @@ impl Mix {
         self.status().0
     }
 
+    fn gapless_ready(&self) -> bool {
+        self.next.is_none()
+            && self.gapless.as_ref().is_some_and(|next| {
+                next.queue
+                    .lock()
+                    .is_ok_and(|nq| nq.error.is_none() && !nq.samples.is_empty())
+            })
+    }
+
     fn status(&self) -> (u64, bool) {
         self.shown().queue.lock().map_or((0, false), |q| {
-            (q.tempo.position(q.played) as u64, !self.is_mixing() && q.eof && q.samples.is_empty())
+            let pos = q.tempo.position(q.played) as u64;
+            let ended = !self.is_mixing() && q.eof && q.samples.is_empty();
+            let over = if ended && q.error.is_none() {
+                drop(q);
+                !self.gapless_ready()
+            } else {
+                ended
+            };
+            (pos, over)
         })
     }
     /// Writes what comes next. Returns less than asked when a decoder is late or the music is over.
@@ -520,6 +538,14 @@ impl Mix {
             }
             let got = self.song.take(&mut q, &mut out[..count], channels);
             if got == 0 {
+                if q.eof && q.error.is_none() && q.samples.is_empty() && self.gapless_ready() {
+                    drop(q);
+                    if let Some(next_song) = self.gapless.take() {
+                        std::mem::replace(&mut self.song, next_song).stop();
+                        self.handovers += 1;
+                        continue;
+                    }
+                }
                 break;
             }
             if q.gain != 1. || q.level != 1. {
@@ -663,6 +689,9 @@ impl Drop for StreamInner {
             mix.song.stop();
             if let Some(next) = &mix.next {
                 next.song.stop();
+            }
+            if let Some(gapless) = &mix.gapless {
+                gapless.stop();
             }
         }
     }
@@ -1468,10 +1497,38 @@ impl Player {
         let old_phrase = q.phrase.replace(phrase);
         drop(q);
         let old = mix.next.replace(next);
+        let old_gapless = mix.gapless.take();
         drop(mix);
         drop(old_phrase);
         if let Some(old) = old {
             old.song.stop();
+        }
+        if let Some(g) = old_gapless {
+            g.stop();
+        }
+        let out_rate = s.out_rate;
+        thread::spawn(move || run_stream_producer(reader, song, out_rate, channels as u16));
+        true
+    }
+
+    /// Queues the next song to begin on the very next sample after the current song ends,
+    /// inside the same output stream with zero gap. Replaces any previously queued gapless song.
+    pub fn queue_gapless(&self, reader: StreamDecoder, duration_ms: u64) -> bool {
+        let PlayerInner::Stream(s) = &self.inner else { return false };
+        if reader.rate > s.out_rate * 5 / 4 {
+            return false;
+        }
+        let duration_ms = if duration_ms == 0 { reader.duration_ms } else { duration_ms };
+        let Ok(mut mix) = s.shared.mix.lock() else { return false };
+        if mix.is_mixing() || mix.next.is_some() {
+            return false;
+        }
+        let song = Arc::new(Song::of(&reader, s.out_rate, mix.channels, duration_ms));
+        let old = mix.gapless.replace(song.clone());
+        let channels = mix.channels;
+        drop(mix);
+        if let Some(old) = old {
+            old.stop();
         }
         let out_rate = s.out_rate;
         thread::spawn(move || run_stream_producer(reader, song, out_rate, channels as u16));
@@ -1549,7 +1606,12 @@ impl Player {
     pub fn transpose(&self, now: f32, next: f32) {
         let PlayerInner::Stream(s) = &self.inner else { return };
         let Ok(mix) = s.shared.mix.lock() else { return };
-        let coming = mix.next.as_ref().filter(|n| n.at == 0).map(|n| (&n.song, next));
+        let coming = mix
+            .next
+            .as_ref()
+            .filter(|n| n.at == 0)
+            .map(|n| (&n.song, next))
+            .or_else(|| mix.gapless.as_ref().map(|g| (g, next)));
         for (song, shift) in std::iter::once((mix.shown(), now)).chain(coming) {
             if let Ok(mut q) = song.queue.lock() {
                 q.retune(shift.clamp(-crate::MAX_SHIFT, crate::MAX_SHIFT));
@@ -1565,8 +1627,14 @@ impl Player {
         if let Ok(mut q) = mix.shown().queue.lock() {
             q.gain = now
         }
-        if let Some(next_song) = mix.next.as_ref().filter(|n| n.at == 0) {
-            if let Ok(mut q) = next_song.song.queue.lock() {
+        if let Some(next_song) = mix
+            .next
+            .as_ref()
+            .filter(|n| n.at == 0)
+            .map(|n| &n.song)
+            .or(mix.gapless.as_ref())
+        {
+            if let Ok(mut q) = next_song.queue.lock() {
                 (q.gain, q.level) = (next, next)
             }
         }
@@ -1581,6 +1649,9 @@ impl Player {
             if let Ok(mut q) = mix.song.queue.lock() {
                 q.phrase = None;
             }
+        }
+        if let Some(gapless) = mix.gapless.take() {
+            gapless.stop();
         }
         mix.next.is_none()
     }
@@ -2053,6 +2124,41 @@ mod blends {
         after(title, 70, || {});
         assert!(!out.take_handover() && !out.is_mixing());
         assert!((heard(title).last().unwrap() - 0.4).abs() < 0.03);
+    }
+
+    #[test]
+    fn gapless_handover_joins_songs_with_zero_silent_samples() {
+        let title = "gapless zero";
+        let tone = |v: f32, ms: u32| wav(RATE, 1, (0..RATE * ms / 1000).map(move |_| v));
+        let out = Player::play_decoder(tone(0.5, 500), 500, None, Default::default(), 1., title).unwrap();
+        assert!(out.queue_gapless(tone(0.8, 2000), 2000));
+        wait("gapless handover", || out.take_handover());
+        after(title, 150, || {});
+        assert!(!out.is_mixing());
+        assert!(!out.is_finished());
+        let tape = heard(title);
+        let ramp = (RATE * 150 / 1000) as usize;
+        assert!(tape.len() > ramp + 1000);
+        assert!(
+            tape[ramp..].iter().all(|&x| x > 0.45),
+            "expected zero silent gap after initial ramp"
+        );
+        assert!(
+            (*tape.last().unwrap() - 0.8).abs() < 0.03,
+            "last frame: {:?}",
+            tape.last()
+        );
+    }
+
+    #[test]
+    fn gapless_drop_next_cancels_queued_song() {
+        let title = "gapless drop";
+        let tone = |v: f32, ms: u32| wav(RATE, 1, (0..RATE * ms / 1000).map(move |_| v));
+        let out = Player::play_decoder(tone(0.5, 300), 300, None, Default::default(), 1., title).unwrap();
+        assert!(out.queue_gapless(tone(0.8, 500), 500));
+        assert!(out.drop_next());
+        wait("finished without gapless", || out.is_finished());
+        assert!(!out.take_handover());
     }
 
     #[test]

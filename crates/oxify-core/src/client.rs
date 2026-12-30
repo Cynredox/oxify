@@ -138,6 +138,16 @@ impl ApiClient {
         decode_bytes(resp).await
     }
 
+    /// Authenticated GET with caller-provided headers, decoded as JSON.
+    pub async fn get_json_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Value, SpotifyError> {
+        let bytes = self.get_with_headers(url, headers).await?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
     pub async fn post_json(&self, url: &str, body: &Value) -> Result<Value, SpotifyError> {
         let resp = self
             .send_auth(|token| {

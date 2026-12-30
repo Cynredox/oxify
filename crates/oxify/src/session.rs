@@ -316,22 +316,10 @@ impl Desk {
     }
     pub fn new(s: AuthSession) -> Self {
         let mut prefs = user_data::load_preferences();
-        let mut extra: Extras = match user_data::read_settings(&extras_path()) {
-            Some(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(extra) => extra,
-                Err(_) => {
-                    let _ = std::fs::write(extras_path().with_extension("json.bak"), &bytes);
-                    Extras {
-                        lyric_size: 1,
-                        ..Default::default()
-                    }
-                }
-            },
-            None => Extras {
-                lyric_size: 1,
-                ..Default::default()
-            },
-        };
+        let mut extra: Extras = user_data::read_json_settings(&extras_path()).unwrap_or_else(|| Extras {
+            lyric_size: 1,
+            ..Default::default()
+        });
         if user_data::OWN_NAME.is_some() {
             extra.skin.get_or_insert(Skin::Apple);
         }
@@ -1523,7 +1511,7 @@ impl Desk {
                             (u.starts_with("spotify:track:") || u.starts_with("spotify:episode:"))
                                 && !self.v.remote_tracks.contains_key(u)
                                 && !self.v.connect_fetching.contains(u)
-                                && !self.v.connect_skipped.contains(u)
+                                && self.v.connect_track_due(u, ctx.time)
                         })
                         .collect();
                     if !uris.is_empty() && ctx.time - self.v.connect_fetch_at >= 0.8 {
@@ -1580,20 +1568,9 @@ impl Desk {
         }
     }
     pub fn check_saved(&mut self, u: &str) {
-        if self.v.membership.contains_key(u) || self.pending.is_some() {
-            return;
+        if self.v.begin_membership(u) {
+            self.jobs.check_saved(u.into());
         }
-        self.v.membership.insert(u.into(), self.saved(u));
-        let j = self.jobs.clone();
-        let rev = self.v.revision;
-        let u = u.to_string();
-        tokio::spawn(async move {
-            if let Ok(data) = actions::are_in_library(&j.api, std::slice::from_ref(&u)).await {
-                if let Some((_, saved)) = data.first() {
-                    j.send(Event::Saved(u, rev, *saved))
-                }
-            }
-        });
     }
     pub fn scan(&mut self) {
         if !self.v.scanning {
@@ -2095,11 +2072,7 @@ impl Desk {
                         self.set_dj_access(allowed);
                     }
                 }
-                Event::Saved(u, rev, value) => {
-                    if rev == self.v.revision {
-                        self.v.membership.insert(u, value);
-                    }
-                }
+                Event::Saved(u, value) => self.v.finish_membership(u, value),
                 Event::SearchMore(r, group, offset, result) => {
                     let key = (r, group);
                     self.v.search_loading.remove(&key);
@@ -2212,6 +2185,9 @@ impl Desk {
                             let mut p = p;
                             if !self.extra.playlist_covers.is_empty() {
                                 apply_playlist_covers(Arc::make_mut(&mut p), &self.extra.playlist_covers);
+                            }
+                            if let Page::List(l) = p.as_ref() {
+                                self.take_playlist_mix(&l.uri, &l.mix);
                             }
                             let facets = if let Page::Home(h) = p.as_ref() {
                                 h.chips
@@ -2377,9 +2353,7 @@ impl Desk {
                 }
                 Event::LibraryFolder(folder, request, result) => {
                     if let Some(menus::Submenu::Pick(pick)) = self.v.submenu.as_mut() {
-                        if pick.request == request
-                            && pick.folder.as_ref().is_some_and(|f| f.uri == folder)
-                        {
+                        if pick.expects(&folder, request) {
                             pick.loading = false;
                             match result {
                                 Ok(items) => {
@@ -2429,13 +2403,9 @@ impl Desk {
                 Event::ConnectTracks(requested, tracks) => {
                     self.v.connect_fetching.clear();
                     for track in tracks {
-                        self.v.remote_tracks.insert(track.uri.clone(), track);
+                        self.v.record_connect_track(track);
                     }
-                    for uri in requested {
-                        if !self.v.remote_tracks.contains_key(&uri) {
-                            self.v.connect_skipped.insert(uri);
-                        }
-                    }
+                    self.v.retry_missing_tracks(requested, ctx.time);
                     if self.v.remote_tracks.len() > 400 {
                         let playing = self.v.connect.cluster.as_ref().map(|c| &c.player);
                         let near: HashSet<_> = playing.into_iter().flat_map(|p| p.next.iter().chain([&p.track])).map(|t| &t.uri).collect();

@@ -1,7 +1,7 @@
 //! Mix: songs of a playlist go over into each other in time. What the listener chooses is kept on
 //! this computer, by playlist and pair of songs; tempo, key and beats come from Spotify.
 use super::*;
-use oxify_core::mix::{plan, Beatmatch, FxStyle, Grid, LoopStyle, Preset, Song, Tempo, Transition};
+use oxify_core::mix::{plan, Beatmatch, FxStyle, Grid, LoopStyle, PlaylistMix, Preset, Song, Tempo, Transition};
 use oxify_player::{Blend, Curve, EqBlend, UpcomingSource};
 
 /// Height a transition takes under its song.
@@ -316,6 +316,36 @@ impl Desk {
         }
         self.save()
     }
+    /// Takes the Mix a playlist has on Spotify when its page loads. A mixed playlist turns Mix
+    /// on the first time this computer sees it; every stored transition is kept for its pair
+    /// instead of making a new one here. Transitions saved here are left as they are.
+    pub(crate) fn take_playlist_mix(&mut self, list: &str, mix: &PlaylistMix) {
+        if !mix.mixed && mix.transitions.is_empty() {
+            return;
+        }
+        let fresh = !self.extra.mixes.contains_key(list);
+        let mut changed = false;
+        if mix.mixed && fresh {
+            self.extra.mixes.entry(list.to_string()).or_default().on = true;
+            // Mixed playlists play in their own order, as Spotify does when Mix is turned on.
+            self.player.set_shuffle(false);
+            if !list.starts_with("spotify:album:") {
+                self.extra.playlist_sort.insert(list.to_string(), PlaylistSortSetting::new(PlaylistSort::Custom));
+            }
+            changed = true;
+        }
+        let entry = self.extra.mixes.entry(list.to_string()).or_default();
+        for (from, to, transition) in &mix.transitions {
+            let key = pair(from, to);
+            if !entry.pairs.contains_key(&key) {
+                entry.pairs.insert(key, *transition);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save();
+        }
+    }
     pub fn tempo(&self, uri: &str) -> Option<&Tempo> {
         self.mixer.tempos.get(uri)
     }
@@ -579,6 +609,8 @@ impl Desk {
             effect: FxStyle::None,
             looping: LoopStyle::None,
             beatmatch: Beatmatch::Auto,
+            overlap_ms: None,
+            speed: None,
         }
     }
     /// Plays the last seconds before the transition, and then it.

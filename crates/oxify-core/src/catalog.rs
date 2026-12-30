@@ -1,5 +1,6 @@
 //! Data models and JSON parsers for Spotify GraphQL / spclient responses.
 
+use crate::mix::{parse_playlist_mix, PlaylistMix};
 use crate::proto::{first_bytes, first_varint, parse_fields, Field};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -380,6 +381,9 @@ pub struct PlaylistPage {
     /// Whether everybody can see it, when that is known.
     #[serde(default)]
     pub public: Option<bool>,
+    /// Mix settings stored in Spotify for this playlist, and its stored transitions.
+    #[serde(skip)]
+    pub mix: PlaylistMix,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1748,6 +1752,7 @@ pub fn parse_playlist_page(v: &Value, uri: &str) -> PlaylistPage {
         feed: None,
         made_for: String::new(),
         public: None,
+        mix: PlaylistMix::default(),
     }
 }
 
@@ -2689,7 +2694,21 @@ pub async fn load_artist_first_year(
     min_year(v.pointer("/data/artistUnion/discography/all").unwrap_or(&v))
 }
 
-async fn fetch_tracks_concurrent(api: &ApiClient, uris: &[String]) -> Vec<Track> {
+fn track_lookup(v: &Value, uri: &str) -> Option<Track> {
+    crate::pathfinder::ensure_no_errors(v).ok()?;
+    let data = v.pointer("/data/trackUnion")?;
+    // parse_track supplies a title and assumes playability for missing fields.
+    if data.get("name").and_then(Value::as_str).is_none()
+        && data.pointer("/playability/playable").and_then(Value::as_bool) != Some(false)
+    {
+        return None;
+    }
+    Some(parse_track(data, uri))
+}
+
+/// One result per requested URI in order. A failed request has no result,
+/// while a track Spotify marks as unplayable still has metadata.
+pub async fn load_track_results(api: &ApiClient, uris: &[String]) -> Vec<Option<Track>> {
     let mut tracks: Vec<Option<Track>> = Vec::with_capacity(uris.len());
     for chunk in uris.chunks(12) {
         let mut handles = Vec::new();
@@ -2698,13 +2717,7 @@ async fn fetch_tracks_concurrent(api: &ApiClient, uris: &[String]) -> Vec<Track>
             let uri2 = u.clone();
             handles.push(tokio::spawn(async move {
                 let pf = Pathfinder::new(api2);
-                let res = match pf.get_track(&uri2).await {
-                    Ok(v) => {
-                        let t = v.pointer("/data/trackUnion").unwrap_or(&v);
-                        Some(parse_track(t, &uri2))
-                    }
-                    Err(_) => None,
-                };
+                let res = pf.get_track(&uri2).await.ok().and_then(|v| track_lookup(&v, &uri2));
                 (i, res)
             }));
         }
@@ -2721,6 +2734,11 @@ async fn fetch_tracks_concurrent(api: &ApiClient, uris: &[String]) -> Vec<Track>
         }
     }
     tracks
+}
+
+async fn fetch_tracks_concurrent(api: &ApiClient, uris: &[String]) -> Vec<Track> {
+    load_track_results(api, uris)
+        .await
         .into_iter()
         .enumerate()
         .map(|(i, t)| {
@@ -2864,6 +2882,7 @@ fn graphql_playlist_meta(pl: &Value, uri: &str) -> PlaylistPage {
         feed: crate::feed::link(pl),
         made_for: made_for(pl),
         public: is_public(pl),
+        mix: PlaylistMix::default(),
     }
 }
 
@@ -3051,6 +3070,19 @@ pub async fn load_liked_songs_for(
         return Ok(page);
     }
     load_playlist_for(sp, api, COLLECTION_TRACKS_URI, viewer).await
+}
+
+/// Mix settings stored in Spotify for a playlist. Not being able to read them leaves the playlist
+/// load intact: Mix is then only what this computer has saved. The read is available to free and
+/// Premium accounts alike, like the plain playlist read it extends.
+async fn playlist_mix_of(sp: &SpClient, uri: &str) -> PlaylistMix {
+    if !uri.starts_with("spotify:playlist:") {
+        return PlaylistMix::default();
+    }
+    match sp.playlist_v2_mix_json(playlist_id_from_uri(uri)).await {
+        Ok(v) => parse_playlist_mix(&v),
+        Err(_) => PlaylistMix::default(),
+    }
 }
 
 /// Like [`load_playlist`], but maps the owner field to `"You"` when it matches
@@ -4398,6 +4430,20 @@ mod tests {
         assert_eq!(cards[0].art.pick(300).as_deref(), Some("https://img/artist"));
         assert_eq!(cards[1].uri, COLLECTION_TRACKS_URI);
         assert_eq!(cards[1].title, "Liked Songs");
+    }
+
+    #[test]
+    fn failed_track_lookups_do_not_become_playable_placeholders() {
+        let uri = "spotify:track:example";
+        let error = json!({"errors":[{"message":"temporary failure"}],"data":{"trackUnion":null}});
+        assert!(track_lookup(&error, uri).is_none());
+        for data in [json!(null), json!({})] {
+            assert!(track_lookup(&json!({"data":{"trackUnion":data}}), uri).is_none());
+        }
+        let blocked = json!({"data":{"trackUnion":{"playability":{"playable":false}}}});
+        assert!(!track_lookup(&blocked, uri).unwrap().playable);
+        let song = json!({"data":{"trackUnion":{"name":"Song"}}});
+        assert_eq!(track_lookup(&song, uri).unwrap().title, "Song");
     }
 
     #[test]
