@@ -632,7 +632,14 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("oxify-local-cover-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.canonicalize().unwrap().join("Someone - Something.wav");
+        let canonical = dir.canonicalize().unwrap();
+        #[cfg(windows)]
+        let canonical = canonical
+            .to_str()
+            .and_then(|s| s.strip_prefix(r"\\?\"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or(canonical);
+        let path = canonical.join("Someone - Something.wav");
         fs::write(&path, &wav).unwrap();
 
         let file = local_file_from_path(&path, None, &HashSet::new());
