@@ -56,6 +56,7 @@ pub enum Event {
     Scanned(bool),
     /// The songs of these folders and files are off the list.
     Forgotten(Vec<String>),
+    LocalStats(HashMap<String, oxify_core::local_foryou::Stat>),
     Cache(Option<u64>, Option<u64>),
     ArtistYear(String, Option<u32>),
     DjAccess(Option<bool>),
@@ -540,6 +541,15 @@ impl Jobs {
             let paths: Vec<_> = dirs.into_iter().map(PathBuf::from).collect();
             let done = local_files::scan_and_register(&paths);
             j.send(Event::Scanned(done.is_ok_and(|(_, missed)| missed.is_none())));
+        });
+    }
+    pub fn load_local_stats(&self) {
+        let j = self.clone();
+        tokio::task::spawn_blocking(move || j.send(Event::LocalStats(oxify_core::local_foryou::load_stats())));
+    }
+    pub fn save_local_stats(&self, stats: HashMap<String, oxify_core::local_foryou::Stat>) {
+        tokio::task::spawn_blocking(move || {
+            let _ = oxify_core::local_foryou::save_stats(&stats);
         });
     }
     pub fn pick_folder(&self) {

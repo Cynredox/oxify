@@ -1361,20 +1361,31 @@ impl Desk {
     pub fn files(&mut self, ui: &mut Ui, ts: &[Track]) {
         ui.spacing = 0.;
         // The Music version begins with the downloads.
-        let order = if css::apple() { [1, 0] } else { [0, 1] };
-        let names = [tr("Local files"), tr("Downloads")];
-        let tab = self.v.files_tab.min(1) as usize;
+        let order = if css::apple() { [1, 0, 2] } else { [0, 1, 2] };
+        let names = [tr("Local files"), tr("Downloads"), tr("For you")];
+        let tab = self.v.files_tab.min(2) as usize;
         page_title(ui, names[tab]);
         let labels = order.map(|n: usize| names[n]);
         let mut current = order.iter().position(|n| *n == tab).unwrap_or(0);
-        if ui.add(Segmented::new(&mut current, &labels).width(ui.available_width().min(280.))).changed() {
-            self.v.files_tab = order[current.min(1)] as u8;
+        if ui.add(Segmented::new(&mut current, &labels).width(ui.available_width().min(360.))).changed() {
+            self.v.files_tab = order[current.min(2)] as u8;
+            self.v.local_mix = None;
         }
         ui.space(14.);
-        if self.v.files_tab == 1 {
-            self.downloads_page(ui);
-            return;
+        match self.v.files_tab {
+            1 => {
+                self.downloads_page(ui);
+            }
+            2 => {
+                self.local_for_you(ui, ts);
+            }
+            _ => {
+                self.local_files_page(ui, ts);
+            }
         }
+    }
+
+    fn local_files_page(&mut self, ui: &mut Ui, ts: &[Track]) {
         let folders = self.prefs.local_folders.clone();
         if folders.is_empty() && self.prefs.local_files.is_empty() && ts.is_empty() {
             if state(ui, Icon::Folder, tr("No music folders yet"), tr("Add one or drop it here: MP3, M4A, AAC, FLAC, Ogg, WAV"), Some((tr("Add folder"), Icon::Plus))) && self.can_pick(ui.ctx) {
@@ -1439,6 +1450,117 @@ impl Desk {
             self.rows(ui, Rows { name: tr("Local files"), uri: LOCAL, tracks: songs, order: None, own: None, limit: usize::MAX, art: ui.available_width() >= pages::TIGHT })
         }
     }
+    fn local_mix_title(kind: &oxify_core::local_foryou::MixKind) -> String {
+        match kind {
+            oxify_core::local_foryou::MixKind::OnRepeat => tr("On Repeat").to_string(),
+            oxify_core::local_foryou::MixKind::BecausePlayed { title } => tf("Because you played {title} so much", &[("title", title)]),
+            oxify_core::local_foryou::MixKind::LastSession => tr("Last Session Mix").to_string(),
+            oxify_core::local_foryou::MixKind::HeardALot { artist } => tf("Heard a lot: {artist}", &[("artist", artist)]),
+            oxify_core::local_foryou::MixKind::ArtistMix { artist } => tf("{artist} Mix", &[("artist", artist)]),
+            oxify_core::local_foryou::MixKind::FreshPicks => tr("Fresh Picks").to_string(),
+            oxify_core::local_foryou::MixKind::ShortAndSweet => tr("Short & Sweet").to_string(),
+            oxify_core::local_foryou::MixKind::LongListens => tr("Long Listens").to_string(),
+            oxify_core::local_foryou::MixKind::Shuffle => tr("Shuffle Mix").to_string(),
+        }
+    }
+
+    fn local_mix_line(artists: &[String], more: bool) -> String {
+        let line = artists.join(", ");
+        if more {
+            if line.is_empty() { tr("and more").to_string() } else { tf("{artists} and more", &[("artists", &line)]) }
+        } else {
+            line
+        }
+    }
+
+    fn local_mix_source(name: &str) -> String {
+        format!("oxify:local-mix:{name}")
+    }
+
+    fn local_for_you(&mut self, ui: &mut Ui, ts: &[Track]) {
+        let day = oxify_core::local_foryou::now() / 86_400;
+        let mixes = oxify_core::local_foryou::build(ts, &self.local_stats, day);
+        if let Some(name) = self.v.local_mix.clone() {
+            let Some(mix) = mixes.iter().find(|m| m.key() == name) else {
+                self.v.local_mix = None;
+                ui.ctx.request_repaint();
+                return;
+            };
+            let title = Self::local_mix_title(&mix.kind);
+            let line = Self::local_mix_line(&mix.artists, mix.more_artists);
+            let songs: Vec<Track> = mix.songs.iter().filter_map(|&i| ts.get(i).cloned()).collect();
+            let source = Self::local_mix_source(&mix.key());
+            let a = row(ui, 36.);
+            if icon(ui, "local-mix-back", sub(a, 0., 0., 36., 36.), Icon::ChevronLeft, tr("Back"), false) {
+                self.v.local_mix = None;
+                ui.ctx.request_repaint();
+                return;
+            }
+            ui.space(8.);
+            ui.horizontal(|ui| {
+                let cover = 120.0f32.min(ui.available_width() * 0.35).max(88.);
+                let art = songs.first().map(|t| t.art.clone()).unwrap_or_default();
+                self.cover(ui, rect(ui.next_pos().x, ui.next_pos().y, cover, cover), &art, false, Icon::Music);
+                ui.allocate(vec2(cover, cover));
+                ui.space(16.);
+                ui.vertical((ui.available_width() - 8.).max(120.), |ui| {
+                    ui.spacing = 6.;
+                    ui.styled_text(&title, TextStyle::new(28.).weight(Weight::Bold), WHITE);
+                    if !line.is_empty() {
+                        ui.styled_text(&line, TextStyle::new(14.), MUTED);
+                    }
+                    ui.space(8.);
+                    let label = tr("Play");
+                    let bw = ui.ctx.measure(label, 14., Weight::Semibold).x + 58.;
+                    let r = row(ui, 38.);
+                    if pill(ui, "local-mix-play", sub(r, 0., 0., bw.max(120.), 38.), label, Some(Icon::Play), true) && !songs.is_empty() {
+                        self.play_index(&title, &source, &songs, 0, ui.ctx.time);
+                    }
+                });
+            });
+            ui.space(16.);
+            self.rows(ui, Rows { name: &title, uri: &source, tracks: &songs, order: None, own: None, limit: usize::MAX, art: ui.available_width() >= pages::TIGHT });
+            return;
+        }
+        if mixes.is_empty() {
+            state(ui, Icon::Music, tr("Nothing to mix yet"), tr("Play a few songs. Oxify learns what you finish and what you skip."), None);
+            return;
+        }
+        let w = ui.available_width();
+        let gap = 14.0f32;
+        let cols = (((w + gap) / (176. + gap)).floor() as usize).clamp(1, 8);
+        let tile = ((w + gap) / cols as f32 - gap).max(120.);
+        let mut chosen: Option<String> = None;
+        for (i, a) in cells(ui, mixes.len(), cols, vec2(gap, gap), tile + 44.) {
+            let m = &mixes[i];
+            let title = Self::local_mix_title(&m.kind);
+            let line = Self::local_mix_line(&m.artists, m.more_artists);
+            let b = sub(a, 0., 0., tile, tile + 44.);
+            let (hit_area, h) = hit(ui, ("local-mix", i), b, &title);
+            let grow = h * 4.;
+            let cover = rect(b.left() - grow, b.top() - grow, tile + grow * 2., tile + grow * 2.);
+            let art = ts.get(m.songs[0]).map(|t| &t.art);
+            if let Some(art) = art {
+                self.cover(ui, cover, art, false, Icon::Music);
+            } else {
+                ui.painter().fill(cover, 14., Color::white(0.06));
+                ui.painter().icon(vec2(cover.center().x, cover.center().y), 28., Icon::Music, muted_color());
+            }
+            let style = TextStyle::new(13.).weight(Weight::Bold);
+            let words = fitted(ui, &title, &style, tile - 4.).map(|s| s.as_ref().clone()).unwrap_or(title.clone());
+            text(ui, sub(b, 2., tile + 6., tile - 4., 18.), &words, 13., Weight::Bold, WHITE);
+            let line_fit = fitted(ui, &line, &TextStyle::new(12.5), tile - 4.).map(|s| s.as_ref().clone()).unwrap_or(line.clone());
+            text(ui, sub(b, 2., tile + 24., tile - 4., 18.), &line_fit, 12.5, Weight::Regular, MUTED);
+            if hit_area.clicked() {
+                chosen = Some(m.key());
+            }
+        }
+        if let Some(name) = chosen {
+            self.v.local_mix = Some(name);
+            ui.ctx.request_repaint();
+        }
+    }
+
     pub fn downloads_page(&mut self, ui: &mut Ui) {
         ui.spacing = 0.;
         let songs = self.downloads.track_count();

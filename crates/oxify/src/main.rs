@@ -991,6 +991,8 @@ struct Desk {
     themes: themes::Themes,
     updater: updater::Updater,
     news: Option<updater::News>,
+    local_stats: HashMap<String, oxify_core::local_foryou::Stat>,
+    local_tracker: oxify_core::local_foryou::Tracker,
     v: View,
     look: Look,
     #[cfg(feature = "lab")]

@@ -2077,7 +2077,8 @@ impl Desk {
         let uri = self.audio.context_uri.clone();
         if uri == LOCAL || uri == "oxify:downloads" || uri.is_empty() && local_files::is_local_uri(&t.uri) {
             self.go(Route::Files);
-            self.v.files_tab = (uri == "oxify:downloads") as u8
+            self.v.files_tab = (uri == "oxify:downloads") as u8;
+            self.v.local_mix = None;
         } else if oxify_core::dj::is_uri(&uri) || Route::link(&uri).is_some() {
             self.open(ctx, &uri)
         } else if let Some(al) = t.album.as_ref().filter(|al| !al.uri.is_empty()) {

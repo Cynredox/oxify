@@ -14,6 +14,7 @@ pub mod error;
 pub mod export_audio;
 pub mod feed;
 pub mod local_files;
+pub mod local_foryou;
 pub mod login;
 pub mod loudness;
 pub mod lyrics;

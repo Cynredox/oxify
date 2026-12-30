@@ -486,6 +486,8 @@ impl Desk {
             themes: Default::default(),
             updater: Default::default(),
             news: if user_data::OWN_NAME.is_none() { updater::News::startup() } else { None },
+            local_stats: Default::default(),
+            local_tracker: Default::default(),
             v: View::default(),
             #[cfg(not(feature = "lab"))]
             look: Look::of(skin, &glass),
@@ -551,6 +553,7 @@ impl Desk {
         if user_data::OWN_NAME.is_none() {
             d.updater.check(false)
         }
+        d.jobs.load_local_stats();
         d
     }
     pub fn history_items(&self) -> Vec<RecentItem> {
@@ -814,6 +817,7 @@ impl Desk {
             if css::apple() {
                 self.v.files_tab = 1
             }
+            self.v.local_mix = None;
         }
         self.v.search_history_open = false;
         self.v.suggest_open = false;
@@ -1090,6 +1094,19 @@ impl Desk {
             self.v.library_played.insert(self.v.library_last.clone(), iso(now_ms()));
             self.mark_played()
         }
+    }
+    fn observe_local(&mut self) {
+        let uri = self.local.now_playing.as_ref().map(|t| t.uri.as_str());
+        let Some(ended) = self.local_tracker.observe(uri, self.local.position_ms, self.local.duration_ms) else {
+            return;
+        };
+        let changed = oxify_core::local_foryou::record(
+            &mut self.local_stats,
+            &ended,
+            oxify_core::local_foryou::now(),
+        );
+        let _ = changed;
+        self.jobs.save_local_stats(self.local_stats.clone());
     }
     /// Spotify may not know yet what has just played, so every load of the library is told again.
     fn mark_played(&mut self) {
@@ -2089,6 +2106,7 @@ impl Desk {
         self.touch_library();
         self.remember_played();
         self.remember_heard();
+        self.observe_local();
         self.dj_tick(ctx);
         self.friends_tick(ctx);
         self.sleep_poll(Some(ctx));
@@ -2371,6 +2389,9 @@ impl Desk {
                             tr("Scan failed. Check your music folders."),
                         )
                     }
+                }
+                Event::LocalStats(stats) => {
+                    self.local_stats = stats;
                 }
                 Event::Cache(b, downloads) => {
                     self.v.cache_bytes = b;

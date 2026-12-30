@@ -1151,8 +1151,10 @@ pub struct View {
     pub key_menu: transpose::SongMenu,
     pub tempo_menu: transpose::SongMenu,
     pub local_filter: String,
-    /// What the page of files shows: 0 is what lies on this computer, and 1 the downloads.
+    /// What the page of files shows: 0 is what lies on this computer, 1 the downloads, 2 For you.
     pub files_tab: u8,
+    /// The local mix opened from the For you tab, by its stable key.
+    pub local_mix: Option<String>,
     pub pane: Pane,
     pub last_pane: Pane,
     /// The pane that was closed is gone in the next frame, without its motion.
