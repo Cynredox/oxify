@@ -12,6 +12,12 @@ pub enum Change {
     Public(String, bool),
     Delete(String),
     Add(String, Arc<[Track]>),
+    Lists {
+        track: Track,
+        liked: Option<bool>,
+        add: Vec<(String, String)>,
+        remove: Vec<String>,
+    },
     Remove(String, String),
     Move(String, String, Position),
     Place(String, Root),
@@ -42,7 +48,7 @@ impl Change {
             Pin(_, false) => tr("Unpinned"),
             Create(_, true) => tr("Folder created"),
             Create(_, false) => tr("Playlist created"),
-            Edit(..) => tr("Changes saved"),
+            Edit(..) | Lists { .. } => tr("Changes saved"),
             Public(_, true) => tr("Made public"),
             Public(_, false) => tr("Made private"),
             Delete(_) => tr("Removed from library"),
@@ -104,6 +110,33 @@ impl Change {
                     actions::add_to_playlist(a, &u, part, Position::Bottom, None).await?
                 }
             }
+            Lists { track, liked, add, remove } => {
+                match liked {
+                    Some(true) => actions::like_tracks(a, &[track.uri.clone()]).await?,
+                    Some(false) => actions::unlike_tracks(a, &[track.uri.clone()]).await?,
+                    None => (),
+                }
+                for (u, _) in add {
+                    actions::add_to_playlist(a, &u, &[track.uri.clone()], Position::Bottom, None).await?
+                }
+                for u in remove {
+                    let page = load_playlist_for(&SpClient::new(a.clone()), a, &u, Some(user)).await?;
+                    let ids: Vec<String> = page
+                        .tracks
+                        .iter()
+                        .zip(&page.uids)
+                        .filter(|(t, id)| t.uri == track.uri && !id.is_empty())
+                        .map(|(_, id)| id.clone())
+                        .collect();
+                    if ids.is_empty() {
+                        return Err(SpotifyError::Status {
+                            status: 0,
+                            body: "the song has no row to remove".into(),
+                        });
+                    }
+                    actions::remove_from_playlist(a, &u, &ids).await?
+                }
+            }
             Remove(u, id) => actions::remove_from_playlist(a, &u, &[id]).await?,
             Move(u, id, pos) => actions::move_playlist_items(a, &u, &[id], pos).await?,
             Place(u, pos) => actions::move_in_rootlist(a, user, &[u], pos).await?,
@@ -114,6 +147,10 @@ impl Change {
         match self {
             Follow(u, _) => vec![Route::User(u.clone())],
             Like(..) => vec![Route::item(LIKED), Route::library()],
+            Lists { liked, add, remove, .. } => {
+                let lists = add.iter().map(|(u, _)| u).chain(remove).map(|u| Route::item(u));
+                lists.chain(liked.map(|_| Route::item(LIKED))).chain([Route::library()]).collect()
+            }
             Add(u, _) | Remove(u, _) | Move(u, ..) | Edit(u, ..) | Public(u, _)
                 if !u.contains(":folder:") =>
             {
@@ -276,7 +313,7 @@ impl Desk {
             return;
         }
         let mut keys = c.keys();
-        if !matches!(c, Like(..) | Follow(..) | Add(..) | Remove(..) | Move(..)) {
+        if !matches!(c, Like(..) | Lists { .. } | Follow(..) | Add(..) | Remove(..) | Move(..)) {
             keys.extend(
                 self.pages
                     .keys()
@@ -292,12 +329,11 @@ impl Desk {
                 c.preview(Arc::make_mut(p), r == &Route::library())
             }
         }
-        let liked = if let Like(t, _) = &c {
-            Some((t.uri.clone(), self.likes.contains(&t.uri)))
-        } else {
-            None
+        let liked = match &c {
+            Like(t, _) | Lists { track: t, liked: Some(_), .. } => Some((t.uri.clone(), self.likes.contains(&t.uri))),
+            _ => None,
         };
-        if let Like(t, val) = &c {
+        if let Like(t, val) | Lists { track: t, liked: Some(val), .. } = &c {
             if *val {
                 self.likes.insert(t.uri.clone());
             } else {

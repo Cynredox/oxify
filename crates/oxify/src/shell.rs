@@ -603,6 +603,7 @@ impl Desk {
         // Its menus open above it.
         self.feed_window(ctx);
         self.menu(ctx);
+        self.save_menu(ctx);
         self.cover_view(ctx);
         self.credits_modal(ctx);
         self.artist_modal(ctx);

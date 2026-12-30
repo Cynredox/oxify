@@ -320,6 +320,7 @@ impl Desk {
             (Route::Settings, _) => self.settings(ui),
             (Route::Themes, _) => self.themes_page(ui),
             (Route::Theme(id), _) => self.theme_page(ui, id),
+            (Route::Listening, _) => self.listening_page(ui),
             (Route::Downloads, _) => self.downloads_page(ui),
             (Route::Home(id), _) => self.home(ui, route, id, p),
             (_, None) => self.pending(ui, route),
@@ -639,6 +640,7 @@ impl Desk {
                     self.mood_chips(ui)
                 }
                 self.weekly_chips(ui, l);
+                self.hidden_tracks_tools(ui, l);
                 // Next to Play in the Apple Music version, see `actions_apple`.
                 if !css::apple() {
                     let free = self.mix_tools(ui, l, own, above);
@@ -1263,6 +1265,7 @@ impl Desk {
     // ----- home, recents, people -----
 
     fn home(&mut self, ui: &mut Ui, route: &Route, id: &str, p: Option<&Page>) {
+        self.releases_seen();
         if css::apple() {
             return self.home_apple(ui, route, p);
         }
@@ -2626,7 +2629,7 @@ impl Desk {
             if css::apple() {
                 sparks::start(ui.ctx, r.id, i)
             }
-            self.like(ui.ctx, t)
+            self.press_heart(ui.ctx, t, a)
         }
     }
     pub fn heart(&mut self, ui: &mut Ui, key: impl Hash, a: Rect, t: &Track, shown: f32) {
@@ -2645,7 +2648,7 @@ impl Desk {
         let d = press(ui, &r);
         ui.painter().icon(a.center(), 17. - d * 2., Icon::Heart, c);
         if r.clicked() {
-            self.like(ui.ctx, t)
+            self.press_heart(ui.ctx, t, a)
         }
     }
     /// Artist names as links. Returns whether one of them took a right click.

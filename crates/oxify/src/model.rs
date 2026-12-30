@@ -12,6 +12,7 @@ pub enum Route {
     Library(String),
     Item(String, u64),
     Recents(u64),
+    Listening,
     Downloads,
     Files,
     Themes,
@@ -48,7 +49,7 @@ impl Route {
     }
     /// Whether it needs nothing from Spotify, so that there is no page to load.
     pub fn is_local(&self) -> bool {
-        matches!(self, Self::Settings | Self::Downloads | Self::Themes | Self::Theme(_))
+        matches!(self, Self::Settings | Self::Downloads | Self::Themes | Self::Theme(_) | Self::Listening)
     }
     pub fn uri(&self) -> &str {
         match self {
@@ -806,6 +807,14 @@ pub struct Extras {
     /// Those are at the left end, as on a Mac.
     #[serde(default)]
     pub window_buttons_left: bool,
+    #[serde(default)]
+    pub hidden_tracks: crate::hidden_tracks::Preferences,
+    #[serde(default)]
+    pub listening_paused: bool,
+    #[serde(default)]
+    pub seen_releases: Option<Vec<String>>,
+    #[serde(default)]
+    pub no_local_history: bool,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
@@ -1201,7 +1210,13 @@ pub struct View {
     /// How many of them belong to the page, and so lie under the player.
     pub page_targets: usize,
     pub create_add_track: Option<Arc<[Track]>>,
+    pub save_menu: Option<crate::save_menu::SaveMenu>,
+    pub save_request: u64,
+    pub list_contents: HashMap<String, crate::save_menu::Contents>,
+    pub queued_changes: Vec<crate::changes::Change>,
     pub weekly: crate::discover_weekly::Weekly,
+    pub listening: crate::listening::Listening,
+    pub own: crate::own_sections::OwnSections,
     pub sleep: Option<SleepTimer>,
     pub credits: Option<credits::Modal>,
     pub cover_view: Option<cover_view::CoverView>,
@@ -1553,7 +1568,7 @@ fn parse_iso_seconds(s: &str) -> Option<i64> {
     Some(days_from_civil(y, m, d) * 86_400 + hh * 3_600 + mm * 60 + ss)
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = y - i64::from(m <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = y - era * 400;
@@ -1562,7 +1577,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
+pub(crate) fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;

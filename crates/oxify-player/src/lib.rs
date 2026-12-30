@@ -302,6 +302,8 @@ pub enum PlayerCommand {
     MuteClip(bool),
     StopClip,
     SetBlockedArtists(Vec<String>),
+    /// Playlist URI to hidden track URIs. Also suppresses queued copies while that context plays.
+    SetHiddenTracks(HashMap<String, HashSet<String>>),
     SetOutput(Option<String>),
     ClearQueue,
     PlayNext(Track),
@@ -525,6 +527,7 @@ pub struct QueueModel {
     revision: u64,
     skip_dj_speech: bool,
     blocked_artists: HashSet<String>,
+    hidden_tracks: HashMap<String, HashSet<String>>,
     /// Songs Spotify said cannot be played, and that indeed could not.
     broken: HashSet<String>,
     mix_context: String,
@@ -552,6 +555,7 @@ impl Default for QueueModel {
             revision: 0,
             skip_dj_speech: false,
             blocked_artists: HashSet::new(),
+            hidden_tracks: HashMap::new(),
             broken: HashSet::new(),
             mix_context: String::new(),
             blends: HashMap::new(),
@@ -604,11 +608,29 @@ impl QueueModel {
         self.blocked_artists = artists.into_iter().collect();
     }
 
+    pub fn set_hidden_tracks(&mut self, tracks: HashMap<String, HashSet<String>>) {
+        self.hidden_tracks = tracks;
+    }
+
+    fn is_hidden(&self, track: &Track) -> bool {
+        let ctx = self
+            .context_uri
+            .strip_prefix("oxify:found:")
+            .or_else(|| self.context_uri.strip_prefix("mystify:found:"))
+            .and_then(|s| s.split('?').next())
+            .unwrap_or(&self.context_uri);
+        self.hidden_tracks
+            .get(ctx)
+            .is_some_and(|tracks| tracks.contains(&track.uri))
+    }
+
     fn is_blocked(&self, track: &Track) -> bool {
-        self.broken.contains(&track.uri) || track
-            .artists
-            .iter()
-            .any(|a| !a.uri.is_empty() && self.blocked_artists.contains(&a.uri))
+        self.broken.contains(&track.uri)
+            || self.is_hidden(track)
+            || track
+                .artists
+                .iter()
+                .any(|a| !a.uri.is_empty() && self.blocked_artists.contains(&a.uri))
     }
 
     pub fn set_context(&mut self, label: String, uri: String, tracks: Vec<Track>, start: usize) {
@@ -2279,6 +2301,14 @@ impl Engine {
                 if self.queue.before_dj.is_some() => {}
             PlayerCommand::SetBlockedArtists(artists) => {
                 self.queue.set_blocked_artists(artists);
+                self.sync_queue_state();
+                self.publish();
+            }
+            PlayerCommand::SetHiddenTracks(tracks) => {
+                self.queue.set_hidden_tracks(tracks);
+                if self.coming.as_ref().is_some_and(|song| self.queue.is_hidden(&song.track)) {
+                    self.coming = None;
+                }
                 self.sync_queue_state();
                 self.publish();
             }

@@ -317,12 +317,13 @@ impl Desk {
         Some(items)
     }
     /// Where [`sidebar_index`] says they are. Home is above the page, next to the search.
-    fn places(&self) -> [(Icon, &'static str, Route); 8] {
+    fn places(&self) -> [(Icon, &'static str, Route); 9] {
         [
             (Icon::Home, "Home", Route::home()),
             (Icon::Search, "Search", Route::Search(String::new())),
             (Icon::Heart, "Liked Songs", Route::item(LIKED)),
             (Icon::Clock, "Recents", Route::Recents(0)),
+            (Icon::Wave, "History", Route::Listening),
             (Icon::Download, "Downloads", Route::Downloads),
             (Icon::Folder, "Local files", Route::Files),
             (Icon::Palette, "Themes", Route::Themes),
@@ -1311,6 +1312,16 @@ impl Desk {
                     accent_color(),
                 );
             }
+            if hover > 0.01 && self.can_dismiss_tracks(list.uri) && t.uri.starts_with("spotify:track:") {
+                let old_op = ui.opacity;
+                ui.opacity *= hover;
+                if icon(ui, id.with("dismiss"), sub(b, time_x - 68., y - 17., 34., 34.), Icon::Close, tr("Hide in this playlist"), false) {
+                    ui.opacity = old_op;
+                    self.dismiss_track(ui.ctx, list.uri, t);
+                    continue;
+                }
+                ui.opacity = old_op;
+            }
             self.heart(ui, id.with("like"), sub(b, time_x - 34., y - 17., 34., 34.), t, hover);
             let time = if t.duration_ms == 0 {
                 "–".into()
@@ -1681,6 +1692,7 @@ impl Desk {
             }
         };
         ui.space(4.);
+        self.listening_settings(ui);
         if let Some(b) = self.setting(ui, tr("Language")) {
             let current = self.extra.language.unwrap_or_else(i18n::current);
             let mut selected = current.index();

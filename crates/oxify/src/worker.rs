@@ -80,6 +80,10 @@ pub enum Event {
     ),
     PlaylistSignal(String, u64, Result<Arc<Page>, crate::discover_weekly::UpdateError>),
     ConnectTracks(Vec<String>, Vec<(String, Track)>),
+    SaveLists(u64, Vec<LibraryItem>),
+    SaveContents(String, crate::save_menu::Contents),
+    SaveLoaded(u64),
+    PictureShared(crate::listening::picture::Shared),
     DownloadProgress(String, String, usize, usize),
     DownloadTrackState(String, String, bool),
     DownloadDone(String, DownloadOutcome),
@@ -373,7 +377,7 @@ impl Jobs {
                 let (name, cards) = load_artist_shelf(&pf, u, *shelf).await?;
                 Page::Cards(CardPage { title: pages::shelf_title(*shelf, &name), cards, ..Default::default() })
             }
-            Route::Cards(_) | Route::Themes | Route::Theme(_) => {
+            Route::Cards(_) | Route::Listening | Route::Themes | Route::Theme(_) => {
                 return Err(SpotifyError::Status {
                     status: 200,
                     body: "card pages are local".into(),
@@ -836,6 +840,65 @@ impl Jobs {
                 j.send(Event::Played(songs))
             }
         });
+    }
+    /// Finds out what is in the listener's playlists in `library`, also in those of its folders.
+    pub fn saved_in(&self, request: u64, library: Vec<LibraryItem>) {
+        const AT_ONCE: usize = 8;
+        let j = self.clone();
+        tokio::spawn(async move {
+            let pf = Pathfinder::new(j.api.clone());
+            let user = (!j.user.is_empty()).then_some(j.user.as_str());
+            let mut lists: Vec<LibraryItem> = Vec::new();
+            let mut todo = library;
+            let mut folders = 0;
+            while let Some(item) = todo.pop() {
+                if crate::save_menu::own_playlist(&item) {
+                    if !lists.iter().any(|l| l.uri == item.uri) {
+                        lists.push(item);
+                    }
+                } else if item.kind == LibraryKind::Folder && folders < 50 {
+                    folders += 1;
+                    if let Ok(folder) = load_library_folder(&pf, user, Some(&item.uri)).await {
+                        todo.extend(folder.items);
+                    }
+                }
+            }
+            let uris: Vec<String> = lists.iter().map(|l| l.uri.clone()).collect();
+            j.send(Event::SaveLists(request, lists));
+            let mut running = tokio::task::JoinSet::new();
+            for uri in uris {
+                if running.len() >= AT_ONCE {
+                    running.join_next().await;
+                }
+                let j = j.clone();
+                running.spawn(async move {
+                    if let Ok(Some(contents)) =
+                        tokio::time::timeout(Duration::from_secs(10), j.contents(&uri)).await
+                    {
+                        j.send(Event::SaveContents(uri, contents));
+                    }
+                });
+            }
+            while running.join_next().await.is_some() {}
+            j.send(Event::SaveLoaded(request));
+        });
+    }
+    /// The addresses in a playlist, which is one small request however long it is.
+    async fn contents(&self, uri: &str) -> Option<crate::save_menu::Contents> {
+        #[cfg(feature = "lab")]
+        if lab::fixture::active() {
+            let Ok(Page::List(l)) = self.fetch(&Route::item(uri)).await else {
+                return None;
+            };
+            return Some(crate::save_menu::Contents {
+                uris: l.tracks.iter().map(|t| t.uri.clone()).collect(),
+                total: l.total_tracks,
+                complete: true,
+                updated: 0,
+            });
+        }
+        let v = SpClient::new(self.api.clone()).playlist_v2_json(uri).await.ok()?;
+        playlist_contents(&v)
     }
     pub fn connect_tracks(&self, uris: Vec<String>) {
         let j = self.clone();
@@ -1365,6 +1428,24 @@ async fn export_track(
         }
     }
     Ok(path)
+}
+
+fn playlist_contents(v: &serde_json::Value) -> Option<crate::save_menu::Contents> {
+    let number = |v: &serde_json::Value| v.as_u64().or_else(|| v.as_str()?.parse().ok());
+    let total = v.get("length").and_then(number)?;
+    let items = v
+        .pointer("/contents/items")
+        .and_then(|i| i.as_array())
+        .map_or(&[][..], |i| i);
+    Some(crate::save_menu::Contents {
+        uris: items
+            .iter()
+            .filter_map(|i| i.get("uri")?.as_str().map(str::to_owned))
+            .collect(),
+        total,
+        complete: items.len() as u64 >= total,
+        updated: v.get("timestamp").and_then(number).unwrap_or_default(),
+    })
 }
 
 fn export_error(e: &SpotifyError) -> String {

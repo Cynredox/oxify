@@ -332,7 +332,9 @@ impl Desk {
     }
     pub fn playlist_order(&self, l: &PlaylistPage) -> Vec<usize> {
         let liked = l.uri == LIKED;
-        playlist_sort_order(&l.tracks, self.playlist_sort_for(&l.uri, liked))
+        let mut order = playlist_sort_order(&l.tracks, self.playlist_sort_for(&l.uri, liked));
+        self.visible_track_order(&l.uri, &l.tracks, &mut order);
+        order
     }
     pub fn playlist_tracks_ordered(&self, l: &PlaylistPage) -> Vec<Track> {
         let order = self.playlist_order(l);
@@ -426,6 +428,7 @@ impl Desk {
         player.set_auto_advance(prefs.auto_advance);
         player.set_autoplay(prefs.autoplay);
         player.set_blocked_artists(extra.blocked_artists.clone());
+        extra.hidden_tracks.configure_player(&player, s.username().as_deref().unwrap_or(""));
         player.set_transpose(extra.transpose.clone());
         player.set_paces(extra.paces.clone());
         player.set_shuffle(prefs.shuffle);
@@ -2107,6 +2110,8 @@ impl Desk {
         self.remember_played();
         self.remember_heard();
         self.observe_local();
+        self.poll_queued_changes(ctx);
+        self.tick_listening();
         self.dj_tick(ctx);
         self.friends_tick(ctx);
         self.sleep_poll(Some(ctx));
@@ -2273,7 +2278,9 @@ impl Desk {
                                     c.from = from
                                 }
                             }
+                            let cached_r = r.clone();
                             self.pages.insert(r, p);
+                            self.own_sections(&cached_r);
                             if any {
                                 self.v.found = Default::default()
                             }
@@ -2364,6 +2371,15 @@ impl Desk {
                     }
                 }
                 Event::Changed(result) => self.finish_change(ctx, result),
+                Event::SaveLists(request, lists) => self.save_lists_found(request, lists),
+                Event::SaveContents(uri, contents) => {
+                    self.v.list_contents.insert(uri, contents);
+                }
+                Event::SaveLoaded(request) => self.save_lists_loaded(request),
+                Event::PictureShared(shared) => {
+                    self.picture_shared(ctx, shared);
+                    ctx.request_repaint();
+                }
                 Event::PlaylistChecked(id, found) => self.finish_playlist_check(ctx, id, found),
                 Event::Picked(Some(path)) => self.add_folder(path),
                 Event::Picked(None) => (),
