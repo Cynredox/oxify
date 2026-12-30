@@ -615,9 +615,60 @@ impl Desk {
             }
         } else {
             self.updater.show(ctx, self.extra.reduce);
+            if css::apple() && !self.extra.apple_stats_hint_seen && !self.v.rendering_old {
+                self.apple_stats_hint(ctx);
+            }
         }
         self.dj_dismiss(ctx);
         self.drag_preview(ctx);
+    }
+
+    fn apple_stats_hint(&mut self, ctx: &mut Context) {
+        let w = 320.0_f32.min(ctx.screen.width() - 32.);
+        let h = 132.0;
+        let area = rect(
+            ctx.screen.right() - w - 18.,
+            (ctx.screen.bottom() - h - 92.).max(18.),
+            w,
+            h,
+        );
+        Panel::new("apple-stats-hint", area)
+            .order(Order::Popup)
+            .padding(14.)
+            .corner(18.)
+            .show(ctx, |ui| {
+                ui.spacing = 6.;
+                let title = row(ui, 22.);
+                ui.painter().icon(vec2(title.left() + 9., title.center().y), 16., Icon::Clock, accent_color());
+                text(ui, sub(title, 24., 0., title.width() - 24., 22.), tr("Listening history"), 14.5, Weight::Bold, text_color());
+                let body = row(ui, 44.);
+                ui.in_rect("apple-stats-hint-body", body, |ui| {
+                    ui.styled_text(
+                        tr("In the Music theme, your listening history and stats live in Settings so the sidebar stays clean."),
+                        TextStyle::new(12.5).wrap(body.width()),
+                        muted_color(),
+                    );
+                });
+                let btns = row(ui, 30.);
+                let open_w = (ui.ctx.measure(tr("Open Settings"), 12.5, Weight::Semibold).x + 22.).min(btns.width() * 0.55);
+                let ok_w = (ui.ctx.measure(tr("Got it"), 12.5, Weight::Semibold).x + 22.).min(btns.width() * 0.4);
+                let open_b = rect(btns.right() - ok_w - 8. - open_w, btns.top(), open_w, 28.);
+                let ok_b = rect(btns.right() - ok_w, btns.top(), ok_w, 28.);
+                let (or, oh) = hit(ui, "apple-stats-open", open_b, tr("Open Settings"));
+                ui.painter().fill(open_b, Corner::Capsule, text_color().fade(0.08 + 0.08 * oh));
+                center(ui, open_b, tr("Open Settings"), 12.5, Weight::Semibold, text_color());
+                let (kr, kh) = hit(ui, "apple-stats-ok", ok_b, tr("Got it"));
+                ui.painter().fill(ok_b, Corner::Capsule, accent_color().fade(0.88 + 0.12 * kh));
+                center(ui, ok_b, tr("Got it"), 12.5, Weight::Semibold, Color::WHITE);
+                if or.clicked() {
+                    self.extra.apple_stats_hint_seen = true;
+                    self.save();
+                    self.go(Route::Settings);
+                } else if kr.clicked() {
+                    self.extra.apple_stats_hint_seen = true;
+                    self.save();
+                }
+            });
     }
     /// The page of the current route with its transitions. `insets` keep room for bars that
     /// float over `body`, `fade` dissolves the edges.

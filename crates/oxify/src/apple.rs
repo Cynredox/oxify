@@ -2599,7 +2599,7 @@ impl Desk {
             if sparks {
                 sparks::start(ui.ctx, r.id, i)
             }
-            self.like(ui.ctx, t)
+            self.press_heart(ui.ctx, t, a)
         }
     }
     /// The heart that keeps a song, in a round button.
@@ -2609,7 +2609,7 @@ impl Desk {
         }
         let on = self.saved(&t.uri);
         if round(ui, key, at, z, if on { Icon::Heart } else { Icon::HeartOutline }, if on { tr("Remove from Liked Songs") } else { tr("Add to Liked Songs") }, on) {
-            self.like(ui.ctx, t)
+            self.press_heart(ui.ctx, t, Rect::from_center_size(at, Vec2::splat(z)))
         }
     }
 
@@ -3948,7 +3948,7 @@ impl Desk {
         self.want_moods(&l.tracks);
         self.mood_chips(ui);
         let sort = self.playlist_sort_for(&l.uri, true);
-        let sorted = remember(ui.ctx, Id::new("songs-sorted"), (Same(page.clone()), sort), || playlist_sort_order(&l.tracks, sort));
+        let sorted = remember(ui.ctx, Id::new("songs-sorted"), (Same(page.clone()), sort, self.mixer.arranged), || self.songs_in_order(&l.uri, &l.tracks, sort));
         let full = self.in_mood(&l.tracks, sorted.to_vec());
         let found = self.found_in_page(ui.ctx, &l.tracks, Some(&full));
         if let Some(order) = found {

@@ -591,6 +591,9 @@ pub enum PlaylistSort {
     Duration,
     /// How often everybody played it. Only the Apple Music version offers it.
     Plays,
+    /// Each song goes well into the next. Only with Mix on, and saved with that: see [`mixer::Mix`].
+    #[serde(skip)]
+    BestMix,
 }
 impl PlaylistSort {
     pub fn default_desc(self) -> bool {
@@ -675,6 +678,7 @@ pub fn playlist_sort_label(key: PlaylistSort, liked: bool) -> &'static str {
         PlaylistSort::Added => tr("Added to playlist"),
         PlaylistSort::Duration => tr("Duration"),
         PlaylistSort::Plays => tr("Plays"),
+        PlaylistSort::BestMix => tr("Best mix"),
     }
 }
 #[test]
@@ -691,9 +695,10 @@ fn a_column_sorts_both_ways_and_then_not_at_all() {
     // Liked Songs are in the order of their dates anyway.
     assert_eq!(steps(PlaylistSortSetting::new(Added), Added), [(Added, false)]);
 }
+/// [`PlaylistSort::BestMix`] needs more than the songs, see [`Desk::songs_in_order`].
 pub fn playlist_sort_order(tracks: &[Track], setting: PlaylistSortSetting) -> Vec<usize> {
     let mut order: Vec<usize> = (0..tracks.len()).collect();
-    if setting.key == PlaylistSort::Custom || tracks.len() < 2 {
+    if matches!(setting.key, PlaylistSort::Custom | PlaylistSort::BestMix) || tracks.len() < 2 {
         return order;
     }
     let desc = setting.desc;
@@ -701,7 +706,7 @@ pub fn playlist_sort_order(tracks: &[Track], setting: PlaylistSortSetting) -> Ve
         let a = &tracks[ia];
         let b = &tracks[ib];
         let cmp = match setting.key {
-            PlaylistSort::Custom => std::cmp::Ordering::Equal,
+            PlaylistSort::Custom | PlaylistSort::BestMix => std::cmp::Ordering::Equal,
             PlaylistSort::Title => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
             PlaylistSort::Artist => a
                 .artist_names
@@ -815,6 +820,8 @@ pub struct Extras {
     pub seen_releases: Option<Vec<String>>,
     #[serde(default)]
     pub no_local_history: bool,
+    #[serde(default)]
+    pub apple_stats_hint_seen: bool,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,

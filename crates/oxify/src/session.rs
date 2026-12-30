@@ -288,6 +288,9 @@ fn usual_sort(liked: bool) -> PlaylistSortSetting {
 }
 impl Desk {
     pub fn playlist_sort_for(&self, uri: &str, liked: bool) -> PlaylistSortSetting {
+        if self.extra.mixes.get(uri).is_some_and(|m| m.on && m.best) {
+            return PlaylistSortSetting::new(PlaylistSort::BestMix);
+        }
         if css::spotify() && self.mixes(uri) {
             return PlaylistSortSetting::new(PlaylistSort::Custom);
         }
@@ -297,10 +300,24 @@ impl Desk {
     pub fn sort_by_column(&mut self, uri: &str, liked: bool, key: PlaylistSort) {
         let usual = usual_sort(liked);
         let next = self.playlist_sort_for(uri, liked).after_press(key, usual);
+        self.set_playlist_sort(uri, next);
         if next == usual {
             self.extra.playlist_sort.remove(uri);
-        } else {
+        }
+        self.save()
+    }
+    pub fn set_playlist_sort(&mut self, uri: &str, next: PlaylistSortSetting) {
+        let best = next.key == PlaylistSort::BestMix;
+        if !best {
             self.extra.playlist_sort.insert(uri.into(), next);
+        }
+        if let Some(m) = self.extra.mixes.get_mut(uri).filter(|m| m.on && m.best != best) {
+            (m.best, m.own_order) = (best, !best);
+            if best {
+                self.mixer.forget_order(uri)
+            } else {
+                self.arrange_queue(uri)
+            }
         }
         self.save()
     }
@@ -332,7 +349,7 @@ impl Desk {
     }
     pub fn playlist_order(&self, l: &PlaylistPage) -> Vec<usize> {
         let liked = l.uri == LIKED;
-        let mut order = playlist_sort_order(&l.tracks, self.playlist_sort_for(&l.uri, liked));
+        let mut order = self.songs_in_order(&l.uri, &l.tracks, self.playlist_sort_for(&l.uri, liked));
         self.visible_track_order(&l.uri, &l.tracks, &mut order);
         order
     }

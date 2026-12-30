@@ -39,11 +39,29 @@ fn local_time() -> (i64, u16) {
     }
     #[cfg(not(windows))]
     {
-        let seconds = (session::now_ms() / 1000) as libc::time_t;
-        let mut t = std::mem::MaybeUninit::uninit();
+        use std::ffi::{c_char, c_int, c_long};
+        #[repr(C)]
+        struct Tm {
+            tm_sec: c_int,
+            tm_min: c_int,
+            tm_hour: c_int,
+            tm_mday: c_int,
+            tm_mon: c_int,
+            tm_year: c_int,
+            tm_wday: c_int,
+            tm_yday: c_int,
+            tm_isdst: c_int,
+            tm_gmtoff: c_long,
+            tm_zone: *const c_char,
+        }
+        extern "C" {
+            fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+        }
+        let seconds = (session::now_ms() / 1000) as i64;
+        let mut t = std::mem::MaybeUninit::<Tm>::uninit();
         // SAFETY: Both pointers refer to valid storage. Only read on success.
-        if unsafe { libc::localtime_r(&seconds, t.as_mut_ptr()) }.is_null() {
-            return ((seconds / 86_400) as i64, (seconds / 60 % 1440) as u16);
+        if unsafe { localtime_r(&seconds, t.as_mut_ptr()) }.is_null() {
+            return (seconds / 86_400, (seconds / 60 % 1440) as u16);
         }
         let t = unsafe { t.assume_init() };
         (
