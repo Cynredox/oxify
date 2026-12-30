@@ -546,6 +546,7 @@ impl Desk {
     /// Tells the player how the current song goes over into the next. Also runs while the window
     /// is minimized.
     pub fn mix_tick(&mut self) {
+        let mut learned = false;
         while let Ok(loaded) = self.mixer.rx.try_recv() {
             let m = &mut self.mixer;
             match loaded {
@@ -557,7 +558,12 @@ impl Desk {
                         self.arrange_queue(&list)
                     }
                 }
-                Loaded::Tempos(Some(all)) => m.tempos.extend(all),
+                Loaded::Tempos(Some(all)) => {
+                    let known = all.iter().filter(|(_, t)| t.bpm.is_finite() && t.bpm > 0.);
+                    self.extra.paces.bpms.extend(known.map(|(uri, t)| (uri.clone(), t.bpm)));
+                    learned = true;
+                    m.tempos.extend(all)
+                }
                 Loaded::Tempos(None) => {
                     m.asked.clear();
                     m.retry = Some(Instant::now())
@@ -572,6 +578,17 @@ impl Desk {
             }
         }
         self.want_order();
+        // One BPM for all songs needs that of a song before it starts.
+        if self.extra.paces.all_bpm.is_some() {
+            if learned {
+                self.player.set_paces(self.extra.paces.clone())
+            }
+            let local = self.local.clone();
+            if let Some(now) = local.now_playing.as_ref().filter(|t| t.narration.is_none()) {
+                let ahead = local.upcoming.iter().map(|i| i.track.uri.as_str());
+                self.want_tempos(&now.uri, local.upcoming.len(), ahead.chain([now.uri.as_str()]))
+            }
+        }
         // Keep the pair open in the editor ready, even when it is not next in playback.
         if let Some([a, b]) = self.mixer.editor.as_ref().filter(|e| e.closing.is_none()).map(|e| [e.songs[0].uri.clone(), e.songs[1].uri.clone()]) {
             let key = format!("pair:{a}:{b}");

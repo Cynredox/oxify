@@ -8145,6 +8145,12 @@ async fn a_song_plays_at_another_tempo() {
         w.save(&format!("bpm-{tag}-0"));
         assert!(w.host.ctx.popup_open(Desk::tempo_menu_id()) && !w.host.ctx.popup_open(Desk::key_menu_id()));
         assert!(w.node(&MusicKey::camelot(&tempo.key).expect("a key").name()).is_none(), "no piano here");
+        // The tempo it was recorded at can be the one of all songs right away.
+        for target in [Some(own), None] {
+            w.click(tr("For all songs"));
+            w.wait().await;
+            assert_eq!((w.desk().extra.paces.all_bpm, bpm(&mut w)), (target, own));
+        }
         for _ in 0..5 {
             w.click(tr("A little faster"));
         }
@@ -8186,11 +8192,12 @@ async fn a_song_plays_at_another_tempo() {
         w.wait().await;
         w.click(tr("For all songs"));
         w.wait().await;
-        let pace = w.desk().extra.paces.all;
-        assert!(pace > 1.2 && w.desk().extra.paces.songs.is_empty());
+        let target = w.desk().extra.paces.all_bpm.expect("a BPM for all songs");
+        assert!(target > own * 1.2 && w.desk().extra.paces.songs.is_empty() && w.desk().extra.paces.all == 1.);
+        assert_eq!(bpm(&mut w), target);
         w.click(tr("Auto"));
         w.wait().await;
-        assert_eq!((w.desk().extra.paces.all, bpm(&mut w)), (1., own));
+        assert_eq!((w.desk().extra.paces.all_bpm, bpm(&mut w)), (None, own));
         w.click(tr("A little slower"));
         w.wait().await;
         assert_eq!((w.desk().extra.paces.all, bpm(&mut w), w.desk().extra.paces.songs.len()), (1., own - 1., 1));
@@ -8251,6 +8258,20 @@ async fn a_song_plays_at_another_tempo() {
         w.click(&format!("{} (1)", tr("Reset")));
         w.wait().await;
         assert!(w.desk().extra.paces.songs.is_empty());
+        // One BPM for all songs, and percent for all songs. The last one that was touched holds.
+        let slide = |w: &mut Walk, label: &str| {
+            let a = w.node(label).unwrap_or_else(|| panic!("{label}")).rect;
+            w.press(vec2(a.left() + a.width() * 0.6, a.center().y));
+        };
+        slide(&mut w, tr("BPM"));
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-8-all-bpm"));
+        let target = w.desk().extra.paces.all_bpm.expect("a BPM for all songs");
+        assert_eq!(bpm(&mut w), target.clamp((tempo.bpm * 0.5).round(), (tempo.bpm * 1.5).round()));
+        assert_eq!(w.desk().audio.speed(), w.desk().extra.paces.of(&song.uri), "the player follows");
+        slide(&mut w, tr("Tempo of all songs"));
+        w.wait().await;
+        assert!(w.desk().extra.paces.all_bpm.is_none() && w.desk().extra.paces.all > 1.);
     }
 }
 /// Music has no key on its player. The menu there leads to it.
@@ -8301,7 +8322,7 @@ async fn apple_key() {
         w.click(tr("Auto"));
         w.tap(Key::Escape);
         w.wait().await;
-        assert!(w.desk().extra.paces == Default::default(), "{tag}");
+        assert!(!w.desk().extra.paces.changes_all() && w.desk().extra.paces.songs.is_empty(), "{tag}");
     }
     w.desk().extra.appearance = Default::default();
 }

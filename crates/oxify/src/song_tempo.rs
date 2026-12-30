@@ -4,6 +4,9 @@ use crate::transpose::{steps, SongMenu};
 use rust_glass::widgets::popup::popup_at;
 use oxify_player::{Paces, SONG_PACE};
 
+/// What all songs can be brought to in the settings.
+const ALL_BPM: std::ops::RangeInclusive<f32> = 40.0..=220.;
+
 /// How much faster or slower, in percent.
 pub fn percent(pace: f32) -> String {
     match (pace * 100.).round() as i32 - 100 {
@@ -40,11 +43,11 @@ impl Desk {
         let Some((song, from, at)) = self.song_menu_at(ctx, id, HEIGHT, |v| &mut v.tempo_menu) else { return };
         let own = self.tempo(&song.uri).map(|t| t.bpm).filter(|bpm| bpm.is_finite() && *bpm > 0.);
         let pace = self.extra.paces.of(&song.uri);
-        let every = self.extra.paces.all != 1. && !self.extra.paces.songs.contains_key(&song.uri);
+        let every = self.extra.paces.changes_all() && !self.extra.paces.songs.contains_key(&song.uri);
         // Without a tempo it goes by percent.
         let base = own.unwrap_or(100.);
         let (range, now) = (span(base), (base * pace).round());
-        let (mut value, mut all, mut done) = (now, every, false);
+        let (mut value, mut all, mut auto, mut done) = (now, every, false, false);
         popup_at(ctx, id, from, Some(at), SongMenu::WIDTH, |ui| {
             let line = |ui: &mut Ui, h: f32| row(ui, h).shrink2(vec2(8., 0.));
             let a = line(ui, 48.);
@@ -72,10 +75,9 @@ impl Desk {
             center(ui, marks, &format!("{base:.0}{unit}"), 11., Weight::Regular, MUTED);
             right(ui, marks, &format!("{:.0}{unit}", range.end()), 11., Weight::Regular, MUTED);
             let a = line(ui, 44.);
-            let auto = tr("Auto");
-            let w = button_width(ui, auto, 13., 15., 72.);
-            if chip(ui, "auto", sub(a, 0., 6., w, 32.), auto, 13., pace == 1.) {
-                (value, done) = (base.round(), true)
+            let w = button_width(ui, tr("Auto"), 13., 15., 72.);
+            if chip(ui, "auto", sub(a, 0., 6., w, 32.), tr("Auto"), 13., pace == 1.) {
+                (auto, done) = (true, true)
             }
             let shown = if own.is_some() { format!("{value:.0}") } else { percent(value / 100.) };
             let names = [tr("A little slower"), tr("A little faster")];
@@ -85,22 +87,35 @@ impl Desk {
             let a = line(ui, 40.);
             text(ui, sub(a, 0., 0., a.width() - 60., 40.), tr("For all songs"), 14., Weight::Medium, WHITE);
             let r = ui.in_rect("all", sub(a, a.width() - 52., 6., 52., 28.), |ui| {
-                ui.enabled &= pace != 1.;
+                ui.enabled &= pace != 1. || every || own.is_some();
                 ui.add(Toggle::new(&mut all).scale(0.86).tint(accent_color()))
             });
             ui.ctx.access_label(r.id, tr("For all songs"))
         });
         let uri = song.uri.as_str();
-        if value != now {
+        // A BPM for all songs cannot be changed from one whose own is not known. That one gets its own pace.
+        let shared = every && (own.is_some() || self.extra.paces.all_bpm.is_none());
+        if auto {
+            self.change_paces(|p| if shared { p.set_all(1.) } else { p.set(uri, 1.) })
+        } else if value != now {
             let pace = pace_for(base, value);
             // What holds for all songs is changed for all of them.
-            self.change_paces(|p| if every { p.all = pace } else { p.set(uri, pace) })
+            self.change_paces(|p| match p.all_bpm {
+                _ if !shared => p.set(uri, pace),
+                Some(_) => p.set_all_bpm(Some(value)),
+                None => p.set_all(pace),
+            })
         } else if all != every {
             done = true;
             self.change_paces(|p| {
-                p.all = if all { pace } else { 1. };
                 p.songs.remove(uri);
-                p.set(uri, pace)
+                match own {
+                    Some(_) if all => p.set_all_bpm(Some(now)),
+                    _ => p.set_all(if all { pace } else { 1. }),
+                }
+                if !all {
+                    p.set(uri, pace)
+                }
             })
         }
         // A drag is written down when it ends.
@@ -115,7 +130,17 @@ impl Desk {
             let range = SONG_PACE.start() * 100.0..=SONG_PACE.end() * 100.;
             let (picked, done) = library::slider_in(ui, b, "paces", tr("Tempo of all songs"), all * 100., range, "%", all != 1.);
             if let Some(n) = picked {
-                self.change_paces(|p| p.all = n.unwrap_or(100.) / 100.)
+                self.change_paces(|p| p.set_all(n.unwrap_or(100.) / 100.))
+            }
+            if done {
+                self.save()
+            }
+        }
+        if let Some(b) = self.setting(ui, &format!("{} ({})", tr("Tempo of all songs"), tr("BPM"))) {
+            let target = self.extra.paces.all_bpm;
+            let (picked, done) = library::slider_in(ui, b, "all-bpm", tr("BPM"), target.unwrap_or(120.), ALL_BPM, "", target.is_some());
+            if let Some(n) = picked {
+                self.change_paces(|p| p.set_all_bpm(n))
             }
             if done {
                 self.save()
