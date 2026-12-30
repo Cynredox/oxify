@@ -3791,6 +3791,26 @@ async fn smart_shuffle() {
             w.wait().await;
             assert_eq!((w.desk().audio.shuffle, w.desk().audio.smart_shuffle), now, "{name}");
         }
+        // Who does not want it has two steps again.
+        w.go(Route::Settings).await;
+        w.scroll_to("Auto-advance", 420.).await;
+        w.save(&format!("smart-shuffle-setting-{}", name.replace(' ', "-").to_lowercase()));
+        // The button of the player has the same name.
+        let switch = w.top("Smart Shuffle");
+        w.press(switch);
+        w.wait().await;
+        assert!(w.desk().extra.no_smart_shuffle && w.desk().audio.shuffle && !w.desk().audio.smart_shuffle, "{name}");
+        for on in [false, true, false] {
+            w.desk().toggle_shuffle_active();
+            w.wait().await;
+            assert_eq!((w.desk().audio.shuffle, w.desk().audio.smart_shuffle), (on, false), "{name}");
+        }
+        w.desk().extra.no_smart_shuffle = false;
+        for _ in 0..2 {
+            w.desk().toggle_shuffle_active();
+            w.wait().await;
+        }
+        w.go(Route::home()).await;
         // There is no network that would bring any.
         let mut audio = (*w.desk().audio).clone();
         let playing = audio.now_playing.iter().map(|t| t.uri.clone());
