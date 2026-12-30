@@ -123,6 +123,27 @@ impl Desk {
         }
     }
     pub fn pick_output(&mut self, output: Option<String>) {
+        let old = self.extra.output.clone().unwrap_or_default();
+        let new = output.clone().unwrap_or_default();
+        if old != new {
+            let volume = if self.v.snapshot_ready { self.local.volume } else { self.prefs.volume };
+            let prev = DeviceSound {
+                volume,
+                last_volume: self.extra.last_volume,
+                no_normalize: self.extra.no_normalize,
+                level: self.extra.volume_level,
+            };
+            self.extra.device_profiles.saved.insert(old, prev);
+            if let Some(sound) = self.extra.device_profiles.saved.get(&new).cloned() {
+                let level = if sound.volume.is_finite() { sound.volume.clamp(0., 1.5) } else { volume };
+                self.extra.last_volume = sound.last_volume.filter(|v| v.is_finite() && *v > 0.).map(|v| v.min(1.5));
+                self.extra.no_normalize = sound.no_normalize;
+                self.extra.volume_level = sound.level;
+                self.prefs.volume = level;
+                self.player.set_volume(level);
+            }
+            self.player.normalize(self.extra.normalized());
+        }
         self.extra.switch_eq_output(output);
         self.v.eq = Default::default();
         self.player.equalizer().configure(self.extra.eq_config());

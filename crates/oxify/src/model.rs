@@ -927,6 +927,9 @@ pub struct Extras {
     /// Metadata and exported files for track downloads.
     #[serde(default)]
     pub exported_tracks: HashMap<String, ExportedTrack>,
+    /// Per-audio-output sound settings.
+    #[serde(default)]
+    pub device_profiles: DeviceProfiles,
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -934,6 +937,20 @@ pub struct Extras {
 pub struct ExportedTrack {
     pub track: Track,
     pub files: Vec<String>,
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DeviceProfiles {
+    pub saved: HashMap<String, DeviceSound>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct DeviceSound {
+    pub volume: f32,
+    pub last_volume: Option<f32>,
+    pub no_normalize: bool,
+    pub level: VolumeLevel,
 }
 fn normal_size() -> usize {
     1
