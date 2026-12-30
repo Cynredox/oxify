@@ -314,6 +314,8 @@ pub enum PlayerCommand {
     PlayUpcoming(usize),
     /// Moves a track within the user queue, context order or autoplay tail.
     MoveUpcoming { from: usize, to: usize },
+    /// Removes the song `uri` of the user queue, seen at this index of the published `upcoming` snapshot.
+    RemoveUpcoming { index: usize, uri: String },
     AppendDj { revision: u64, tracks: Vec<Track> },
     SkipDjSpeech(bool),
     /// How fast podcasts are played.
@@ -502,6 +504,10 @@ impl Player {
 
     pub fn move_upcoming(&self, from: usize, to: usize) {
         self.send(PlayerCommand::MoveUpcoming { from, to });
+    }
+
+    pub fn remove_upcoming(&self, index: usize, uri: String) {
+        self.send(PlayerCommand::RemoveUpcoming { index, uri });
     }
 
     pub fn stop(&self) {
@@ -1166,6 +1172,16 @@ impl QueueModel {
             }
             _ => false,
         }
+    }
+
+    /// Drops one song of the user queue. Context and autoplay songs stay. Songs that began since the
+    /// snapshot was taken have moved it up, so it is looked for from `index` towards the front.
+    pub fn remove_upcoming(&mut self, index: usize, uri: &str) -> bool {
+        let at = self.upcoming(usize::MAX).iter().take(index + 1).rev().find_map(|i| match i.source {
+            UpcomingSource::UserQueue(n) if i.track.uri == uri => Some(n),
+            _ => None,
+        });
+        at.map(|n| self.up_next.remove(n)).is_some()
     }
 
     /// Selects an item from the current upcoming snapshot by index.
@@ -2499,6 +2515,12 @@ impl Engine {
                     self.publish();
                 }
             }
+            PlayerCommand::RemoveUpcoming { index, uri } => {
+                if self.queue.remove_upcoming(index, &uri) {
+                    self.sync_queue_state();
+                    self.publish();
+                }
+            }
             PlayerCommand::Stop => {
                 self.pending = None;
                 self.pending_seek = None;
@@ -3285,6 +3307,43 @@ mod tests {
         assert!(q.next_track(true).is_none());
         seen.sort();
         assert_eq!(seen, (0..8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn remove_upcoming_drops_only_user_queue_items() {
+        let titles = |q: &QueueModel| q.upcoming(usize::MAX).into_iter().map(|u| u.track.title).collect::<Vec<_>>();
+        let mut q = QueueModel::new();
+        q.set_context("ctx".into(), "c".into(), vec![track("a"), track("b"), track("c")], 0);
+        q.add_to_queue(track("u1"));
+        q.add_to_queue(track("u2"));
+        q.append_autoplay(vec![track("x")]);
+        let mut remove = |n: usize, title: &str| {
+            let done = q.remove_upcoming(n, &track(title).uri);
+            (done, titles(&q).join(" "))
+        };
+        assert_eq!(remove(1, "u2"), (true, "u1 b c x".into()));
+        assert_eq!(remove(1, "b"), (false, "u1 b c x".into()), "context");
+        assert_eq!(remove(3, "x"), (false, "u1 b c x".into()), "autoplay");
+        assert_eq!(remove(9, "gone"), (false, "u1 b c x".into()), "not there");
+        assert_eq!(remove(0, "u1"), (true, "b c x".into()));
+    }
+
+    #[test]
+    fn a_song_that_moved_up_is_removed_and_not_the_one_behind_it() {
+        let titles = |q: &QueueModel| q.upcoming(usize::MAX).into_iter().map(|u| u.track.title).collect::<Vec<_>>();
+        let mut q = QueueModel::new();
+        q.set_context("ctx".into(), "c".into(), vec![track("a"), track("b")], 0);
+        for title in ["u1", "u2", "u3", "u2"] {
+            q.add_to_queue(track(title));
+        }
+        // The menu of the second song is open while the first one begins.
+        assert_eq!(q.next_track(true).unwrap().title, "u1");
+        assert!(q.remove_upcoming(1, &track("u2").uri));
+        assert_eq!(titles(&q), ["u3", "u2", "b"]);
+        // Of the same song twice, the one that was picked goes.
+        q.play_next(track("u2"));
+        assert!(q.remove_upcoming(2, &track("u2").uri));
+        assert_eq!(titles(&q), ["u2", "u3", "b"]);
     }
 
     #[test]

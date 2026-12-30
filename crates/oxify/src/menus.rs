@@ -141,6 +141,8 @@ pub enum Menu {
     /// The shorter one of the sheet with the song that plays and of the liked songs, in the order that
     /// Spotify has. On the page of an artist it has a bit more, and does not lead there.
     Short(Box<Track>, Option<String>),
+    /// A song of the user queue, at its index in the published `upcoming` snapshot.
+    Queued(Box<Track>, usize),
     /// The one of a record on the page of an artist and in the lists of songs, as in Spotify.
     Record(Box<LibraryItem>),
     Artist {
@@ -194,6 +196,9 @@ impl Menu {
     pub fn track(t: Track, src: Option<(String, String)>) -> Self {
         Self::Song(Box::new(t), src)
     }
+    pub fn queued(t: Track, index: usize) -> Self {
+        Self::Queued(Box::new(t), index)
+    }
     pub fn artist(artist: ArtistRef) -> Self {
         Self::Artist {
             uri: artist.uri,
@@ -220,6 +225,7 @@ impl Menu {
                     .unwrap_or_default()
             ),
             Short(t, by) => format!("short:{}:{}", t.uri, by.is_some()),
+            Queued(t, i) => format!("queued:{}:{i}", t.uri),
             Record(i) => format!("record:{}", i.uri),
             Artist { uri, .. } => format!("artist:{uri}"),
             Library(i) => format!("library:{}", i.uri),
@@ -473,6 +479,7 @@ enum Do {
     PlayTrack,
     Queue(bool),
     QueueAll(Arc<[Track]>),
+    RemoveUpcoming(usize, String),
     Edit(String),
     Pin(String, bool),
     Sleep(SleepChoice),
@@ -628,7 +635,7 @@ enum PickAction {
 
 impl Desk {
     pub fn popup(&mut self, ctx: &mut Context, menu: Menu) {
-        if matches!(&menu, Menu::Song(t, _) | Menu::Short(t, _) if t.narration.is_some()) {
+        if matches!(&menu, Menu::Song(t, _) | Menu::Short(t, _) | Menu::Queued(t, _) if t.narration.is_some()) {
             self.open_dj();
             return;
         }
@@ -1107,6 +1114,15 @@ impl Desk {
                     );
                 }
             }
+            Queued(t, index) => {
+                let mut song = self.options(&Song(t.clone(), None), ctx);
+                let at = song.len().min(2);
+                song.insert(
+                    at,
+                    Entry::new(Icon::Trash, tr("Remove from queue"), Do::RemoveUpcoming(*index, t.uri.clone())).danger(),
+                );
+                list = song
+            }
             Artist { uri, name } => {
                 let following = self.saved(uri);
                 list.push(Entry::new(
@@ -1562,7 +1578,7 @@ impl Desk {
                 ctx.measure(&e.label, MENU_TEXT, Weight::Medium).x + hint + if e.submenu.is_some() { 22. } else { 0. } + if e.on { 26. } else { 0. }
             });
             (words.fold(0., f32::max) + MENU_INDENT + 18. + 2. * MENU_PAD).clamp(200., 380.)
-        } else if matches!(m, Song(..) | Short(..) | Record(_) | Artist { .. }) {
+        } else if matches!(m, Song(..) | Short(..) | Queued(..) | Record(_) | Artist { .. }) {
             286.
         } else {
             278.
@@ -2391,7 +2407,7 @@ impl Desk {
                     }
                 }
                 Do::PlayTrack => {
-                    if let Song(t, _) | Short(t, _) = m {
+                    if let Song(t, _) | Short(t, _) | Queued(t, _) = m {
                         if self.track_blocked(&t) {
                             ctx.toast(Some(Icon::Warning), tr("This artist is blocked."));
                         } else {
@@ -2408,7 +2424,7 @@ impl Desk {
                     ctx.toast(Some(Icon::Queue), tr("Added to queue"))
                 }
                 Do::Queue(next) => {
-                    if let Song(t, _) | Short(t, _) = m {
+                    if let Song(t, _) | Short(t, _) | Queued(t, _) = m {
                         if self.track_blocked(&t) {
                             ctx.toast(Some(Icon::Warning), tr("This artist is blocked."));
                         } else if next {
@@ -2418,6 +2434,13 @@ impl Desk {
                             self.queue_track_active(&t, false);
                             ctx.toast(Some(Icon::Queue), tr("Added to queue"));
                         }
+                    }
+                }
+                Do::RemoveUpcoming(index, uri) => {
+                    if self.remote_target().is_some() {
+                        ctx.toast(Some(Icon::Info), tr("Queue is controlled on the active device."));
+                    } else {
+                        self.player.remove_upcoming(index, uri);
                     }
                 }
                 Do::Sleep(choice) => match choice {
