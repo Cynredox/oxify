@@ -2,25 +2,17 @@
 //! says only whether this is also the first one this month, and the first one ever.
 
 use oxify_core::user_data;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Set when a release is built. Without it nothing is ever sent.
 const URL: Option<&str> = option_env!("OXIFY_PING_URL");
-static OFF: AtomicBool = AtomicBool::new(false);
-
-pub fn set_off(off: bool) {
-    OFF.store(off, Ordering::Relaxed)
-}
 
 pub fn start() {
     let Some(url) = URL.filter(|url| !url.is_empty()) else { return };
     std::thread::spawn(move || loop {
         // A moment for the settings and the network.
         std::thread::sleep(Duration::from_secs(30));
-        if !OFF.load(Ordering::Relaxed) {
-            send(url);
-        }
+        send(url);
         std::thread::sleep(Duration::from_secs(3600));
     });
 }

@@ -854,7 +854,6 @@ fn run_app() -> Result<(), String> {
     if let Some(e) = &mut stored {
         themes::start(e.custom.as_deref(), e.theme.as_deref())
     }
-    ping::set_off(stored.as_ref().is_some_and(|e| e.no_ping));
     ping::start();
     let app = Oxify {
         #[cfg(windows)]

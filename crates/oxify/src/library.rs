@@ -1918,12 +1918,6 @@ impl Desk {
             self.extra.canvas ^= true;
             self.save()
         }
-        if self.setting_switch(ui, tr("Count this install"), !self.extra.no_ping) {
-            self.extra.no_ping ^= true;
-            crate::ping::set_off(self.extra.no_ping);
-            self.save()
-        }
-        note(ui, tr("Sends one anonymous ping a day, with no ID or account data."));
         if self.setting_switch(ui, tr("Media keys"), !self.extra.no_keys) {
             self.extra.no_keys ^= true;
             self.save()
