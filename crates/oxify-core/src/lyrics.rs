@@ -1,22 +1,45 @@
-//! Lyrics from Spotify and from LRCLIB, which often knows when each word is sung.
+//! Lyrics from Spotify and from open sources, which often know when each word is sung.
 
-use crate::catalog::load_track;
+mod amll;
+mod lrc_red;
+mod lyrics_plus;
+pub mod pacing;
+mod quality;
+mod search;
+mod song;
+mod ttml;
+mod verse;
+mod word_times;
+
 use crate::client::ApiClient;
 use crate::error::SpotifyError;
 use crate::lyrics_timing::mend;
-use crate::Pathfinder;
+use oxify_proto::endpoints::SPCLIENT_BASE;
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
-use oxify_proto::endpoints::SPCLIENT_BASE;
+use quality::Source;
+pub use search::load_lyrics;
 use serde_json::Value;
+use song::Song;
 use std::time::Duration;
 
 /// LRCLIB asks clients to say who they are.
 const LRCLIB_AGENT: &str = concat!("Oxify/", env!("CARGO_PKG_VERSION"), " (https://github.com/Cynredox/oxify)");
-/// How long LRCLIB may still take once Spotify has answered, with lyrics and without.
-const LRCLIB_WAIT: [Duration; 2] = [Duration::from_millis(1500), Duration::from_secs(5)];
+const LRCLIB_API: &str = "https://lrclib.net/api";
+const ANSWER_WAIT: Duration = Duration::from_secs(8);
 /// How long its other records may still take once the best one is there.
 const LRCLIB_MORE: Duration = Duration::from_millis(400);
+
+async fn get_text(api: &ApiClient, url: &str) -> Option<String> {
+    let answer = api.get_public_bytes(url, &[("User-Agent", LRCLIB_AGENT)]);
+    let bytes = tokio::time::timeout(ANSWER_WAIT, answer).await.ok()?.ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+async fn get_json(api: &ApiClient, url: &str, query: &[(&str, &str)]) -> Option<Value> {
+    let url = reqwest::Url::parse_with_params(url, query).ok()?;
+    serde_json::from_str(&get_text(api, url.as_str()).await?).ok()
+}
 
 /// Anybody can write lyrics for LRCLIB, and the views go through all of them again and again. No song
 /// has more lines or letters in one, or is longer than a day.
@@ -30,6 +53,7 @@ pub struct LyricLine {
     pub end_ms: Option<u64>,
     pub words: String,
     pub syllables: Vec<Syllable>,
+    pub backing: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -250,6 +274,7 @@ pub fn parse_lyrics(v: &Value) -> Option<Lyrics> {
                 end_ms,
                 syllables: parse_syllables(line, &words, start_ms, end_ms).unwrap_or_default(),
                 words,
+                backing: false,
             });
         }
     }
@@ -454,7 +479,7 @@ fn parse_lyricsfile(file: &str) -> Option<Vec<LyricLine>> {
         .into_iter()
         .map(|(line, words)| {
             let text = line.words.trim();
-            LyricLine { start_ms: line.start_ms, end_ms: line.end_ms.filter(|t| *t > line.start_ms), syllables: cues(text, &words).unwrap_or_default(), words: text.to_owned() }
+            LyricLine { start_ms: line.start_ms, end_ms: line.end_ms.filter(|t| *t > line.start_ms), syllables: cues(text, &words).unwrap_or_default(), words: text.to_owned(), backing: false }
         })
         .collect();
     (!lines.is_empty() && lines.is_sorted_by_key(|l| l.start_ms)).then_some(lines)
@@ -470,9 +495,14 @@ fn parse_lrclib(v: &Value) -> Option<Lyrics> {
         let synced = text("syncedLyrics").and_then(|s| parse_lrc(true, s.as_bytes()));
         synced.or_else(|| parse_lrc(false, text("plainLyrics")?.as_bytes()))?
     };
-    l.is_rtl = l.lines.iter().flat_map(|l| l.words.chars()).find(|c| c.is_alphabetic()).is_some_and(|c| ('\u{590}'..='\u{8ff}').contains(&c));
+    l.is_rtl = is_rtl(&l.lines);
     l.provider_display_name = Some("LRCLIB".into());
     Some(l)
+}
+
+fn is_rtl(lines: &[LyricLine]) -> bool {
+    let first_letter = lines.iter().flat_map(|line| line.words.chars()).find(|c| c.is_alphabetic());
+    first_letter.is_some_and(|c| ('\u{590}'..='\u{8ff}').contains(&c))
 }
 
 fn lrclib_duration_ms(v: &Value) -> Option<u64> {
@@ -497,21 +527,20 @@ fn timed_records(found: &[Value], duration_ms: u64) -> Vec<(u64, Lyrics)> {
 }
 
 /// The record that is timed most closely, and all timed ones of the very same recording.
-async fn load_lrclib(api: &ApiClient, track_uri: &str) -> Option<(Lyrics, Vec<Lyrics>)> {
-    let t = load_track(&Pathfinder::new(api.clone()), track_uri).await.ok()?;
-    let artist = t.artists.first().map_or(&t.artist_names, |a| &a.name);
-    let seconds = (t.duration_ms as f64 / 1000.).round().to_string();
-    let album = t.album.as_ref().map_or("", |a| &a.name);
-    let query = [("track_name", t.title.as_str()), ("artist_name", artist), ("album_name", album), ("duration", &seconds)];
+async fn load_lrclib(api: &ApiClient, song: &Song) -> Option<Lyrics> {
+    let (artist, seconds) = (song.artist(), song.seconds());
+    let album = &song.album;
+    let query = [("track_name", song.title.as_str()), ("artist_name", artist), ("album_name", album.as_str()), ("duration", &seconds)];
     let ask = |url: reqwest::Url| async move {
         let bytes = api.get_public_bytes(url.as_str(), &[("User-Agent", LRCLIB_AGENT)]).await.ok()?;
         serde_json::from_slice::<Value>(&bytes).ok()
     };
-    let exact = ask(reqwest::Url::parse_with_params("https://lrclib.net/api/get", query).ok()?);
+    let exact = ask(reqwest::Url::parse_with_params(&format!("{LRCLIB_API}/get"), query).ok()?);
     // The exact record can be an instrumental or plain entry even when another release of the same
     // song, with the same length, has timed lyrics. The others also tell when one is wrong.
-    let search = [("track_name", t.title.as_str()), ("artist_name", artist)];
-    let search = ask(reqwest::Url::parse_with_params("https://lrclib.net/api/search", search).ok()?);
+    let title = song.plain_title();
+    let search = [("track_name", title.as_str()), ("artist_name", artist)];
+    let search = ask(reqwest::Url::parse_with_params(&format!("{LRCLIB_API}/search"), search).ok()?);
     tokio::pin!(exact, search);
     let read = |v: Option<Value>| v.and_then(|v| parse_lrclib(&v));
     let (first, found) = tokio::select! {
@@ -523,14 +552,16 @@ async fn load_lrclib(api: &ApiClient, track_uri: &str) -> Option<(Lyrics, Vec<Ly
         }
         found = &mut search => (read(exact.await), found),
     };
-    let records = found.as_ref().and_then(Value::as_array).map_or(Vec::new(), |f| timed_records(f, t.duration_ms));
-    let best = match (records.first(), first) {
+    let records = found.as_ref().and_then(Value::as_array).map_or(Vec::new(), |f| timed_records(f, song.duration_ms));
+    let mut best = match (records.first(), first) {
         (Some((_, best)), Some(first)) if precision(best) > precision(&first) => best.clone(),
         (Some((_, best)), None) => best.clone(),
         (_, first) => first?,
     };
     // They are in whole seconds. What is off by more may have another beginning or a longer solo.
-    Some((best, records.into_iter().filter(|(off, _)| *off <= 1000).map(|(_, l)| l).collect()))
+    let nearby = records.into_iter().filter(|(off, _)| *off <= 1000).map(|(_, l)| l).collect::<Vec<_>>();
+    mend(&mut best, &nearby);
+    Some(best)
 }
 
 /// How closely lyrics follow the song: not at all, by line, or by word.
@@ -542,33 +573,6 @@ fn precision(l: &Lyrics) -> u8 {
         _ if timed * 2 <= l.lines.len() => 2,
         _ => 3,
     }
-}
-
-/// Loads the lyrics of a track (`spotify:track:<id>`) from whoever has them timed more closely.
-pub async fn load_lyrics(api: &ApiClient, track_uri: &str) -> Result<Lyrics, SpotifyError> {
-    let (spotify, lrclib) = (load_spotify(api, track_uri), load_lrclib(api, track_uri));
-    tokio::pin!(spotify, lrclib);
-    let (spotify, early) = tokio::select! {
-        spotify = &mut spotify => (spotify, None),
-        lrclib = &mut lrclib => (spotify.await, Some(lrclib)),
-    };
-    let best = spotify.as_ref().is_ok_and(|l| precision(l) == 3);
-    let lrclib = match early {
-        Some(lrclib) => lrclib,
-        None if best => None,
-        None => tokio::time::timeout(LRCLIB_WAIT[spotify.is_err() as usize], lrclib).await.ok().flatten(),
-    };
-    let (mut best, records) = match (spotify, lrclib) {
-        (Ok(a), Some((b, mut records))) if precision(&b) > precision(&a) => {
-            records.push(a);
-            (b, records)
-        }
-        (Ok(a), Some((_, records))) => (a, records),
-        (Err(_), Some(lrclib)) => lrclib,
-        (spotify, None) => (spotify?, Vec::new()),
-    };
-    mend(&mut best, &records);
-    Ok(best)
 }
 
 async fn load_spotify(api: &ApiClient, track_uri: &str) -> Result<Lyrics, SpotifyError> {

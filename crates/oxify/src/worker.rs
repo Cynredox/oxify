@@ -38,6 +38,7 @@ pub enum Event {
     Account(String, String),
     Saved(String, Option<bool>),
     Page(Route, u64, Result<Arc<Page>, &'static str>),
+    BetterLyrics(String, lyrics::Lyrics),
     /// `Err(true)` if the server does not have the picture. The bool is true
     /// when the bytes came from a local/disk cache and should show without a fade.
     Art(String, Result<(u32, u32, Vec<u8>, u32, Vec<u8>), bool>, bool),
@@ -359,7 +360,7 @@ impl Jobs {
                     .await
                     .unwrap_or_default(),
             ),
-            Route::Lyrics(u) => Page::Lyrics(lyrics::load_lyrics(api, u).await?),
+            Route::Lyrics(u) => Page::Lyrics(self.first_lyrics(u).await?),
             Route::Records(u) => Page::Records(load_artist_records(&pf, u).await?),
             Route::Author(u) => Page::Genre(load_author(&sp, &pf, u).await?),
             Route::Section(u) => {
@@ -377,6 +378,22 @@ impl Jobs {
                 });
             }
         })
+    }
+    async fn first_lyrics(&self, uri: &str) -> Result<lyrics::Lyrics, SpotifyError> {
+        let (j, uri) = (self.clone(), uri.to_owned());
+        let (first, answer) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let mut first = Some(first);
+            let show = |found| match first.take() {
+                Some(first) => drop(first.send(Ok(found))),
+                None => j.send(Event::BetterLyrics(uri.clone(), found)),
+            };
+            let search = lyrics::load_lyrics(&j.api, &uri, show).await;
+            if let (Some(first), Err(e)) = (first, search) {
+                drop(first.send(Err(e)))
+            }
+        });
+        answer.await.unwrap_or_else(|_| Err(SpotifyError::Status { status: 200, body: "the search for lyrics stopped".into() }))
     }
     /// `full` keeps up to 1280 pixels instead of [`COVER_PX`].
     pub fn image(&self, url: String, avatar: bool, full: bool) {
@@ -1284,8 +1301,9 @@ async fn export_track(
         return Err(e.into());
     }
     if export_lyrics {
-        if let Ok(lyrics) = oxify_core::lyrics::load_lyrics(api, &track.uri).await {
-            if let Some(lrc) = lyrics.to_lrc() {
+        let mut found = oxify_core::lyrics::Lyrics::default();
+        if oxify_core::lyrics::load_lyrics(api, &track.uri, |lyrics| found = lyrics).await.is_ok() {
+            if let Some(lrc) = found.to_lrc() {
                 let lrc_path = path.with_extension("lrc");
                 let _ = std::fs::write(lrc_path, lrc);
             }

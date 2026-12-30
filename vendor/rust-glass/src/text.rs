@@ -242,6 +242,11 @@ impl TextLayout {
         self.lines.iter().rev().find(|l| l.start <= index).is_some_and(|l| l.rtl)
     }
 
+    /// Returns the end byte of the line containing byte `index`.
+    pub fn line_end(&self, index: usize) -> usize {
+        self.lines.iter().find(|l| index < l.end).map_or(index + 1, |l| l.end)
+    }
+
     /// Returns the byte index closest to `point`.
     pub fn hit(&self, point: Vec2) -> usize {
         let p = point;
