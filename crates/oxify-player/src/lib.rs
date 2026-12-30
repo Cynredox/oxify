@@ -743,7 +743,7 @@ impl QueueModel {
     fn reset_shuffle(&mut self, first: usize) {
         if self.shuffle && !self.context_tracks.is_empty() {
             self.shuffle_order = self.new_order(first, time_seed(first));
-            self.shuffle_pos = 0;
+            self.shuffle_pos = usize::from(first >= self.own_len());
         } else {
             self.shuffle_order.clear();
             self.shuffle_pos = 0;
@@ -802,16 +802,18 @@ impl QueueModel {
         self.context_tracks[self.own_len()..].iter().any(|t| t.uri == uri)
     }
 
-    /// A new shuffled order from `first` on, with the suggestions spread evenly.
+    /// A new shuffled order from `first` on, with the suggestions spread evenly. If `first` is one of
+    /// them, the context's own song that was on stands before it, so that none is passed over later.
     fn new_order(&self, first: usize, seed: u64) -> Vec<usize> {
         let (own, len) = (self.own_len(), self.context_tracks.len());
         if self.picks == 0 || own == 0 {
             return shuffle_with_seed(len, first, seed);
         }
-        let from = if first < own { first } else { seed as usize % own };
+        let from = if first < own { first } else { self.before_pick().unwrap_or(self.context_index) };
         let mut songs = shuffle_with_seed(own, from, seed).into_iter();
         let mut order = Vec::with_capacity(len);
-        order.extend(if first < own { songs.next() } else { Some(first) });
+        order.extend(songs.next());
+        order.extend((first >= own).then_some(first));
         for pick in (own..len).filter(|i| *i != first) {
             order.extend(songs.by_ref().take(SONGS_PER_PICK));
             order.push(pick);
@@ -894,8 +896,7 @@ impl QueueModel {
         }
         if self.shuffle {
             if self.shuffle_order.len() != len {
-                self.shuffle_order = self.new_order(self.context_index.min(len - 1), time_seed(1));
-                self.shuffle_pos = 0;
+                self.reset_shuffle(self.context_index.min(len - 1));
             }
             let mut n = self.shuffle_pos + 1;
             while n < self.shuffle_order.len() {
@@ -1090,11 +1091,12 @@ impl QueueModel {
 
     pub fn play_context_index(&mut self, idx: usize) -> Option<Track> {
         let track = self.context_tracks.get(idx)?.clone();
-        self.context_index = idx;
-        self.autoplay_current = None;
+        // Before the index changes, as a suggestion comes after the song that was on.
         if self.shuffle {
             self.reset_shuffle(idx);
         }
+        self.context_index = idx;
+        self.autoplay_current = None;
         Some(track)
     }
 
@@ -1341,8 +1343,11 @@ struct AutoplayJob {
 struct PicksJob {
     /// The context it is for.
     revision: u64,
+    since: Instant,
     job: AutoplayJob,
 }
+/// How long the answer may take, before it is asked for again.
+const PICKS_PATIENCE: Duration = Duration::from_secs(30);
 
 /// The song that is to be mixed into the end of the current one.
 struct ComingSong {
@@ -1535,13 +1540,14 @@ impl Engine {
 
     /// Asks for suggestions while there are still some to come, or right after Smart Shuffle was turned on.
     fn maybe_request_picks(&mut self) {
-        if self.picks.is_some() || !self.queue.wants_picks() {
+        let waits = |p: &PicksJob| p.revision == self.queue.revision && p.since.elapsed() < PICKS_PATIENCE;
+        if self.picks.as_ref().is_some_and(waits) || !self.queue.wants_picks() {
             return;
         }
         let Some(key) = self.autoplay_seed().filter(|key| self.picks_suppress.as_ref() != Some(key)) else {
             return;
         };
-        self.picks = Some(PicksJob { revision: self.queue.revision, job: self.request_similar(key) });
+        self.picks = Some(PicksJob { revision: self.queue.revision, since: Instant::now(), job: self.request_similar(key) });
     }
 
     /// Mixes the suggestions in when they are there. Without them the context just goes on, and the next
@@ -1553,7 +1559,7 @@ impl Engine {
         if matches!(res, Err(TryRecvError::Empty)) {
             return;
         }
-        let Some(PicksJob { revision, job }) = self.picks.take() else {
+        let Some(PicksJob { revision, job, .. }) = self.picks.take() else {
             return;
         };
         if revision != self.queue.revision {
@@ -2558,6 +2564,7 @@ impl Engine {
             }
             PlayerCommand::SetSmartShuffle(on) => {
                 self.queue.set_smart(on);
+                self.picks = None;
                 self.picks_suppress = None;
                 self.sync_queue_state();
                 self.publish();
@@ -3633,11 +3640,31 @@ mod tests {
                 own = now;
             }
         }
-        // One that was clicked begins a new order, with no song before it.
+        // Also when it was clicked, which begins a new order.
         let n = q.upcoming(usize::MAX).iter().position(|u| u.track.title.starts_with('x')).unwrap();
         q.select_upcoming(n).unwrap();
-        assert_eq!(q.before_pick(), Some(q.shuffle_order[1]));
+        assert_eq!(q.context_tracks[q.before_pick().unwrap()].uri, own);
         assert!(QueueModel::new().before_pick().is_none());
+    }
+
+    #[test]
+    fn no_song_is_left_out_after_a_suggestion_was_clicked() {
+        for keep in [true, false] {
+            let mut q = smart(13);
+            q.insert_picks(picks(9));
+            let heard = q.next_track(true).unwrap().title;
+            let n = q.upcoming(usize::MAX).iter().position(|u| u.track.title.starts_with('x')).unwrap();
+            let clicked = q.select_upcoming(n).unwrap().title;
+            assert_eq!(q.current_track().unwrap().title, clicked);
+            if !keep {
+                q.set_smart(false)
+            }
+            let mut rest: Vec<_> = titles(&q).into_iter().filter(|t| !t.starts_with('x')).collect();
+            assert!(!rest.contains(&heard), "it played just before");
+            rest.push(heard);
+            rest.sort_by_key(|t| t.parse::<usize>().unwrap());
+            assert_eq!(rest, (0..13).map(|i| i.to_string()).collect::<Vec<_>>());
+        }
     }
 
     #[test]
@@ -4371,7 +4398,7 @@ mod blends {
             let (tx, rx) = mpsc::channel();
             tx.send(res).unwrap();
             let key = ("spotify:playlist:a".to_string(), "spotify:track:0".to_string());
-            engine.picks = Some(PicksJob { revision: engine.queue.revision, job: AutoplayJob { key, rx } });
+            engine.picks = Some(PicksJob { revision: engine.queue.revision, since: Instant::now(), job: AutoplayJob { key, rx } });
         };
         answer(&mut engine, Ok(vec![track("x")]));
         engine.absorb_picks();
@@ -4400,6 +4427,32 @@ mod blends {
     }
 
     #[test]
+    fn a_request_without_an_answer_is_given_up() {
+        let (mut engine, _tx) = engine();
+        let list = |p: &str| (0..13).map(|i| track(&format!("{p}{i}"))).collect::<Vec<_>>();
+        let play = |engine: &mut Engine, p: &str| {
+            engine.queue.set_context(p.into(), format!("spotify:playlist:{p}"), list(p), 0);
+            engine.state.now_playing = engine.queue.current_track();
+        };
+        play(&mut engine, "a");
+        engine.apply_meta_command(PlayerCommand::SetSmartShuffle(true));
+        let (_never, rx) = mpsc::channel();
+        let key = engine.autoplay_seed().unwrap();
+        let since = Instant::now();
+        engine.picks = Some(PicksJob { revision: engine.queue.revision, since, job: AutoplayJob { key, rx } });
+        engine.maybe_request_picks();
+        assert_eq!(engine.picks.as_ref().unwrap().since, since, "it may still come");
+        engine.picks.as_mut().unwrap().since = since.checked_sub(PICKS_PATIENCE).unwrap();
+        engine.maybe_request_picks();
+        assert!(engine.picks.as_ref().unwrap().since >= since, "asked again");
+        play(&mut engine, "b");
+        engine.maybe_request_picks();
+        assert_eq!(engine.picks.as_ref().unwrap().job.key.0, "spotify:playlist:b", "another list does not wait for it");
+        engine.apply_meta_command(PlayerCommand::SetSmartShuffle(false));
+        assert!(engine.picks.is_none());
+    }
+
+    #[test]
     fn suggestions_come_while_nothing_plays() {
         let (mut engine, commands) = engine();
         let list = (0..13).map(|i| track(&i.to_string())).collect();
@@ -4407,7 +4460,7 @@ mod blends {
         engine.apply_meta_command(PlayerCommand::SetSmartShuffle(true));
         let (answer, rx) = mpsc::channel();
         let key = ("spotify:playlist:a".to_string(), "spotify:track:0".to_string());
-        engine.picks = Some(PicksJob { revision: engine.queue.revision, job: AutoplayJob { key, rx } });
+        engine.picks = Some(PicksJob { revision: engine.queue.revision, since: Instant::now(), job: AutoplayJob { key, rx } });
         let shared = engine.shared.clone();
         let idle = std::thread::spawn(move || engine.run());
         answer.send(Ok(["w", "x", "y", "z"].map(track).to_vec())).unwrap();
