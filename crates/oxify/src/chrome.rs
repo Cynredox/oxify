@@ -1401,6 +1401,7 @@ mod tests {
 
     #[test]
     fn traffic_lights_work_at_either_end() {
+        AS_ELSEWHERE.set(true);
         for (left, order, xs) in [
             (false, [Action::Minimize, Action::Maximize, Action::Close], [738., 758., 778.]),
             (true, [Action::Close, Action::Minimize, Action::Maximize], [22., 42., 62.]),
@@ -1420,6 +1421,7 @@ mod tests {
             assert_eq!(zone(vec2(free, 20.), vec2(800., 600.), false), Zone::Caption);
         }
         set_style(false, false);
+        AS_ELSEWHERE.set(false);
     }
 
     #[test]
