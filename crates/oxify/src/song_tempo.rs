@@ -6,6 +6,8 @@ use oxify_player::{Paces, SONG_PACE};
 
 /// What all songs can be brought to in the settings.
 const ALL_BPM: std::ops::RangeInclusive<f32> = 40.0..=220.;
+/// Where that slider stands while there is no BPM for all songs.
+const RESTING_BPM: f32 = 120.;
 
 /// How much faster or slower, in percent.
 pub fn percent(pace: f32) -> String {
@@ -138,7 +140,9 @@ impl Desk {
         }
         if let Some(b) = self.setting(ui, &format!("{} ({})", tr("Tempo of all songs"), tr("BPM"))) {
             let target = self.extra.paces.all_bpm;
-            let (picked, done) = library::slider_in(ui, b, "all-bpm", tr("BPM"), target.unwrap_or(120.), ALL_BPM, "", target.is_some());
+            let (picked, done) = library::slider_in(ui, b, "all-bpm", tr("BPM"), target.unwrap_or(RESTING_BPM), ALL_BPM, "", target.is_some());
+            // Picking the BPM the knob rests at moves nothing, but turns it on.
+            let picked = picked.or((done && target.is_none()).then_some(Some(RESTING_BPM)));
             if let Some(n) = picked {
                 self.change_paces(|p| p.set_all_bpm(n))
             }

@@ -8272,6 +8272,11 @@ async fn a_song_plays_at_another_tempo() {
         slide(&mut w, tr("Tempo of all songs"));
         w.wait().await;
         assert!(w.desk().extra.paces.all_bpm.is_none() && w.desk().extra.paces.all > 1.);
+        // Where the knob rests while there is none can be picked, too.
+        let a = w.node(tr("BPM")).expect("the slider").rect;
+        w.press(vec2(a.left() + a.width() * 0.45, a.center().y));
+        w.wait().await;
+        assert_eq!(w.desk().extra.paces.all_bpm, Some(120.));
     }
 }
 /// Music has no key on its player. The menu there leads to it.
