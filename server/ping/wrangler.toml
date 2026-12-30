@@ -8,4 +8,4 @@ enabled = false
 [[d1_databases]]
 binding = "DB"
 database_name = "oxify-ping"
-database_id = "PASTE_ID_HERE"
+database_id = "ec695a04-67f1-4fea-b2f3-39950c8f0f2c"
