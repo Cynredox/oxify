@@ -2128,6 +2128,7 @@ impl Desk {
                     }
                 }
                 Event::Friends(request, result) => self.friends_loaded(request, result),
+                Event::PlaylistSignal(uri, id, result) => self.playlist_signal_loaded(uri, id, result),
                 Event::DjAccess(value) => {
                     if let Some(allowed) = value {
                         self.set_dj_access(allowed);

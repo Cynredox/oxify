@@ -638,6 +638,7 @@ impl Desk {
                 if liked_list {
                     self.mood_chips(ui)
                 }
+                self.weekly_chips(ui, l);
                 // Next to Play in the Apple Music version, see `actions_apple`.
                 if !css::apple() {
                     let free = self.mix_tools(ui, l, own, above);

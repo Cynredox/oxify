@@ -78,6 +78,7 @@ pub enum Event {
         u64,
         Result<Vec<oxify_core::friends::FriendActivity>, oxify_core::friends::FriendsError>,
     ),
+    PlaylistSignal(String, u64, Result<Arc<Page>, crate::discover_weekly::UpdateError>),
     ConnectTracks(Vec<String>, Vec<(String, Track)>),
     DownloadProgress(String, String, usize, usize),
     DownloadTrackState(String, String, bool),
@@ -699,6 +700,50 @@ impl Jobs {
             }
             let list = in_time(SpClient::new(j.api.clone()).radio_playlist(&seed)).await;
             j.send(Event::Radio(seed, request, list.ok_or(tr("Couldn't start radio. Try again."))));
+        });
+    }
+    /// Apply a Discover Weekly choice, then load the complete updated playlist.
+    /// Retry only the read after Spotify already acknowledged the signal.
+    pub fn playlist_signal(&self, uri: String, id: u64, identifier: String, emit: bool) {
+        let j = self.clone();
+        tokio::spawn(async move {
+            let result = async {
+                if emit {
+                    tokio::time::timeout(
+                        Duration::from_secs(40),
+                        oxify_core::playlist_signals::emit_playlist_signal(&j.api, &uri, &identifier),
+                    )
+                    .await
+                    .map_err(|_| crate::discover_weekly::UpdateError {
+                        message: tr("Request timed out. Try again."),
+                        applied: false,
+                    })?
+                    .map_err(|e| crate::discover_weekly::UpdateError {
+                        message: friendly(&e.to_string()),
+                        applied: false,
+                    })?;
+                }
+                let route = Route::item(&uri);
+                let page = tokio::time::timeout(Duration::from_secs(40), j.fetch_online(&route))
+                    .await
+                    .map_err(|_| crate::discover_weekly::UpdateError {
+                        message: tr("Request timed out. Try again."),
+                        applied: true,
+                    })?
+                    .map_err(|e| crate::discover_weekly::UpdateError {
+                        message: friendly(&e.to_string()),
+                        applied: true,
+                    })?;
+                if !matches!(&page, Page::List(list) if crate::discover_weekly::confirms(list, &identifier)) {
+                    return Err(crate::discover_weekly::UpdateError {
+                        message: tr("Something went wrong."),
+                        applied: true,
+                    });
+                }
+                Ok(Arc::new(page))
+            }
+            .await;
+            j.send(Event::PlaylistSignal(uri, id, result));
         });
     }
     pub fn library_folder(&self, folder: String, request: u64) {

@@ -384,6 +384,18 @@ pub struct PlaylistPage {
     /// Mix settings stored in Spotify for this playlist, and its stored transitions.
     #[serde(skip)]
     pub mix: PlaylistMix,
+    /// Personalized playlist controls offered by Spotify, with localized labels.
+    #[serde(default)]
+    pub signals: Vec<crate::playlist_signals::PlaylistSignal>,
+    /// Spotify playlist format, such as `discover-weekly`.
+    #[serde(default)]
+    pub format: String,
+}
+
+impl PlaylistPage {
+    pub fn is_discover_weekly(&self) -> bool {
+        self.format == "discover-weekly"
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -1737,6 +1749,11 @@ pub fn parse_playlist_summary(v: &Value, uri: &str) -> PlaylistSummary {
 pub fn parse_playlist_page(v: &Value, uri: &str) -> PlaylistPage {
     let summary = parse_playlist_summary(v, uri);
     let total_tracks = summary.length;
+    let format = v
+        .pointer("/attributes/format")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     PlaylistPage {
         uri: uri.to_string(),
         title: summary.title,
@@ -1753,6 +1770,8 @@ pub fn parse_playlist_page(v: &Value, uri: &str) -> PlaylistPage {
         made_for: String::new(),
         public: None,
         mix: PlaylistMix::default(),
+        signals: crate::playlist_signals::parse_playlist_signals(v),
+        format,
     }
 }
 
@@ -2867,6 +2886,11 @@ fn graphql_playlist_meta(pl: &Value, uri: &str) -> PlaylistPage {
         .and_then(|x| x.as_u64())
         .or_else(|| pl.get("length").and_then(|x| x.as_u64()))
         .unwrap_or(0);
+    let format = pl
+        .get("format")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     PlaylistPage {
         uri: uri.to_string(),
         title,
@@ -2883,6 +2907,8 @@ fn graphql_playlist_meta(pl: &Value, uri: &str) -> PlaylistPage {
         made_for: made_for(pl),
         public: is_public(pl),
         mix: PlaylistMix::default(),
+        signals: crate::playlist_signals::parse_playlist_signals(pl),
+        format,
     }
 }
 

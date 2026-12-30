@@ -79,9 +79,52 @@ fn parse_moods(v: &Value) -> Vec<Mood> {
     all.map(|f| Mood { title: text(f, "title"), query: text(f, "query") }).filter(|m| !m.title.is_empty() && !m.query.is_empty()).collect()
 }
 
+/// The strongest words of a song say enough. The rest would put it under nearly every filter.
+const MAX_TAGS: usize = 8;
+/// Genre, mood and activity. Others name instruments, times and eras.
+const WANTED: std::ops::RangeInclusive<u8> = 1..=3;
+
 fn parse_tags(value: &[u8]) -> Vec<String> {
-    let all = parse_fields(value).unwrap_or_default().into_iter().filter(|f| f.num == 1 && f.wire == 2);
-    all.filter_map(|f| Some(String::from_utf8_lossy(first_bytes(&parse_fields(f.bytes).ok()?, 1)?).into_owned())).collect()
+    let mut all: Vec<(f32, String)> = Vec::new();
+    for word in parse_fields(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| f.num == 1 && f.wire == 2)
+    {
+        let Ok(fields) = parse_fields(word.bytes) else {
+            continue;
+        };
+        let Some(text) = first_bytes(&fields, 1)
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        let weight = fields
+            .iter()
+            .find(|f| f.num == 2 && f.wire == 5)
+            .and_then(|f| f.bytes.try_into().ok())
+            .map_or(0., f32::from_le_bytes);
+        // Small numbers, either one by one or packed into one field.
+        let types: Vec<u8> = fields
+            .iter()
+            .filter(|f| f.num == 3)
+            .flat_map(|f| {
+                if f.wire == 0 {
+                    vec![f.varint as u8]
+                } else {
+                    f.bytes.to_vec()
+                }
+            })
+            .collect();
+        let wanted = types.is_empty() || types.iter().any(|t| WANTED.contains(t));
+        if wanted && !all.iter().any(|(_, t)| t.eq_ignore_ascii_case(text)) {
+            all.push((weight, text.to_owned()));
+        }
+    }
+    all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    all.into_iter().take(MAX_TAGS).map(|(_, text)| text).collect()
 }
 
 impl SpClient {
@@ -101,7 +144,7 @@ impl SpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::{field_bytes, field_string};
+    use crate::proto::{field_bytes, field_string, field_varint};
     use serde_json::json;
 
     #[test]
@@ -127,11 +170,41 @@ mod tests {
     }
     #[test]
     fn brackets_hold_a_query_together() {
-        let fits = |query: &str, tags: &[&str]| Wanted::read(query).fits(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+        let fits = |query: &str, tags: &[&str]| {
+            Wanted::read(query).fits(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>())
+        };
         let both = "(tags contains \"metal\" OR tags contains \"punk\") AND tags contains live";
         assert!(fits(both, &["punk", "live"]) && !fits(both, &["metal"]) && !fits(both, &["live"]));
         let either = "tags contains metal OR (tags contains punk AND tags contains live)";
         assert!(fits(either, &["metal"]) && fits(either, &["punk", "live"]) && !fits(either, &["punk"]));
         assert!(fits("(tags contains a) AND (tags contains b)", &["a", "b"]) && !fits("", &["a"]));
+    }
+
+    #[test]
+    fn genres_moods_and_activities_are_read_by_weight() {
+        fn word(text: &str, weight: f32, types: &[u8], packed: bool) -> Vec<u8> {
+            let mut out = Vec::new();
+            field_string(&mut out, 1, text);
+            out.push(2 << 3 | 5);
+            out.extend(weight.to_le_bytes());
+            if packed {
+                field_bytes(&mut out, 3, types);
+            } else {
+                types.iter().for_each(|t| field_varint(&mut out, 3, u64::from(*t)));
+            }
+            out
+        }
+        let mut value = Vec::new();
+        for w in [
+            word("Chill", 0.4, &[2], true),
+            word("piano", 0.9, &[4], true),
+            word("indie rock", 0.8, &[1], false),
+            word("chill", 0.3, &[2, 3], true),
+            word("odd", 0.1, &[], true),
+        ] {
+            field_bytes(&mut value, 1, &w);
+        }
+        assert_eq!(parse_tags(&value), ["indie rock", "Chill", "odd"]);
+        assert!(parse_tags(&[0xff, 0x01]).is_empty(), "nonsense has no words");
     }
 }

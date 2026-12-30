@@ -132,6 +132,8 @@ impl OfflinePlaylist {
             made_for: String::new(),
             public: None,
             mix: Default::default(),
+            signals: Vec::new(),
+            format: String::new(),
         }
     }
 

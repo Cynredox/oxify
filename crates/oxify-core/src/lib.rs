@@ -24,6 +24,7 @@ pub mod moods;
 pub mod ogg_tag;
 pub mod pathfinder;
 pub mod playplay;
+pub mod playlist_signals;
 pub mod podcast;
 pub mod proxy;
 pub mod readings;

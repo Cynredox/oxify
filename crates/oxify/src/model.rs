@@ -1201,6 +1201,7 @@ pub struct View {
     /// How many of them belong to the page, and so lie under the player.
     pub page_targets: usize,
     pub create_add_track: Option<Arc<[Track]>>,
+    pub weekly: crate::discover_weekly::Weekly,
     pub sleep: Option<SleepTimer>,
     pub credits: Option<credits::Modal>,
     pub cover_view: Option<cover_view::CoverView>,
