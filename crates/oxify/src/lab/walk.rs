@@ -38,6 +38,13 @@ impl App for Small<'_> {
         self.0.mini_ui(ctx, self.1, self.2);
     }
 }
+/// The app with the playback it was given, which a tick would take from the player again.
+struct Still<'a>(&'a mut Demo);
+impl App for Still<'_> {
+    fn update(&mut self, ctx: &mut Context, _: &FrameInfo) {
+        self.0.0.shell(ctx, self.0.1);
+    }
+}
 struct Walk {
     host: Headless,
     app: Demo,
@@ -3734,7 +3741,7 @@ async fn playlist_shuffle_keeps_the_current_track() {
         w.app.0.set_skin(&mut w.host.ctx, skin);
         let before = w.desk().audio.clone();
         w.go(list("m_late")).await;
-        for (label, expected) in [("Shuffle", true), ("Shuffle", false)] {
+        for (label, expected) in [("Shuffle", true), ("Shuffle", true), ("Smart Shuffle", false)] {
             let button = w.top(label);
             assert!(button.y < NORMAL.1 as f32 / 2., "{name}: missing playlist button");
             w.press(button);
@@ -3768,6 +3775,29 @@ async fn equally_loud() {
         w.click("Normalize volume");
         w.wait().await;
         assert_eq!(w.desk().extra.normalized(), Some(VolumeLevel::Loud), "it comes back as it was");
+    }
+}
+/// The button goes from shuffle to Smart Shuffle and off again, and what that brings has a mark.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn smart_shuffle() {
+    for (skin, name) in Skin::ALL {
+        let mut w = Walk::playing((1340, 844)).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.desk().flip(Pane::Queue);
+        w.go(Route::home()).await;
+        for (label, now) in [("Shuffle", (true, false)), ("Shuffle", (true, true)), ("Smart Shuffle", (false, false)), ("Shuffle", (true, false)), ("Shuffle", (true, true))] {
+            w.click(label);
+            w.wait().await;
+            assert_eq!((w.desk().audio.shuffle, w.desk().audio.smart_shuffle), now, "{name}");
+        }
+        // There is no network that would bring any.
+        let mut audio = (*w.desk().audio).clone();
+        let playing = audio.now_playing.iter().map(|t| t.uri.clone());
+        audio.suggested = Arc::new(playing.chain(audio.upcoming.iter().skip(1).step_by(4).map(|u| u.track.uri.clone())).collect());
+        w.desk().audio = Arc::new(audio);
+        w.host.step(&mut Still(&mut w.app), 1. / 60., &[]);
+        w.save(&format!("smart-shuffle-{}", name.replace(' ', "-").to_lowercase()));
     }
 }
 /// The devices of Connect in the sheet, with this one playing. The button next to the volume opens them.
