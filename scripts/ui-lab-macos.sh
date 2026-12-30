@@ -41,7 +41,7 @@ done
 # Cargo keeps the real home. Only the app gets the other one, and no network.
 offline='(version 1)(allow default)(deny network-outbound (remote ip))'
 app() {
-    env HOME="$home" RUSTIFY_CACHE="$home/cache" OXIFY_FIXTURE="$data" SPOTIFY_ACCESS_TOKEN=fixture \
+    env HOME="$home" OXIFY_CACHE="$home/cache" OXIFY_FIXTURE="$data" SPOTIFY_ACCESS_TOKEN=fixture \
         LAB_OUT="${LAB_OUT:-$lab/shots}" sandbox-exec -p "$offline" "$@"
 }
 
