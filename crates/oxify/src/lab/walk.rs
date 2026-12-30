@@ -8279,6 +8279,47 @@ async fn a_song_plays_at_another_tempo() {
         assert_eq!(w.desk().extra.paces.all_bpm, Some(120.));
     }
 }
+/// One BPM for all songs holds from the start of a song, whatever comes next in a long queue. The steps
+/// in the menu move that BPM, also from a song that cannot reach it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn all_songs_are_brought_to_one_bpm() {
+    let mut w = Walk::playing(NORMAL).await;
+    w.desk().change_paces(|p| p.set_all_bpm(Some(100.)));
+    let tracks = fixture::all_tracks();
+    w.desk().start("Long".into(), "spotify:playlist:long".into(), &tracks, 0);
+    w.wait().await;
+    for n in [70, 74] {
+        assert_eq!(w.desk().audio.upcoming.len(), 64, "as many as are told");
+        let song = tracks[n].clone();
+        assert!(w.desk().tempo(&song.uri).is_none(), "too far down the list");
+        w.desk().player.send(PlayerCommand::PlayNext(song.clone()));
+        w.wait().await;
+        assert_eq!(w.desk().audio.upcoming[0].track.uri, song.uri);
+        let own = w.desk().tempo(&song.uri).expect("known before it begins").bpm;
+        w.desk().player.next();
+        w.wait().await;
+        assert_eq!(w.desk().audio.now_playing.as_ref().unwrap().uri, song.uri);
+        assert!((w.desk().audio.speed() * own - 100.).abs() < 0.1, "{own} at {}", w.desk().audio.speed());
+    }
+    let uri = w.desk().audio.now_playing.clone().unwrap().uri;
+    w.desk().mixer.tempos.get_mut(&uri).unwrap().bpm = 60.;
+    w.desk().extra.paces.bpms.insert(uri.clone(), 60.);
+    w.desk().change_paces(|p| p.set_all_bpm(Some(120.)));
+    w.wait().await;
+    w.click("90 BPM");
+    w.wait().await;
+    for (label, target) in [("A little slower", 119.), ("A little faster", 120.), ("A little faster", 121.)] {
+        w.click(tr(label));
+        w.wait().await;
+        assert_eq!(w.desk().extra.paces.all_bpm, Some(target), "{label}");
+    }
+    w.desk().change_paces(|p| p.set_all_bpm(Some(91.)));
+    w.wait().await;
+    w.click(tr("A little slower"));
+    w.wait().await;
+    assert_eq!(w.desk().extra.paces.all_bpm, Some(90.), "what the song shows already");
+}
 /// Music has no key on its player. The menu there leads to it.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]

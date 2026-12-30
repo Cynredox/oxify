@@ -49,7 +49,9 @@ impl Desk {
         // Without a tempo it goes by percent.
         let base = own.unwrap_or(100.);
         let (range, now) = (span(base), (base * pace).round());
-        let (mut value, mut all, mut auto, mut done) = (now, every, false, false);
+        let (mut value, mut all, mut auto, mut done, mut stepped) = (now, every, false, false, false);
+        // A song may not reach the BPM of all songs. The steps go on from that one all the same.
+        let target = self.extra.paces.all_bpm.filter(|_| every && own.is_some()).map(f32::round);
         popup_at(ctx, id, from, Some(at), SongMenu::WIDTH, |ui| {
             let line = |ui: &mut Ui, h: f32| row(ui, h).shrink2(vec2(8., 0.));
             let a = line(ui, 48.);
@@ -81,10 +83,11 @@ impl Desk {
             if chip(ui, "auto", sub(a, 0., 6., w, 32.), tr("Auto"), 13., pace == 1.) {
                 (auto, done) = (true, true)
             }
-            let shown = if own.is_some() { format!("{value:.0}") } else { percent(value / 100.) };
+            let (from, limits) = target.map_or((value, &range), |bpm| (bpm, &ALL_BPM));
+            let shown = if own.is_some() { format!("{from:.0}") } else { percent(from / 100.) };
             let names = [tr("A little slower"), tr("A little faster")];
-            if let Some(by) = steps(ui, sub(a, a.width() - 116., 5., 116., 34.), &shown, pace != 1., names, [value > *range.start(), value < *range.end()]) {
-                (value, done) = (value + by as f32, true)
+            if let Some(by) = steps(ui, sub(a, a.width() - 116., 5., 116., 34.), &shown, pace != 1., names, [from > *limits.start(), from < *limits.end()]) {
+                (value, done, stepped) = (from + by as f32, true, true)
             }
             let a = line(ui, 40.);
             text(ui, sub(a, 0., 0., a.width() - 60., 40.), tr("For all songs"), 14., Weight::Medium, WHITE);
@@ -99,7 +102,7 @@ impl Desk {
         let shared = every && (own.is_some() || self.extra.paces.all_bpm.is_none());
         if auto {
             self.change_paces(|p| if shared { p.set_all(1.) } else { p.set(uri, 1.) })
-        } else if value != now {
+        } else if value != now || stepped {
             let pace = pace_for(base, value);
             // What holds for all songs is changed for all of them.
             self.change_paces(|p| match p.all_bpm {

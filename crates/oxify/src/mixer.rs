@@ -586,7 +586,9 @@ impl Desk {
             let local = self.local.clone();
             if let Some(now) = local.now_playing.as_ref().filter(|t| t.narration.is_none()) {
                 let ahead = local.upcoming.iter().map(|i| i.track.uri.as_str());
-                self.want_tempos(&now.uri, local.upcoming.len(), ahead.chain([now.uri.as_str()]))
+                // Named by the next song too: a long queue in another order is still as long.
+                let next = local.upcoming.first().map_or("", |i| i.track.uri.as_str());
+                self.want_tempos(&pair(&now.uri, next), local.upcoming.len(), ahead.chain([now.uri.as_str()]))
             }
         }
         // Keep the pair open in the editor ready, even when it is not next in playback.
