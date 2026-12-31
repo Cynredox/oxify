@@ -1975,6 +1975,49 @@ impl Desk {
                 self.extra.export_lyrics ^= true;
                 self.save();
             }
+            ui.space(6.);
+            let a = row(ui, 24.);
+            text(ui, a, tr("Lyrics sources"), 13.5, Weight::Semibold, muted_color());
+            let mut providers = oxify_core::lyrics::normalize_lyrics_providers(&self.extra.lyrics_providers);
+            let mut changed = false;
+            let n = providers.len();
+            for i in 0..n {
+                let id = providers[i].id;
+                let on = providers[i].enabled;
+                let a = row(ui, 38.);
+                let (hit, _) = hit(ui, ("lyrics-provider", i), a, id.label());
+                if hit.clicked() {
+                    providers[i].enabled = !on;
+                    changed = true;
+                }
+                let box_r = rect(a.left() + 6., a.center().y - 9., 18., 18.);
+                ui.painter().fill(box_r, 4., if providers[i].enabled { accent_color().fade(0.25) } else { Color::white(0.08) });
+                ui.painter().stroke(box_r, 4., 1., if providers[i].enabled { accent_color() } else { Color::white(0.25) });
+                if providers[i].enabled {
+                    ui.painter().icon(vec2(box_r.center().x, box_r.center().y), 12., Icon::Check, WHITE);
+                }
+                text(ui, sub(a, 34., 0., a.width() - 96., a.height()), id.label(), 14., Weight::Regular, text_color());
+                let up = sub(a, a.width() - 62., 4., 28., 28.);
+                let down = sub(a, a.width() - 30., 4., 28., 28.);
+                if icon(ui, ("lyrics-provider-up", i), up, Icon::ChevronUp, tr("Move up"), false) && i > 0 {
+                    providers.swap(i - 1, i);
+                    changed = true;
+                }
+                if icon(ui, ("lyrics-provider-down", i), down, Icon::ChevronDown, tr("Move down"), false) && i + 1 < n {
+                    providers.swap(i, i + 1);
+                    changed = true;
+                }
+            }
+            if changed {
+                *self.jobs.lyrics_providers.lock().unwrap() = providers.clone();
+                self.extra.lyrics_providers = providers;
+                self.save();
+                if let Some(uri) = self.audio.now_playing.as_ref().map(|t| t.uri.clone()) {
+                    let r = Route::Lyrics(uri);
+                    self.pages.remove(&r);
+                    self.reload(r);
+                }
+            }
         }
         if let Some(a) = self.setting(ui, tr("Download folder")) {
             if pill(ui, "download-folder", a, tr("Change…"), Some(Icon::Folder), false) {
@@ -2056,6 +2099,18 @@ impl Desk {
         }
         if self.setting_switch(ui, tr("Auto-advance"), self.audio.auto_advance) {
             self.player.set_auto_advance(!self.audio.auto_advance)
+        }
+        if let Some(a) = self.setting(ui, tr("Preload next songs")) {
+            let now = self.extra.preload_count.clamp(0, 10) as f32;
+            let (picked, _) = slider_in(ui, a, "preload-count", tr("Preload next songs"), now, 0.0..=10.0, "", self.extra.preload_count != 1);
+            if let Some(val) = picked {
+                let n = val.unwrap_or(1.0).round().clamp(0.0, 10.0) as u8;
+                if n != self.extra.preload_count {
+                    self.extra.preload_count = n;
+                    self.v.preload_key.clear();
+                    self.save();
+                }
+            }
         }
         ui.enabled = enabled;
         if self.setting_switch(ui, tr("Canvas in Now Playing"), self.extra.canvas) {

@@ -18,7 +18,7 @@ use oxify_proto::endpoints::SPCLIENT_BASE;
 use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use quality::Source;
-pub use search::load_lyrics;
+pub use search::{default_lyrics_providers, load_lyrics, normalize_lyrics_providers, LyricsProviderId, LyricsProviderPref};
 use serde_json::Value;
 use song::Song;
 use std::time::Duration;

@@ -469,6 +469,9 @@ impl Desk {
             limit: Arc::new(tokio::sync::Semaphore::new(6)),
             tracks: Default::default(),
             show_sort: Arc::new(std::sync::Mutex::new(extra.show_sort.clone())),
+            lyrics_providers: Arc::new(std::sync::Mutex::new(
+                oxify_core::lyrics::normalize_lyrics_providers(&extra.lyrics_providers),
+            )),
         };
         let cache = AudioCache::new(
             AudioCache::default_dir().dir(),
@@ -1624,6 +1627,40 @@ impl Desk {
                 .unwrap_or_default();
             if active == target || ctx.time - at > 8. {
                 self.v.connect_pending = None;
+            }
+        }
+        {
+            let count = self.extra.preload_count.clamp(0, 10) as usize;
+            let mut key = format!("{}|", count);
+            let mut tracks: Vec<Track> = Vec::new();
+            if let Some(cur) = self.audio.now_playing.as_ref().cloned() {
+                if !cur.uri.is_empty() && !oxify_core::local_files::is_local_uri(&cur.uri) {
+                    key.push_str(&cur.uri);
+                    key.push('|');
+                    tracks.push(cur);
+                }
+            }
+            for item in self.audio.upcoming.iter().take(count) {
+                let t = item.track.clone();
+                if t.uri.is_empty() || oxify_core::local_files::is_local_uri(&t.uri) {
+                    continue;
+                }
+                key.push_str(&t.uri);
+                key.push('|');
+                tracks.push(t);
+            }
+            if !tracks.is_empty() && key != self.v.preload_key {
+                self.v.preload_key = key;
+                for t in &tracks {
+                    self.player.prefetch(&t.uri);
+                    if let Some(url) = t.art.pick(300).or_else(|| t.art.best_url()) {
+                        self.jobs.image(url, false, false);
+                    }
+                    let r = Route::Lyrics(t.uri.clone());
+                    if !self.pages.contains_key(&r) && !self.loading.contains_key(&r) {
+                        self.reload(r);
+                    }
+                }
             }
         }
         if !self.extra.no_connect && self.v.connect.enabled && self.v.connect.connected {

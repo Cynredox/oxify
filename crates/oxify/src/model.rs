@@ -836,6 +836,10 @@ pub struct Extras {
     pub export_bitrate: oxify_core::export_audio::ExportBitrate,
     #[serde(default)]
     pub export_lyrics: bool,
+    #[serde(default)]
+    pub lyrics_providers: Vec<oxify_core::lyrics::LyricsProviderPref>,
+    #[serde(default = "default_preload_count")]
+    pub preload_count: u8,
     pub quality_split: bool,
     /// Change it with [`Desk::set_artwork`].
     pub artwork: ArtworkQuality,
@@ -1367,6 +1371,7 @@ pub struct View {
     pub connect_fetch_at: f64,
     pub connect_remote: String,
     pub connect_prefetched: String,
+    pub preload_key: String,
     pub connect_pending: Option<(String, f64)>,
     pub connect_volume: Option<RemoteVolume>,
     /// The last message about Spotify Connect, and when it was shown.
@@ -1934,4 +1939,8 @@ pub struct Person {
 pub enum PersonChange {
     Hide(bool),
     Block(bool),
+}
+
+fn default_preload_count() -> u8 {
+    1
 }

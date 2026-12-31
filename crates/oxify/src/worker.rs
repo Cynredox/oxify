@@ -109,6 +109,7 @@ pub struct Jobs {
     pub limit: Arc<tokio::sync::Semaphore>,
     pub tracks: Arc<std::sync::Mutex<HashMap<String, Track>>>,
     pub show_sort: Arc<std::sync::Mutex<HashMap<String, EpisodeSort>>>,
+    pub lyrics_providers: Arc<std::sync::Mutex<Vec<oxify_core::lyrics::LyricsProviderPref>>>,
 }
 impl Jobs {
     pub fn send(&self, event: Event) {
@@ -394,7 +395,8 @@ impl Jobs {
                 Some(first) => drop(first.send(Ok(found))),
                 None => j.send(Event::BetterLyrics(uri.clone(), found)),
             };
-            let search = lyrics::load_lyrics(&j.api, &uri, show).await;
+            let providers = j.lyrics_providers.lock().unwrap().clone();
+            let search = lyrics::load_lyrics(&j.api, &uri, &providers, show).await;
             if let (Some(first), Err(e)) = (first, search) {
                 drop(first.send(Err(e)))
             }
@@ -1151,6 +1153,7 @@ async fn export_tracks_job(
         std::collections::HashMap::new();
     let mut cover_cache: std::collections::HashMap<String, Option<oxify_core::ogg_tag::CoverArt>> =
         std::collections::HashMap::new();
+    let lyrics_providers = j.lyrics_providers.lock().unwrap().clone();
     let total = tracks.len();
     let mut saved = 0usize;
     let mut failed = 0usize;
@@ -1196,6 +1199,7 @@ async fn export_tracks_job(
                 export_bit_depth,
                 export_bitrate,
                 export_lyrics,
+                &lyrics_providers,
                 &mut album_cache,
                 &mut cover_cache,
             ),
@@ -1249,6 +1253,7 @@ async fn export_track(
     export_bit_depth: oxify_core::export_audio::ExportBitDepth,
     export_bitrate: oxify_core::export_audio::ExportBitrate,
     export_lyrics: bool,
+    lyrics_providers: &[oxify_core::lyrics::LyricsProviderPref],
     album_cache: &mut std::collections::HashMap<String, Option<AlbumPage>>,
     cover_cache: &mut std::collections::HashMap<String, Option<oxify_core::ogg_tag::CoverArt>>,
 ) -> Result<PathBuf, SpotifyError> {
@@ -1449,7 +1454,10 @@ async fn export_track(
     }
     if export_lyrics {
         let mut found = oxify_core::lyrics::Lyrics::default();
-        if oxify_core::lyrics::load_lyrics(api, &track.uri, |lyrics| found = lyrics).await.is_ok() {
+        if oxify_core::lyrics::load_lyrics(api, &track.uri, lyrics_providers, |lyrics| found = lyrics)
+            .await
+            .is_ok()
+        {
             if let Some(lrc) = found.to_lrc() {
                 let lrc_path = path.with_extension("lrc");
                 let _ = std::fs::write(lrc_path, lrc);

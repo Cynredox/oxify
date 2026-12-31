@@ -4,12 +4,65 @@ use super::word_times::fit_to_release;
 use super::{amll, load_lrclib, load_spotify, lrc_red, lyrics_plus, Lyrics};
 use crate::client::ApiClient;
 use crate::error::SpotifyError;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::{timeout_at, Instant};
 
 const PATIENCE: Duration = Duration::from_millis(1_200);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsProviderId {
+    Spotify,
+    LyricsPlus,
+    Lrclib,
+    LrcRed,
+    Amll,
+}
+
+impl LyricsProviderId {
+    pub const ALL: [Self; 5] = [Self::Spotify, Self::LyricsPlus, Self::Lrclib, Self::LrcRed, Self::Amll];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Spotify => "Spotify",
+            Self::LyricsPlus => "LyricsPlus",
+            Self::Lrclib => "LRCLIB",
+            Self::LrcRed => "lrc.red",
+            Self::Amll => "AMLL TTML DB",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricsProviderPref {
+    pub id: LyricsProviderId,
+    pub enabled: bool,
+}
+
+pub fn default_lyrics_providers() -> Vec<LyricsProviderPref> {
+    LyricsProviderId::ALL
+        .into_iter()
+        .map(|id| LyricsProviderPref { id, enabled: true })
+        .collect()
+}
+
+pub fn normalize_lyrics_providers(prefs: &[LyricsProviderPref]) -> Vec<LyricsProviderPref> {
+    let mut out = Vec::new();
+    for pref in prefs {
+        if !out.iter().any(|p: &LyricsProviderPref| p.id == pref.id) {
+            out.push(pref.clone());
+        }
+    }
+    for id in LyricsProviderId::ALL {
+        if !out.iter().any(|p| p.id == id) {
+            out.push(LyricsProviderPref { id, enabled: true });
+        }
+    }
+    out
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Site {
@@ -19,38 +72,89 @@ enum Site {
     Amll,
 }
 
-const STAGES: [&[Site]; 2] = [&[Site::LyricsPlus, Site::Lrclib], &[Site::LrcRed, Site::Amll]];
+impl Site {
+    fn from_id(id: LyricsProviderId) -> Option<Self> {
+        match id {
+            LyricsProviderId::Spotify => None,
+            LyricsProviderId::LyricsPlus => Some(Self::LyricsPlus),
+            LyricsProviderId::Lrclib => Some(Self::Lrclib),
+            LyricsProviderId::LrcRed => Some(Self::LrcRed),
+            LyricsProviderId::Amll => Some(Self::Amll),
+        }
+    }
+
+    fn id(self) -> LyricsProviderId {
+        match self {
+            Self::LyricsPlus => LyricsProviderId::LyricsPlus,
+            Self::Lrclib => LyricsProviderId::Lrclib,
+            Self::LrcRed => LyricsProviderId::LrcRed,
+            Self::Amll => LyricsProviderId::Amll,
+        }
+    }
+}
 
 type Answers = Vec<(Source, Lyrics)>;
 
-async fn ask(site: Site, api: ApiClient, song: Arc<Song>) -> Answers {
+async fn ask(site: Site, api: ApiClient, song: Arc<Song>) -> (LyricsProviderId, Answers) {
+    let id = site.id();
     let answer = match site {
-        Site::LyricsPlus => return lyrics_plus::find(&api, &song).await,
+        Site::LyricsPlus => return (id, lyrics_plus::find(&api, &song).await),
         Site::Lrclib => load_lrclib(&api, &song).await.map(|lyrics| (Source::Lrclib, lyrics)),
         Site::LrcRed => lrc_red::find(&api, &song).await,
         Site::Amll => amll::find(&api, &song).await,
     };
-    answer.into_iter().collect()
+    (id, answer.into_iter().collect())
 }
 
 struct Findings<F> {
-    best: Option<((Quality, Source), Lyrics)>,
+    best: Option<((usize, Quality, Source), Lyrics)>,
     best_is_shown: bool,
     release_lines: Option<(Source, Lyrics)>,
     patient_until: Instant,
     show: F,
+    priority: Vec<LyricsProviderId>,
 }
 
 impl<F: FnMut(Lyrics)> Findings<F> {
-    fn new(show: F) -> Self {
-        Self { best: None, best_is_shown: false, release_lines: None, patient_until: Instant::now() + PATIENCE, show }
+    fn new(show: F, providers: &[LyricsProviderPref]) -> Self {
+        let priority = normalize_lyrics_providers(providers)
+            .into_iter()
+            .filter(|p| p.enabled)
+            .map(|p| p.id)
+            .collect();
+        Self {
+            best: None,
+            best_is_shown: false,
+            release_lines: None,
+            patient_until: Instant::now() + PATIENCE,
+            show,
+            priority,
+        }
     }
 
     fn quality(&self) -> Quality {
-        self.best.as_ref().map_or(Quality::Nothing, |((quality, _), _)| *quality)
+        self.best.as_ref().map_or(Quality::Nothing, |((_, quality, _), _)| *quality)
     }
 
-    fn offer(&mut self, source: Source, lyrics: Lyrics) {
+    fn provider_priority(&self, id: LyricsProviderId) -> usize {
+        self.priority.iter().position(|p| *p == id).unwrap_or(usize::MAX)
+    }
+
+    fn rank(&self, provider: LyricsProviderId, source: Source, lyrics: &Lyrics) -> (usize, Quality, Source) {
+        // Lower provider index = user-preferred. Within that, higher quality wins.
+        let q = Quality::of(lyrics);
+        let provider_rank = self.provider_priority(provider);
+        // Invert quality for ordering: we want higher quality to be "better" (larger).
+        // We'll compare with a custom rule in offer.
+        (provider_rank, q, source)
+    }
+
+    fn better_than(a: &(usize, Quality, Source), b: &(usize, Quality, Source)) -> bool {
+        // Quality first (words > lines > text), then user's provider order, then source detail.
+        (a.1, std::cmp::Reverse(a.0), a.2) > (b.1, std::cmp::Reverse(b.0), b.2)
+    }
+
+    fn offer(&mut self, provider: LyricsProviderId, source: Source, lyrics: Lyrics) {
         let words_may_be_of_another_recording = Quality::of(&lyrics) == Quality::Words && !source.knows_the_release();
         let lyrics = match &self.release_lines {
             Some(release) if words_may_be_of_another_recording => match fit_to_release(release, source, lyrics) {
@@ -59,12 +163,12 @@ impl<F: FnMut(Lyrics)> Findings<F> {
             },
             _ => lyrics,
         };
-        let rank = rank(source, &lyrics);
+        let rank = self.rank(provider, source, &lyrics);
         let knows_lines_better = self.release_lines.as_ref().is_none_or(|(known, _)| source > *known);
-        if source.knows_the_release() && rank.0 >= Quality::Lines && knows_lines_better {
+        if source.knows_the_release() && rank.1 >= Quality::Lines && knows_lines_better {
             self.release_lines = Some((source, lyrics.clone()));
         }
-        if self.best.as_ref().is_some_and(|(best, _)| *best >= rank) {
+        if self.best.as_ref().is_some_and(|(best, _)| !Self::better_than(&rank, best)) {
             return;
         }
         self.best = Some((rank, lyrics));
@@ -88,21 +192,26 @@ impl<F: FnMut(Lyrics)> Findings<F> {
         true
     }
 
-    async fn search(&mut self, api: &ApiClient, song: Arc<Song>) {
-        for sites in STAGES {
+    async fn search(&mut self, api: &ApiClient, song: Arc<Song>, providers: &[LyricsProviderPref]) {
+        let sites: Vec<Site> = normalize_lyrics_providers(providers)
+            .into_iter()
+            .filter(|p| p.enabled)
+            .filter_map(|p| Site::from_id(p.id))
+            .collect();
+        for chunk in sites.chunks(2) {
             if self.quality() == Quality::Words {
                 return;
             }
             let mut answers = JoinSet::new();
-            for &site in sites {
+            for &site in chunk {
                 answers.spawn(ask(site, api.clone(), song.clone()));
             }
             self.listen(answers).await;
         }
     }
 
-    async fn listen(&mut self, mut answers: JoinSet<Answers>) {
-        while self.quality() < Quality::Words {
+    async fn listen(&mut self, mut answers: JoinSet<(LyricsProviderId, Answers)>) {
+        loop {
             let answer = if self.waits_to_show() {
                 match timeout_at(self.patient_until, answers.join_next()).await {
                     Ok(answer) => answer,
@@ -115,23 +224,47 @@ impl<F: FnMut(Lyrics)> Findings<F> {
                 answers.join_next().await
             };
             let Some(answer) = answer else { return };
-            for (source, lyrics) in answer.unwrap_or_default() {
-                self.offer(source, lyrics);
+            let (provider, items) = answer.unwrap_or((LyricsProviderId::Spotify, Vec::new()));
+            for (source, lyrics) in items {
+                self.offer(provider, source, lyrics);
+            }
+            // Don't stop early just because quality is Words; a higher-preferred provider
+            // might still arrive (user-ordered preference). But if the top-priority provider
+            // already gave Words, we can stop.
+            if self.best.as_ref().is_some_and(|((p, q, _), _)| *p == 0 && *q == Quality::Words) {
+                return;
             }
         }
     }
 }
 
-pub async fn load_lyrics(api: &ApiClient, track_uri: &str, show: impl FnMut(Lyrics)) -> Result<(), SpotifyError> {
-    let mut findings = Findings::new(show);
-    let (spotify, song) = tokio::join!(load_spotify(api, track_uri), Song::load(api, track_uri));
+pub async fn load_lyrics(
+    api: &ApiClient,
+    track_uri: &str,
+    providers: &[LyricsProviderPref],
+    show: impl FnMut(Lyrics),
+) -> Result<(), SpotifyError> {
+    let providers = normalize_lyrics_providers(providers);
+    let spotify_enabled = providers
+        .iter()
+        .find(|p| p.id == LyricsProviderId::Spotify)
+        .is_none_or(|p| p.enabled);
+    let mut findings = Findings::new(show, &providers);
+    let (spotify, song) = if spotify_enabled {
+        let (spotify, song) = tokio::join!(load_spotify(api, track_uri), Song::load(api, track_uri));
+        (Some(spotify), song)
+    } else {
+        (None, Song::load(api, track_uri).await)
+    };
     let mut refusal = Ok(());
-    match spotify {
-        Ok(lyrics) => findings.offer(Source::Spotify, lyrics),
-        Err(error) => refusal = Err(error),
+    if let Some(spotify) = spotify {
+        match spotify {
+            Ok(lyrics) => findings.offer(LyricsProviderId::Spotify, Source::Spotify, lyrics),
+            Err(error) => refusal = Err(error),
+        }
     }
     if let Some(song) = song {
-        findings.search(api, Arc::new(song)).await;
+        findings.search(api, Arc::new(song), &providers).await;
     }
     if findings.show_best() {
         Ok(())
@@ -158,11 +291,19 @@ mod tests {
     }
 
     fn shown_from(answers: &[(Source, Quality, u64)], patience: Duration) -> Vec<Quality> {
+        fn provider(source: Source) -> LyricsProviderId {
+            match source {
+                Source::Spotify => LyricsProviderId::Spotify,
+                Source::Lrclib => LyricsProviderId::Lrclib,
+                Source::Amll => LyricsProviderId::Amll,
+                Source::Apple | Source::QqMusic | Source::OtherRelease | Source::Deezer => LyricsProviderId::LyricsPlus,
+            }
+        }
         let mut shown = Vec::new();
-        let mut findings = Findings::new(|lyrics| shown.push(Quality::of(&lyrics)));
+        let mut findings = Findings::new(|lyrics| shown.push(Quality::of(&lyrics)), &default_lyrics_providers());
         findings.patient_until = Instant::now() + patience;
         for &(source, quality, line_ms) in answers {
-            findings.offer(source, song(quality, line_ms));
+            findings.offer(provider(source), source, song(quality, line_ms));
         }
         findings.show_best();
         drop(findings);
@@ -193,16 +334,19 @@ mod tests {
     async fn lines_are_shown_while_a_better_answer_is_on_its_way() {
         let (seen, lines_are_seen) = tokio::sync::oneshot::channel();
         let (mut seen, mut shown) = (Some(seen), Vec::new());
-        let mut findings = Findings::new(|lyrics| {
-            shown.push(Quality::of(&lyrics));
-            seen.take().map(|seen| seen.send(()));
-        });
+        let mut findings = Findings::new(
+            |lyrics| {
+                shown.push(Quality::of(&lyrics));
+                seen.take().map(|seen| seen.send(()));
+            },
+            &default_lyrics_providers(),
+        );
         findings.patient_until = Instant::now() + Duration::from_millis(10);
         let mut answers = JoinSet::new();
-        answers.spawn(async { vec![(Source::Lrclib, song(Quality::Lines, 3_000))] });
+        answers.spawn(async { (LyricsProviderId::Lrclib, vec![(Source::Lrclib, song(Quality::Lines, 3_000))]) });
         answers.spawn(async {
             lines_are_seen.await.unwrap();
-            vec![(Source::Apple, song(Quality::Words, 3_000))]
+            (LyricsProviderId::LyricsPlus, vec![(Source::Apple, song(Quality::Words, 3_000))])
         });
         findings.listen(answers).await;
         drop(findings);
@@ -220,8 +364,8 @@ mod tests {
             album: "After Hours".into(),
             duration_ms: 200_040,
         });
-        for &site in STAGES.into_iter().flatten() {
-            let answers = ask(site, ApiClient::new(""), famous.clone()).await;
+        for site in [Site::LyricsPlus, Site::Lrclib, Site::LrcRed, Site::Amll] {
+            let (_provider, answers) = ask(site, ApiClient::new(""), famous.clone()).await;
             assert!(answers.iter().any(|(_, lyrics)| Quality::of(lyrics) == Quality::Words), "{site:?} gave no words");
         }
     }

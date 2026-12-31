@@ -1742,6 +1742,9 @@ mod tests {
             limit: Arc::new(tokio::sync::Semaphore::new(1)),
             tracks: Default::default(),
             show_sort: Default::default(),
+            lyrics_providers: Arc::new(std::sync::Mutex::new(
+                oxify_core::lyrics::default_lyrics_providers(),
+            )),
         };
         let (tx, mut status) = watch::channel(ConnectState::default());
         let (_cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
