@@ -465,6 +465,19 @@ impl SpClient {
         self.api.post_json(&url, body).await
     }
 
+    /// Lets everybody open a playlist, or only the people it is shared with. Whether the profile
+    /// lists it is another setting, in the rootlist.
+    pub async fn set_playlist_open(&self, playlist_uri: &str, open: bool) -> Result<(), SpotifyError> {
+        self.api
+            .post_bytes_with_headers(
+                &permission_url(playlist_uri),
+                permission_level(open).to_vec(),
+                &[("Content-Type", "application/x-protobuf"), ("Accept", "application/x-protobuf")],
+            )
+            .await
+            .map(|_| ())
+    }
+
     /// `[verified]` POST /playlist/v2/playlist/{id}/changes.
     pub async fn playlist_changes_json(
         &self,
@@ -1602,6 +1615,14 @@ pub fn parse_autoplay_context(raw: &[u8]) -> Result<AutoplayContext, SpotifyErro
     Ok(AutoplayContext { uri, title, tracks })
 }
 
+fn permission_url(playlist_uri: &str) -> String {
+    let id = playlist_uri.strip_prefix("spotify:playlist:").unwrap_or(playlist_uri);
+    format!("{SPCLIENT_BASE}{PATH_PLAYLIST_PERMISSION}{}/permission/base/level", encode_segment(id))
+}
+/// Field 1 is the level: 1 is BLOCKED, 2 is VIEWER.
+fn permission_level(open: bool) -> [u8; 2] {
+    [0x08, if open { 2 } else { 1 }]
+}
 fn blocking_url(me: &str, username: &str) -> String {
     format!("{SPCLIENT_BASE}/socialgraph/v4/{}/is-blocking/{}", encode_segment(me), encode_segment(username))
 }
@@ -2012,6 +2033,13 @@ mod tests {
         let audio = GrowingAudio::in_memory();
         decrypt_into(PlayPlayEngine::new().unwrap(), &LICENSE, rx, &audio).unwrap();
         assert_eq!(audio.to_vec().unwrap(), plain);
+    }
+
+    #[test]
+    fn a_playlist_is_closed_the_way_spotify_does_it() {
+        let url = format!("{SPCLIENT_BASE}/playlist-permission/v1/playlist/abc/permission/base/level");
+        assert_eq!(permission_url("spotify:playlist:abc"), url);
+        assert_eq!((permission_level(false), permission_level(true)), ([0x08, 0x01], [0x08, 0x02]));
     }
 
     /// Serves `body` over HTTP, closing the connection after `cut` bytes on the

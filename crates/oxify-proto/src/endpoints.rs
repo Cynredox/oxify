@@ -17,6 +17,9 @@ pub const PATH_PLAYLIST_CREATE: &str = "/playlist/v2/playlist";
 pub const PATH_ROOTLIST_CHANGES: &str = "/rootlist/changes";
 /// `[verified]` POST ListChanges JSON -> playlist metadata/attribute changes.
 pub const PATH_PLAYLIST_CHANGES: &str = "/changes";
+/// Who may open a playlist. POST protobuf `SetPermissionLevelRequest{permission_level}`
+/// to `{id}/permission/base/level`.
+pub const PATH_PLAYLIST_PERMISSION: &str = "/playlist-permission/v1/playlist/";
 /// `[verified]` GET with Bearer token -> protobuf user profile.
 pub const PATH_IDENTITY_USER_USERNAME: &str = "/identity/v3/user/username/";
 /// `[verified]` spclient `/user-profile-view/v3` profile/followers/following.
