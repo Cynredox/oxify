@@ -2625,8 +2625,16 @@ impl Engine {
                 if status.active.load(std::sync::atomic::Ordering::Relaxed) {
                     return false;
                 }
-                let Some(uri) = self.state.now_playing.as_ref().map(|t| t.uri.clone()) else {
+                let Some(now) = self.state.now_playing.clone() else {
                     return false;
+                };
+                let uri = now.uri.clone();
+                let meta = oxify_core::stem_infer::CachedStemMeta {
+                    title: now.title.clone(),
+                    artist: now.artist_names.clone(),
+                    album: now.album.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+                    duration_ms: now.duration_ms,
+                    art_url: now.art.pick(300).unwrap_or_default(),
                 };
                 let kind = oxify_core::stem_model::StemModelKind::from_index(model_idx);
                 let local_path = oxify_core::local_files::path_for_uri(&uri);
@@ -2636,6 +2644,13 @@ impl Engine {
                     .or_else(|| known_relink(&uri).and_then(|r| self.cache.open(&r)))
                     .map(|(_, f)| f);
                 std::thread::spawn(move || {
+                    if let Some(cached) = oxify_core::stem_infer::load_cached_stems(&data_dir, kind, &uri) {
+                        stem::StemShared::global().set_separated(Some(cached));
+                        *status.ready_uri.lock().unwrap() = Some(uri);
+                        *status.error.lock().unwrap() = None;
+                        status.progress_pct.store(100, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
                     use std::io::Read;
                     let decoded = if let Some(path) = local_path {
                         oxify_audio::decode_file(&path)
@@ -2649,14 +2664,16 @@ impl Engine {
                     };
                     match decoded {
                         Ok(d) => {
-                            let _ = oxify_core::stem_infer::separate_pcm(
+                            if let Ok(result) = oxify_core::stem_infer::separate_pcm(
                                 &data_dir,
                                 kind,
                                 &uri,
                                 &d.samples,
                                 d.channels as usize,
                                 d.sample_rate,
-                            );
+                            ) {
+                                let _ = oxify_core::stem_infer::save_cached_stems(&data_dir, kind, &meta, &result);
+                            }
                         }
                         Err(e) => {
                             *status.error.lock().unwrap() = Some(e);

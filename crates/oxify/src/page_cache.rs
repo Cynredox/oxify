@@ -72,7 +72,7 @@ fn route_key(route: &Route) -> Option<String> {
         Route::User(id) => Some(format!("user:{id}")),
         Route::Recents(offset) => Some(format!("recents:{offset}")),
         Route::Profile => Some("profile".into()),
-        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Lyrics(_) | Route::Cards(_) => None,
+        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Stems | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Lyrics(_) | Route::Cards(_) => None,
     }
 }
 

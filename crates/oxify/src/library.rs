@@ -330,6 +330,19 @@ impl Desk {
             (Icon::Books, "Library", Route::library()),
         ]
     }
+    /// Sidebar navigation items for Liquid Glass, respecting the Stems navbar toggle and placement.
+    fn nav_places(&self) -> Vec<(Icon, &'static str, Route)> {
+        let mut rows: Vec<(Icon, &'static str, Route)> = self.places().into_iter().take(6).skip(1).collect();
+        if !self.extra.hide_stems_nav {
+            let idx = match self.extra.stems_nav_place {
+                1 => 0,
+                2 => rows.len(),
+                _ => 3.min(rows.len()),
+            };
+            rows.insert(idx, (Icon::Stem, "Stems", Route::Stems));
+        }
+        rows
+    }
     /// The page with the listener's own files, not the downloads it shares a place with.
     pub fn go_local(&mut self) {
         self.go(Route::Files);
@@ -443,8 +456,9 @@ impl Desk {
         let round = self.nested(8., PLACE);
         let mut y = if tall { 8. } else { 10. };
         if tall {
-            self.place_rows(ui, sub(a, 8., y, a.width() - 16., PLACE * 5.));
-            y += PLACE * 5. + 8.;
+            let count = self.nav_places().len() as f32;
+            self.place_rows(ui, sub(a, 8., y, a.width() - 16., PLACE * count));
+            y += PLACE * count + 8.;
             let b = sub(a, 8., a.height() - PLACE - 8., a.width() - 16., PLACE);
             let on = self.route == Route::Settings;
             let t = ui.ctx.animate_bool(ui.make_id("settings-on"), on, Tuning::SNAP).clamp(0., 1.);
@@ -453,9 +467,17 @@ impl Desk {
                 self.visit(Route::Settings)
             }
         } else {
-            let places = [1, 3, 4, 5].map(|n| self.places()[n].clone());
+            let mut places: Vec<(Icon, &'static str, Route)> = [1, 3, 4, 5].map(|n| self.places()[n].clone()).into();
+            if !self.extra.hide_stems_nav {
+                let idx = match self.extra.stems_nav_place {
+                    1 => 0,
+                    2 => places.len(),
+                    _ => 2.min(places.len()),
+                };
+                places.insert(idx, (Icon::Stem, "Stems", Route::Stems));
+            }
             let at = sidebar_index(&self.route);
-            let cell = (w - 12.) / 4.;
+            let cell = (w - (places.len().saturating_sub(1) as f32) * 4.) / places.len() as f32;
             for (n, (i, label, route)) in places.into_iter().enumerate() {
                 let c = sub(a, 16. + n as f32 * (cell + 4.), y, cell, 48.);
                 let (r, h) = hit(ui, label, c, tr(label));
@@ -519,11 +541,15 @@ impl Desk {
     /// The places as lines. The mark of the open one slides from line to line, and to the library
     /// below them.
     fn place_rows(&mut self, ui: &mut Ui, a: Rect) {
-        // A folder has a line of its own in the list.
-        let at = sidebar_index(&self.route).filter(|n| (1..6).contains(n) || self.route == Route::library());
+        let rows = self.nav_places();
+        let count = rows.len();
+        let at = rows
+            .iter()
+            .position(|(_, _, r)| r == &self.route)
+            .or_else(|| (self.route == Route::library()).then_some(count));
         let last = ui.make_id("place-last");
         if let Some(n) = at {
-            ui.ctx.set(last, (n - 1) as f32 * PLACE + if n == 6 { LIBRARY_GAP } else { 0. })
+            ui.ctx.set(last, n as f32 * PLACE + if n == count { LIBRARY_GAP } else { 0. })
         }
         let to: f32 = ui.ctx.get(last);
         let y = ui.ctx.animate(ui.make_id("place-at"), to, Tuning::SNAP);
@@ -531,8 +557,8 @@ impl Desk {
         let mark = sub(a, 0., y, a.width(), PLACE);
         let round = self.nested(8., PLACE);
         ui.painter().fill(mark, round, accent_color().fade(0.16 * shown));
-        for (n, (i, label, route)) in self.places().into_iter().enumerate().take(6).skip(1) {
-            if place(ui, sub(a, 0., (n - 1) as f32 * PLACE, a.width(), PLACE), round, i, label, at == Some(n)) {
+        for (n, (i, label, route)) in rows.into_iter().enumerate() {
+            if place(ui, sub(a, 0., n as f32 * PLACE, a.width(), PLACE), round, i, label, at == Some(n)) {
                 self.visit(route)
             }
         }
@@ -870,8 +896,18 @@ impl Desk {
             self.fold_library(false)
         }
         y += 38.;
-        for (n, (i, label, route)) in self.places().into_iter().enumerate().skip(1) {
-            if line(ui, y, i, label, at == Some(n)) {
+        let mut rail_places: Vec<(Icon, &'static str, Route)> = self.places().into_iter().skip(1).collect();
+        if !self.extra.hide_stems_nav {
+            let idx = match self.extra.stems_nav_place {
+                1 => 0,
+                2 => 5.min(rail_places.len()),
+                _ => 3.min(rail_places.len()),
+            };
+            rail_places.insert(idx, (Icon::Stem, "Stems", Route::Stems));
+        }
+        for (i, label, route) in rail_places {
+            let on = sidebar_index(&route).is_some() && at == sidebar_index(&route);
+            if line(ui, y, i, label, on) {
                 self.visit(route)
             }
             y += 36.
@@ -1654,6 +1690,164 @@ impl Desk {
             self.rows(ui, Rows { name: tr("Downloads"), uri: "oxify:downloads", tracks: &tracks, order: None, own: None, limit: usize::MAX, art: ui.available_width() >= pages::TIGHT });
         }
     }
+
+    pub fn stems_page(&mut self, ui: &mut Ui) {
+        use oxify_core::{stem_infer, stem_model};
+        ui.spacing = 0.;
+        page_title(ui, "Stems");
+        let data_dir = stem_model::default_data_dir();
+        let entries = stem_infer::list_cached_stems(&data_dir);
+        if entries.is_empty() {
+            state(
+                ui,
+                Icon::Stem,
+                "No separated stems yet",
+                "Open Oxify Stem on any playing song to separate and cache its stems",
+                None,
+            );
+            return;
+        }
+        let total_bytes: u64 = entries.iter().map(|e| e.size_bytes).sum();
+        let fmt_bytes = |b: u64| -> String {
+            if b >= 1024 * 1024 * 1024 {
+                format!("{:.2} GB", b as f64 / (1024.0 * 1024.0 * 1024.0))
+            } else {
+                format!("{:.0} MB", b as f64 / (1024.0 * 1024.0))
+            }
+        };
+        let a = row(ui, 72.);
+        let gap = 10.;
+        let w = ((a.width() - gap) * 0.5).max(100.);
+        for (n, (value, label, ic)) in [
+            (entries.len().to_string(), "Separated songs", Icon::Stem),
+            (fmt_bytes(total_bytes), "Storage used", Icon::Folder),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let c = sub(a, n as f32 * (w + gap), 0., w, 72.);
+            ui.painter().fill(c, 14., Color::white(0.055));
+            ui.painter().icon(vec2(c.left() + 24., c.center().y), 22., ic, accent_color());
+            text(ui, sub(c, 46., 13., c.width() - 56., 26.), &value, 24., Weight::Bold, WHITE);
+            text(ui, sub(c, 46., 40., c.width() - 56., 18.), label, 12.5, Weight::Regular, MUTED);
+        }
+        ui.space(14.);
+        let mut tab = self.v.stems_tab.min(2) as usize;
+        let tab_labels = ["All", "By model", "By artist"];
+        if ui.add(Segmented::new(&mut tab, &tab_labels).width(ui.available_width().min(360.))).changed() {
+            self.v.stems_tab = tab as u8;
+        }
+        ui.space(10.);
+        let bar = row(ui, 36.);
+        let del_w = button_width(ui, "Delete all", 14., 51., 120.);
+        if pill(ui, "stems-delete-all", sub(bar, 0., 0., del_w, 36.), "Delete all", Some(Icon::Trash), false) {
+            let _ = stem_infer::delete_all_cached_stems(&data_dir);
+            return;
+        }
+        let fw = (bar.width() - del_w - 12.).clamp(120., 320.);
+        self.v.editing |= ui.in_rect("stems-filter", sub(bar, bar.width() - fw, 0., fw, 36.), |ui| {
+            ui.add(TextEdit::new(&mut self.v.stems_filter).search().hint(tr("Filter")).width(fw)).focused
+        });
+        ui.space(14.);
+
+        let q = self.v.stems_filter.trim().to_lowercase();
+        let entry_track = |e: &stem_infer::CachedStemEntry| -> Track {
+            let mut t = Track {
+                uri: e.track_uri.clone(),
+                title: if e.title.is_empty() { e.track_uri.clone() } else { e.title.clone() },
+                artist_names: e.artist.clone(),
+                album: if e.album.is_empty() {
+                    None
+                } else {
+                    Some(AlbumRef { uri: String::new(), name: e.album.clone() })
+                },
+                duration_ms: e.duration_ms,
+                art: if e.art_url.is_empty() {
+                    ImageSet::default()
+                } else {
+                    ImageSet { sources: vec![ImageSource { url: e.art_url.clone(), width: None, height: None }] }
+                },
+                ..Default::default()
+            };
+            if t.title == t.uri {
+                if let Some(found) = self.pages.values().find_map(|p| match &**p {
+                    Page::List(l) => l.tracks.iter().find(|x| x.uri == t.uri).cloned(),
+                    Page::Album(a) => a.tracks.iter().find(|x| x.uri == t.uri).cloned(),
+                    Page::Files(ts) => ts.iter().find(|x| x.uri == t.uri).cloned(),
+                    Page::Show(_, ts) => ts.iter().find(|x| x.uri == t.uri).cloned(),
+                    Page::Track(x) if x.uri == t.uri => Some(x.clone()),
+                    _ => None,
+                }) {
+                    t = found;
+                } else if let Some(now) = self.audio.now_playing.as_ref().filter(|x| x.uri == t.uri) {
+                    t = now.clone();
+                }
+            }
+            t
+        };
+
+        let filtered: Vec<(&stem_infer::CachedStemEntry, Track)> = entries
+            .iter()
+            .map(|e| (e, entry_track(e)))
+            .filter(|(e, t)| {
+                q.is_empty()
+                    || t.title.to_lowercase().contains(&q)
+                    || t.artist_names.to_lowercase().contains(&q)
+                    || t.album.as_ref().is_some_and(|a| a.name.to_lowercase().contains(&q))
+                    || e.model_label.to_lowercase().contains(&q)
+            })
+            .collect();
+
+        if filtered.is_empty() {
+            state(ui, Icon::Search, tr("Nothing matches that filter"), "", None);
+            return;
+        }
+
+        let show_art = ui.available_width() >= pages::TIGHT;
+        match self.v.stems_tab {
+            1 => {
+                let mut groups: Vec<(String, Vec<Track>)> = Vec::new();
+                for (e, t) in filtered {
+                    let key = e.model_label.clone();
+                    if let Some((_, list)) = groups.iter_mut().find(|(k, _)| k == &key) {
+                        list.push(t);
+                    } else {
+                        groups.push((key, vec![t]));
+                    }
+                }
+                for (label, tracks) in groups {
+                    section_title(ui, &label);
+                    ui.space(8.);
+                    self.rows(ui, Rows { name: "Stems", uri: "oxify:stems", tracks: &tracks, order: None, own: None, limit: usize::MAX, art: show_art });
+                    ui.space(14.);
+                }
+            }
+            2 => {
+                let mut groups: Vec<(String, Vec<Track>)> = Vec::new();
+                for (_, t) in filtered {
+                    let key = if t.artist_names.is_empty() { "Unknown artist".to_string() } else { t.artist_names.clone() };
+                    if let Some((_, list)) = groups.iter_mut().find(|(k, _)| k == &key) {
+                        list.push(t);
+                    } else {
+                        groups.push((key, vec![t]));
+                    }
+                }
+                groups.sort_by_cached_key(|(k, _)| k.to_lowercase());
+                for (artist, tracks) in groups {
+                    section_title(ui, &artist);
+                    ui.space(8.);
+                    self.rows(ui, Rows { name: "Stems", uri: "oxify:stems", tracks: &tracks, order: None, own: None, limit: usize::MAX, art: show_art });
+                    ui.space(14.);
+                }
+            }
+            _ => {
+                let tracks: Vec<Track> = filtered.into_iter().map(|(_, t)| t).collect();
+                section_title(ui, "Separated songs");
+                ui.space(8.);
+                self.rows(ui, Rows { name: "Stems", uri: "oxify:stems", tracks: &tracks, order: None, own: None, limit: usize::MAX, art: show_art });
+            }
+        }
+    }
     /// Takes the songs in `gone` from the list, except for what another entry still covers. The
     /// entries themselves go once that is saved, so a failed attempt can be repeated.
     fn forget(&mut self, gone: Vec<String>) {
@@ -2029,6 +2223,11 @@ impl Desk {
                     self.v.stem_open = true;
                 }
             }
+            if let Some(a) = self.setting(ui, "Stems library") {
+                if pill(ui, "stems-page-open", a, "Open Stems", Some(Icon::Stem), self.route == Route::Stems) {
+                    self.visit(Route::Stems);
+                }
+            }
             let model_labels: Vec<&str> = StemModelKind::ALL.iter().map(|m| m.label()).collect();
             if let Some(b) = self.setting(ui, "Stem separation model") {
                 let mut idx = StemModelKind::from_index(self.extra.stem_model).index();
@@ -2093,6 +2292,40 @@ impl Desk {
             if let Some(err) = prog.error.lock().unwrap().as_ref() {
                 let a = row(ui, 20.);
                 text(ui, a, &format!("Download failed: {err}"), 12., Weight::Regular, Color::hex(0xff5e57));
+            }
+            let (cached_count, cached_bytes) = oxify_core::stem_infer::cache_stats(&data_dir);
+            let cache_label = if cached_count == 0 {
+                "Delete stems (Empty)".to_string()
+            } else {
+                format!(
+                    "Delete stems ({cached_count} · {:.0} MB)",
+                    cached_bytes as f64 / (1024.0 * 1024.0)
+                )
+            };
+            if let Some(a) = self.setting(ui, "Cached stems") {
+                if pill(ui, "stem-cache-clear", a, &cache_label, Some(Icon::Trash), false) && cached_count > 0 {
+                    let _ = oxify_core::stem_infer::delete_all_cached_stems(&data_dir);
+                }
+            }
+            if self.setting_switch(ui, "Show Stems in navbar", !self.extra.hide_stems_nav) {
+                self.extra.hide_stems_nav ^= true;
+                self.save();
+            }
+            if !self.extra.hide_stems_nav {
+                let place_labels = ["Middle", "Top", "Bottom"];
+                if let Some(b) = self.setting(ui, "Stems navbar placement") {
+                    let mut p_idx = self.extra.stems_nav_place.min(2);
+                    let picked = ui.in_rect("stem-nav-place", b, |ui| {
+                        ComboBox::new(&mut p_idx, &place_labels)
+                            .width(b.width())
+                            .max_height(160.)
+                            .show(ui)
+                    });
+                    if picked {
+                        self.extra.stems_nav_place = p_idx;
+                        self.save();
+                    }
+                }
             }
         }
         if let Some(a) = self.setting(ui, tr("Download folder")) {

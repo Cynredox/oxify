@@ -1506,12 +1506,15 @@ impl Desk {
             }
         };
 
-        let top = vec![
+        let mut top = vec![
             entry(Icon::Search, "Search", Route::Search(String::new()), matches!(here, Route::Search(_))),
             entry(Icon::HomeOutline, "Home", Route::home(), home),
             at(Icon::GridOutline, "New", Place::New),
             at(Icon::Broadcast, "Radio", Place::Radio),
         ];
+        if !self.extra.hide_stems_nav && self.extra.stems_nav_place == 1 {
+            top.insert(2, entry(Icon::Stem, "Stems", Route::Stems, here == Route::Stems));
+        }
         open(1, self.side_group(ui, "top", top, false));
 
         // The entries above have no title of their own, so what is hidden there is found here too.
@@ -1535,6 +1538,14 @@ impl Desk {
         }
         // It keeps the place that it has had under its first name.
         mine.push(SideEntry { key: "Local files".into(), ..entry(Icon::Folder, "Downloads", Route::Files, here == Route::Files) });
+        if !self.extra.hide_stems_nav {
+            let stem_entry = entry(Icon::Stem, "Stems", Route::Stems, here == Route::Stems);
+            match self.extra.stems_nav_place {
+                0 => mine.insert(2.min(mine.len()), stem_entry),
+                2 => mine.push(stem_entry),
+                _ => {}
+            }
+        }
         open(10, self.side_group(ui, "library", mine, false));
 
         let (head, shown) = self.side_fold(ui, "Playlists");

@@ -14,6 +14,7 @@ pub enum Route {
     Recents(u64),
     Listening,
     Downloads,
+    Stems,
     Files,
     Themes,
     /// One theme, by the name of its file. Without a name it is the usual colors.
@@ -49,12 +50,13 @@ impl Route {
     }
     /// Whether it needs nothing from Spotify, so that there is no page to load.
     pub fn is_local(&self) -> bool {
-        matches!(self, Self::Settings | Self::Downloads | Self::Themes | Self::Theme(_) | Self::Listening)
+        matches!(self, Self::Settings | Self::Downloads | Self::Stems | Self::Themes | Self::Theme(_) | Self::Listening)
     }
     pub fn uri(&self) -> &str {
         match self {
             Self::Item(u, _) | Self::Library(u) | Self::Genre(u) => u,
             Self::Downloads => "oxify:downloads",
+            Self::Stems => "oxify:stems",
             Self::Files => LOCAL,
             _ => "",
         }
@@ -832,6 +834,10 @@ pub struct Extras {
     pub stem_bg_color: usize,
     #[serde(default)]
     pub stem_bg_shape: usize,
+    #[serde(default)]
+    pub hide_stems_nav: bool,
+    #[serde(default)]
+    pub stems_nav_place: usize,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
@@ -1239,6 +1245,8 @@ pub struct View {
     pub stem_tex: Option<ImageId>,
     pub stem_downloading: bool,
     pub stem_status: Option<String>,
+    pub stems_tab: u8,
+    pub stems_filter: String,
     pub seek: Option<f32>,
     pub menu: Option<menus::Menu>,
     pub menu_pos: Vec2,
@@ -1698,6 +1706,7 @@ pub fn sidebar_index(route: &Route) -> Option<usize> {
         Route::Item(u, _) if u == LIKED => Some(2),
         Route::Recents(_) => Some(3),
         Route::Downloads => Some(4),
+        Route::Stems => Some(8),
         Route::Files => Some(5),
         Route::Themes | Route::Theme(_) => Some(6),
         Route::Library(_) => Some(7),

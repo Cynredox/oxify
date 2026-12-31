@@ -378,7 +378,7 @@ impl Jobs {
                 let (name, cards) = load_artist_shelf(&pf, u, *shelf).await?;
                 Page::Cards(CardPage { title: pages::shelf_title(*shelf, &name), cards, ..Default::default() })
             }
-            Route::Cards(_) | Route::Listening | Route::Themes | Route::Theme(_) => {
+            Route::Cards(_) | Route::Listening | Route::Themes | Route::Theme(_) | Route::Stems => {
                 return Err(SpotifyError::Status {
                     status: 200,
                     body: "card pages are local".into(),
