@@ -131,3 +131,55 @@ pub fn is_installed(base_data_dir: &Path, kind: StemModelKind) -> bool {
 pub fn any_installed(base_data_dir: &Path) -> bool {
     StemModelKind::ALL.iter().any(|&k| is_installed(base_data_dir, k))
 }
+
+/// Starts downloading `kind` to `path` in the background through the app's proxy.
+pub fn start_download(kind: StemModelKind, path: PathBuf) {
+    let prog = progress();
+    if prog.active.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    prog.downloaded.store(0, Ordering::Relaxed);
+    prog.total.store(0, Ordering::Relaxed);
+    *prog.error.lock().unwrap() = None;
+
+    let url = kind.url().to_string();
+    std::thread::spawn(move || {
+        use std::io::Write;
+        let res = (|| -> Result<(), String> {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            rt.block_on(async move {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let client = crate::proxy::client_builder()
+                    .user_agent("Oxify/0.2.4")
+                    .build()
+                    .map_err(|e| e.to_string())?;
+                let mut resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+                if !resp.status().is_success() {
+                    return Err(format!("HTTP {}", resp.status()));
+                }
+                if let Some(len) = resp.content_length() {
+                    prog.total.store(len, Ordering::Relaxed);
+                }
+                let tmp = path.with_extension("onnx.part");
+                let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+                while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+                    file.write_all(&chunk).map_err(|e| e.to_string())?;
+                    prog.downloaded.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                }
+                file.flush().map_err(|e| e.to_string())?;
+                drop(file);
+                std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+                Ok(())
+            })
+        })();
+        if let Err(err) = res {
+            *prog.error.lock().unwrap() = Some(err);
+        }
+        prog.active.store(false, Ordering::Relaxed);
+    });
+}

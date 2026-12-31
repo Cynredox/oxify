@@ -2080,49 +2080,7 @@ impl Desk {
                         let _ = std::fs::remove_file(&path);
                         *prog.error.lock().unwrap() = None;
                     } else {
-                        let url = kind.url().to_string();
-                        prog.active.store(true, std::sync::atomic::Ordering::Relaxed);
-                        prog.downloaded.store(0, std::sync::atomic::Ordering::Relaxed);
-                        prog.total.store(0, std::sync::atomic::Ordering::Relaxed);
-                        *prog.error.lock().unwrap() = None;
-                        std::thread::spawn(move || {
-                            use std::io::{Read, Write};
-                            let res = (|| -> Result<(), String> {
-                                if let Some(parent) = path.parent() {
-                                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                                }
-                                let client = reqwest::blocking::Client::builder()
-                                    .user_agent("Oxify/0.2.4")
-                                    .build()
-                                    .map_err(|e| e.to_string())?;
-                                let mut resp = client.get(&url).send().map_err(|e| e.to_string())?;
-                                if !resp.status().is_success() {
-                                    return Err(format!("HTTP {}", resp.status()));
-                                }
-                                if let Some(len) = resp.content_length() {
-                                    prog.total.store(len, std::sync::atomic::Ordering::Relaxed);
-                                }
-                                let tmp = path.with_extension("onnx.part");
-                                let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-                                let mut buf = [0u8; 64 * 1024];
-                                loop {
-                                    let n = resp.read(&mut buf).map_err(|e| e.to_string())?;
-                                    if n == 0 {
-                                        break;
-                                    }
-                                    file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-                                    prog.downloaded.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
-                                }
-                                file.flush().map_err(|e| e.to_string())?;
-                                drop(file);
-                                std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-                                Ok(())
-                            })();
-                            if let Err(err) = res {
-                                *prog.error.lock().unwrap() = Some(err);
-                            }
-                            prog.active.store(false, std::sync::atomic::Ordering::Relaxed);
-                        });
+                        stem_model::start_download(kind, path);
                     }
                 }
             }
