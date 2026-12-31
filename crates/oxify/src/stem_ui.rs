@@ -1,23 +1,304 @@
-//! 1:1 interactive 3D-projected Oxify Stem hardware replica.
+//! 1:1 interactive 3D-raycasted Oxify Stem hardware replica with 4 LEDs/groove & 30 color combos.
 
 use super::*;
-use oxify_player::stem::{StemFx, StemKind};
 use oxify_core::stem_model::{self, StemModelKind};
+use oxify_player::stem::{StemFx, StemKind};
 
-/// Projects a 3D point `(x, y, z)` on the puck into 2D screen space with subtle perspective.
-fn project_3d(p: [f32; 3], tilt: Vec2, center: Vec2, radius: f32) -> (Vec2, f32) {
-    let (cy, sy) = (tilt.x.cos(), tilt.x.sin());
-    let (cx, sx) = (tilt.y.cos(), tilt.y.sin());
-    // Yaw around Y, then pitch around X.
-    let x1 = p[0] * cy + p[2] * sy;
-    let z1 = -p[0] * sy + p[2] * cy;
-    let y2 = p[1] * cx - z1 * sx;
-    let z2 = p[1] * sx + z1 * cx;
-    let persp = 1.0 / (1.0 - z2 * 0.28).max(0.45);
-    (
-        vec2(center.x + x1 * radius * persp, center.y + y2 * radius * persp),
-        persp,
-    )
+const LED_CORE: u32 = 0xfff8eb;
+
+/// Thick lenticular Z radius (~22mm / 70mm for strong 3D pebble volume).
+const Z_RAD: f32 = 0.31;
+
+#[derive(Clone, Copy)]
+struct BodyFinish {
+    name: &'static str,
+    rgb: [f32; 3],
+    sss: [f32; 3],
+    frosted: bool,
+}
+
+const BODY_FINISHES: [BodyFinish; 5] = [
+    BodyFinish { name: "Putty", rgb: [201., 170., 148.], sss: [217., 138., 108.], frosted: false },
+    BodyFinish { name: "Frosted", rgb: [206., 208., 210.], sss: [235., 238., 242.], frosted: true },
+    BodyFinish { name: "Obsidian", rgb: [42., 40., 44.], sss: [92., 88., 96.], frosted: false },
+    BodyFinish { name: "Sand", rgb: [188., 158., 128.], sss: [214., 162., 118.], frosted: false },
+    BodyFinish { name: "Sage", rgb: [142., 150., 132.], sss: [164., 178., 148.], frosted: false },
+];
+
+#[derive(Clone, Copy)]
+struct LedPalette {
+    name: &'static str,
+    /// Inner -> outer 4-LED gradient colors
+    stops: [u32; 4],
+}
+
+const LED_PALETTES: [LedPalette; 6] = [
+    LedPalette { name: "Donda", stops: [0xff5a00, 0xff6a00, 0xff7e1a, 0x38a8ff] },
+    LedPalette { name: "Prism", stops: [0x00f5a0, 0xdfffe8, 0xffb8d9, 0xff2e88] },
+    LedPalette { name: "Ice", stops: [0x4ce0ff, 0xc8f4ff, 0xf2e4ff, 0xff3dff] },
+    LedPalette { name: "Warm", stops: [0xffe7a8, 0xffefb8, 0xfff3c8, 0xfff6d6] },
+    LedPalette { name: "Solar", stops: [0xff1e38, 0xff4b2b, 0xff8a1e, 0xffc400] },
+    LedPalette { name: "Ultra", stops: [0x9d4edd, 0xc77dff, 0x72efdd, 0x00e5ff] },
+];
+
+/// Signed distance to a capsule/segment from `(ax, ay)` to `(bx, by)` with radius `r`.
+#[inline]
+fn sd_capsule(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> f32 {
+    let pax = px - ax;
+    let pay = py - ay;
+    let bax = bx - ax;
+    let bay = by - ay;
+    let h = ((pax * bax + pay * bay) / (bax * bax + bay * bay)).clamp(0.0, 1.0);
+    let dx = pax - bax * h;
+    let dy = pay - bay * h;
+    (dx * dx + dy * dy).sqrt() - r
+}
+
+/// Rotates a 3D vector by `(lean.x, lean.y)` (pitch around X, yaw around Y).
+#[inline]
+fn rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
+    let (cx, sx) = (lean.x.cos(), lean.x.sin());
+    let (cy, sy) = (lean.y.cos(), lean.y.sin());
+    let y1 = v[1] * cx - v[2] * sx;
+    let z1 = v[1] * sx + v[2] * cx;
+    let x2 = v[0] * cy + z1 * sy;
+    let z2 = -v[0] * sy + z1 * cy;
+    [x2, y1, z2]
+}
+
+/// Inverse-rotates a 3D vector from view space into local puck space.
+#[inline]
+fn inv_rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
+    let (cx, sx) = (lean.x.cos(), lean.x.sin());
+    let (cy, sy) = (lean.y.cos(), lean.y.sin());
+    let x1 = v[0] * cy - v[2] * sy;
+    let z1 = v[0] * sy + v[2] * cy;
+    let y2 = v[1] * cx + z1 * sx;
+    let z2 = -v[1] * sx + z1 * cx;
+    [x1, y2, z2]
+}
+
+/// Raycasts a true 3D oblate spheroid (`x^2 + y^2 + (z/Z_RAD)^2 = 1`) at `lean` tilt (multi-threaded).
+fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u32) -> ImageId {
+    let body = BODY_FINISHES[body_idx % BODY_FINISHES.len()];
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let inv = 2.0 / (size as f32 - 1.0);
+    let cam_z = 3.4f32;
+    let inv_z2 = 1.0 / (Z_RAD * Z_RAD);
+
+    let (lx, ly, lz) = (-0.42f32, -0.50f32, 0.76f32);
+    let l_len = (lx * lx + ly * ly + lz * lz).sqrt();
+    let (lx, ly, lz) = (lx / l_len, ly / l_len, lz / l_len);
+
+    let (hx, hy, hz) = (lx, ly, lz + 1.0);
+    let h_len = (hx * hx + hy * hy + hz * hz).sqrt();
+    let (hx, hy, hz) = (hx / h_len, hy / h_len, hz / h_len);
+
+    let [base_r, base_g, base_b] = body.rgb;
+    let [sss_r, sss_g, sss_b] = body.sss;
+
+    let ro = inv_rotate_vec([0.0f32, 0.0f32, cam_z], lean);
+    let dirs = [(0.0f32, -1.0f32), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
+    let rows_per = (size as usize).div_ceil(threads).max(1);
+    let row_bytes = (size as usize) * 4;
+
+    std::thread::scope(|scope| {
+        for (chunk_idx, chunk) in rgba.chunks_mut(rows_per * row_bytes).enumerate() {
+            let y_start = chunk_idx * rows_per;
+            scope.spawn(move || {
+                for (local_y, row) in chunk.chunks_exact_mut(row_bytes).enumerate() {
+                    let py = (y_start + local_y) as u32;
+                    let sy = (py as f32 * inv - 1.0) * 1.10;
+                    for px in 0..size {
+                        let sx = (px as f32 * inv - 1.0) * 1.10;
+                        let idx = (px as usize) * 4;
+
+                        let rd_world = [sx / cam_z, sy / cam_z, -1.0];
+                        let rd_len = (rd_world[0] * rd_world[0] + rd_world[1] * rd_world[1] + 1.0).sqrt();
+                        let rd_world = [rd_world[0] / rd_len, rd_world[1] / rd_len, rd_world[2] / rd_len];
+                        let rd = inv_rotate_vec(rd_world, lean);
+
+                        let a = rd[0] * rd[0] + rd[1] * rd[1] + rd[2] * rd[2] * inv_z2;
+                        let b = 2.0 * (ro[0] * rd[0] + ro[1] * rd[1] + ro[2] * rd[2] * inv_z2);
+                        let c = ro[0] * ro[0] + ro[1] * ro[1] + ro[2] * ro[2] * inv_z2 - 1.0;
+                        let disc = b * b - 4.0 * a * c;
+
+                        if disc <= 0.0 {
+                            row[idx..idx + 4].fill(0);
+                            continue;
+                        }
+
+                        let t = (-b - disc.sqrt()) / (2.0 * a);
+                        let p = [ro[0] + t * rd[0], ro[1] + t * rd[1], ro[2] + t * rd[2]];
+                        let alpha = (disc / 0.012).clamp(0.0, 1.0);
+
+                        let mut nx = p[0];
+                        let mut ny = p[1];
+                        let mut nz = p[2] * inv_z2;
+                        let nlen = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-5);
+                        nx /= nlen;
+                        ny /= nlen;
+                        nz /= nlen;
+
+                        let mut ao = 1.0f32;
+                        let mut dark_hole = 0.0f32;
+
+                        if p[2] > 0.05 {
+                            let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
+
+                            let dish_r = 0.162;
+                            if r < dish_r + 0.032 {
+                                if r < dish_r {
+                                    let bowl = (r / dish_r) * 0.26;
+                                    if r > 1e-4 {
+                                        nx -= (p[0] / r) * bowl;
+                                        ny -= (p[1] / r) * bowl;
+                                    }
+                                    ao -= 0.06 * (1.0 - r / dish_r);
+                                }
+                                let seam = ((r - dish_r).abs() / 0.010).clamp(0.0, 1.0);
+                                let seam_cut = 1.0 - seam * seam * (3.0 - 2.0 * seam);
+                                ao -= 0.28 * seam_cut;
+                            }
+
+                            let half_w = 0.078;
+                            let lip_w = 0.038;
+                            let eps = 0.004;
+                            for (dx, dy) in dirs {
+                                let d = sd_capsule(p[0], p[1], dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
+                                if d < lip_w {
+                                    let d_x = sd_capsule(p[0] + eps, p[1], dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
+                                    let d_y = sd_capsule(p[0], p[1] + eps, dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
+                                    let gx = (d_x - d) / eps;
+                                    let gy = (d_y - d) / eps;
+
+                                    if d < 0.0 {
+                                        let wall = ((d + half_w) / half_w).clamp(0.0, 1.0);
+                                        let wall_slope = wall * wall * 1.10;
+                                        nx -= gx * wall_slope;
+                                        ny -= gy * wall_slope;
+                                        ao -= 0.25 * (1.0 - (-d / half_w).clamp(0.0, 1.0) * 0.45);
+                                    } else {
+                                        let lip = (1.0 - d / lip_w).clamp(0.0, 1.0);
+                                        let smooth_lip = lip * lip * (3.0 - 2.0 * lip);
+                                        nx += gx * smooth_lip * 0.22;
+                                        ny += gy * smooth_lip * 0.22;
+                                    }
+                                }
+                                if body.frosted && d < 0.085 && d > 0.065 {
+                                    ao -= 0.08;
+                                }
+                            }
+                        }
+
+                        let ang = p[1].atan2(p[0]);
+                        let spk_da = (ang - (-2.38)).sin().atan2((ang - (-2.38)).cos());
+                        let spk_dz = p[2] - 0.04;
+                        if spk_da.abs() < 0.24 && spk_dz.abs() < 0.14 {
+                            let u = spk_da / 0.24;
+                            let v = spk_dz / 0.14;
+                            if u * u + v * v < 1.0 {
+                                if u * u + v * v > 0.85 {
+                                    ao -= 0.16;
+                                }
+                                let gu = (u * 2.2 + 2.0).fract() - 0.5;
+                                let gv = (v * 1.8 + 1.5).fract() - 0.5;
+                                if gu * gu + gv * gv < 0.095 && u * u + v * v < 0.72 {
+                                    dark_hole = 0.86;
+                                }
+                            }
+                        }
+
+                        let vol_da = ang.sin().atan2(ang.cos());
+                        if vol_da.abs() < 0.30 && p[2].abs() < 0.08 {
+                            let edge = ((vol_da / 0.30).powi(2) + (p[2] / 0.08).powi(2)).sqrt();
+                            if (edge - 0.90).abs() < 0.09 {
+                                ao -= 0.22;
+                            }
+                        }
+
+                        let top_da = (ang + std::f32::consts::FRAC_PI_2).sin().atan2((ang + std::f32::consts::FRAC_PI_2).cos());
+                        if top_da.abs() < 0.16 && p[2].abs() < 0.07 {
+                            let edge = ((top_da / 0.16).powi(2) + (p[2] / 0.07).powi(2)).sqrt();
+                            if (edge - 0.88).abs() < 0.10 {
+                                ao -= 0.22;
+                            }
+                        }
+                        let bot_da = (ang - std::f32::consts::FRAC_PI_2).sin().atan2((ang - std::f32::consts::FRAC_PI_2).cos());
+                        if bot_da.abs() < 0.14 && p[2].abs() < 0.055 {
+                            dark_hole = dark_hole.max(0.88);
+                        }
+
+                        let nlen = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-5);
+                        nx /= nlen;
+                        ny /= nlen;
+                        nz /= nlen;
+
+                        let nw = rotate_vec([nx, ny, nz], lean);
+                        let ndotl = nw[0] * lx + nw[1] * ly + nw[2] * lz;
+                        let wrap = ((ndotl + 0.38) / 1.38).clamp(0.0, 1.0);
+                        let sss = ((1.0 - ndotl.abs()) * 0.36).clamp(0.0, 0.36);
+
+                        let ndoth = (nw[0] * hx + nw[1] * hy + nw[2] * hz).clamp(0.0, 1.0);
+                        let spec = ndoth.powf(18.0) * if body.frosted { 0.22 } else { 0.14 };
+                        let fresnel = (1.0 - nw[2].clamp(0.0, 1.0)).powf(2.2) * if body.frosted { 0.26 } else { 0.18 };
+
+                        let shade = (0.30 + 0.72 * wrap) * ao * (1.0 - dark_hole);
+                        let r_col = (base_r * shade + sss_r * sss * 0.28 * (1.0 - dark_hole) + 255.0 * (spec + fresnel * 0.85) * (1.0 - dark_hole)).clamp(0.0, 255.0);
+                        let g_col = (base_g * shade + sss_g * sss * 0.24 * (1.0 - dark_hole) + 245.0 * (spec + fresnel * 0.75) * (1.0 - dark_hole)).clamp(0.0, 255.0);
+                        let b_col = (base_b * shade + sss_b * sss * 0.20 * (1.0 - dark_hole) + 235.0 * (spec + fresnel * 0.65) * (1.0 - dark_hole)).clamp(0.0, 255.0);
+
+                        row[idx] = r_col as u8;
+                        row[idx + 1] = g_col as u8;
+                        row[idx + 2] = b_col as u8;
+                        let final_a = if body.frosted { alpha * 0.88 } else { alpha };
+                        row[idx + 3] = (final_a * 255.0) as u8;
+                    }
+                }
+            });
+        }
+    });
+
+    ctx.add_image(size, size, rgba)
+}
+
+/// Projects a 3D point `(x, y, z)` in local puck space into 2D screen space matching `raycast_stem_texture`.
+fn project_3d(p: [f32; 3], lean: Vec2, center: Vec2, radius: f32) -> Vec2 {
+    let cam_z = 3.4f32;
+    let pw = rotate_vec(p, lean);
+    let scale = cam_z / (cam_z - pw[2]).max(1.2);
+    vec2(center.x + pw[0] * radius * scale, center.y + pw[1] * radius * scale)
+}
+
+/// Draws a multi-stage subsurface-scattered glowing LED pip (completely invisible when unlit).
+fn draw_sss_led(ui: &mut Ui, pos: Vec2, r: f32, color: Color) {
+    ui.painter().fill(
+        Rect::from_center_size(pos, Vec2::splat(r * 7.6)),
+        r * 3.8,
+        color.alpha(0.11),
+    );
+    ui.painter().fill(
+        Rect::from_center_size(pos, Vec2::splat(r * 5.2)),
+        r * 2.6,
+        color.alpha(0.22),
+    );
+    ui.painter().fill(
+        Rect::from_center_size(pos, Vec2::splat(r * 3.2)),
+        r * 1.6,
+        color.alpha(0.46),
+    );
+    ui.painter().fill(
+        Rect::from_center_size(pos, Vec2::splat(r * 1.9)),
+        r * 0.95,
+        color.alpha(0.84),
+    );
+    ui.painter().fill(
+        Rect::from_center_size(pos, Vec2::splat(r * 1.05)),
+        r * 0.525,
+        Color::hex(LED_CORE).alpha(0.95),
+    );
 }
 
 impl Desk {
@@ -31,28 +312,31 @@ impl Desk {
         let id = Id::new("oxify-stem-modal");
         let layer = ctx.layer(id, Order::Modal);
 
-        // Dimmed backdrop; clicking outside closes the modal.
         let bg = ctx.interact(id.with("backdrop"), s, s, layer, Sense::Click);
-        ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.68));
+        ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.76));
 
-        let card_w = (s.width() - 48.).clamp(420., 640.);
-        let card_h = (s.height() - 48.).clamp(480., 680.);
+        let card_w = (s.width() - 48.).clamp(460., 640.);
+        let card_h = (s.height() - 48.).clamp(540., 710.);
         let card = Rect::from_center_size(s.center(), vec2(card_w, card_h));
         let mut ui = Ui::new(ctx, layer, id, card);
-        ui.painter().fill(card, 22., Color::hex(0x161618).alpha(0.96));
-        ui.painter().stroke(card, 22., 1., Color::white(0.14));
+        ui.painter().fill(card, 24., Color::hex(0x201d1c).alpha(0.98));
+        ui.painter().stroke(card, 24., 1., Color::white(0.10));
 
-        // Header bar.
-        let head = rect(card.left() + 20., card.top() + 14., card.width() - 40., 36.);
+        // Header bar with Color Options button (not on the puck!)
+        let head = rect(card.left() + 22., card.top() + 14., card.width() - 44., 36.);
         text(&mut ui, head, "Oxify Stem", 18., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 32., head.top() + 2., 32., 32.);
+        let color_btn_r = rect(close_r.left() - 104., head.top() + 2., 96., 32.);
+        if pill(&mut ui, "stem-colors", color_btn_r, "Colors", None, self.v.stem_palette_open) {
+            self.v.stem_palette_open = !self.v.stem_palette_open;
+        }
         let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
         if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
             self.v.stem_open = false;
             return;
         }
 
-        // Now-playing + model status subtitle.
+        // Now-playing + model status subtitle
         let sub_r = rect(head.left(), head.bottom() + 2., head.width(), 20.);
         let track_label = self
             .audio
@@ -63,18 +347,6 @@ impl Desk {
         let model_kind = StemModelKind::from_index(self.extra.stem_model);
         let data_dir = stem_model::default_data_dir();
         let any_model = stem_model::any_installed(&data_dir);
-        if !any_model {
-            let banner = rect(head.left(), sub_r.bottom() + 6., head.width(), 24.);
-            ui.painter().fill(banner, 6., Color::hex(0xffb84d).alpha(0.16));
-            text(
-                &mut ui,
-                rect(banner.left() + 10., banner.top() + 3., banner.width() - 20., 18.),
-                "Tip: Download a neural model in Settings → Oxify Stem for full AI stem separation.",
-                11.5,
-                Weight::Medium,
-                Color::hex(0xffb84d),
-            );
-        }
         let sep = oxify_core::stem_infer::separation_status();
         let sep_active = sep.active.load(std::sync::atomic::Ordering::Relaxed);
         if sep_active {
@@ -97,65 +369,165 @@ impl Desk {
         };
         text(&mut ui, sub_r, &format!("{track_label}  ·  {model_badge}"), 12., Weight::Regular, muted_color());
 
-        // 3D Puck stage.
-        let stage = rect(
-            card.left() + 20.,
-            sub_r.bottom() + 12.,
-            card.width() - 40.,
-            card.height() - 164.,
-        );
-        let center_pt = stage.center();
-        let puck_r = (stage.width().min(stage.height()) * 0.42).clamp(120., 185.);
-
-        // Orbit/tilt drag on the outer puck stage.
-        let orbit = ui.ctx.interact(id.with("orbit"), stage, stage, layer, Sense::Drag);
-        if orbit.held && !orbit.pressed {
-            self.v.stem_tilt.x = (self.v.stem_tilt.x + orbit.delta.x * 0.008).clamp(-0.55, 0.55);
-            self.v.stem_tilt.y = (self.v.stem_tilt.y - orbit.delta.y * 0.008).clamp(-0.55, 0.55);
-        } else if !orbit.held {
-            // Gently relax tilt toward a subtle 3D angle.
-            self.v.stem_tilt.x *= 0.96;
-            self.v.stem_tilt.y *= 0.96;
+        let mut stage_top = sub_r.bottom() + 8.;
+        if self.v.stem_palette_open {
+            let picker = rect(head.left(), stage_top, head.width(), 72.);
+            ui.painter().fill(picker, 12., Color::white(0.06));
+            // Row 1: Body finishes
+            let mut bx = picker.left() + 10.;
+            text(&mut ui, rect(bx, picker.top() + 8., 44., 22.), "Shell", 11.5, Weight::Semibold, muted_color());
+            bx += 46.;
+            for (i, b) in BODY_FINISHES.iter().enumerate() {
+                let w = 68.;
+                if pill(&mut ui, ("stem-body", i), rect(bx, picker.top() + 6., w, 26.), b.name, None, self.extra.stem_body == i) {
+                    self.extra.stem_body = i;
+                    self.save();
+                }
+                bx += w + 6.;
+            }
+            // Row 2: LED palettes
+            let mut lx = picker.left() + 10.;
+            text(&mut ui, rect(lx, picker.top() + 40., 44., 22.), "LEDs", 11.5, Weight::Semibold, muted_color());
+            lx += 46.;
+            for (i, p) in LED_PALETTES.iter().enumerate() {
+                let w = 60.;
+                if pill(&mut ui, ("stem-led", i), rect(lx, picker.top() + 38., w, 26.), p.name, None, self.extra.stem_led == i) {
+                    self.extra.stem_led = i;
+                    self.save();
+                }
+                lx += w + 6.;
+            }
+            stage_top = picker.bottom() + 8.;
+        } else if !any_model {
+            let banner = rect(head.left(), stage_top, head.width(), 24.);
+            ui.painter().fill(banner, 6., Color::hex(0xffb84d).alpha(0.14));
+            text(
+                &mut ui,
+                rect(banner.left() + 10., banner.top() + 3., banner.width() - 20., 18.),
+                "Tip: Download a neural model in Settings → Oxify Stem for full AI stem separation.",
+                11.5,
+                Weight::Medium,
+                Color::hex(0xffb84d),
+            );
+            stage_top = banner.bottom() + 8.;
         }
 
-        // Drop shadow + 3D extruded silicone puck body.
-        let shadow_off = vec2(self.v.stem_tilt.x * -18., 14. + self.v.stem_tilt.y * 12.);
-        ui.painter().fill(
-            Rect::from_center_size(center_pt + shadow_off, Vec2::splat(puck_r * 2.04)),
-            puck_r * 1.02,
-            Color::BLACK.alpha(0.55),
+        // 3D Lenticular Pebble Stage
+        let stage = rect(
+            card.left() + 20.,
+            stage_top,
+            card.width() - 40.,
+            card.bottom() - 78. - stage_top,
         );
-        // Bottom rim for 3D thickness.
-        let rim_off = vec2(self.v.stem_tilt.x * -10., 8. - self.v.stem_tilt.y * 8.);
-        ui.painter().fill(
-            Rect::from_center_size(center_pt + rim_off, Vec2::splat(puck_r * 2.0)),
-            puck_r,
-            Color::hex(0x8a705b),
-        );
-        // Main soft-touch silicone face.
-        let face_r = Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.0));
-        ui.painter().fill(face_r, puck_r, Color::hex(0xc4a78f));
-        ui.painter().stroke(face_r, puck_r, 1.5, Color::white(0.22));
+        let center_pt = stage.center();
+        let puck_r = (stage.width().min(stage.height()) * 0.43).clamp(132., 200.);
 
-        // 4 radial touch-sensitive LED light-bar sliders (Top=Vocals, Right=Drums, Bottom=Bass, Left=Other).
-        let dirs: [(StemKind, [f32; 2], Color); 4] = [
-            (StemKind::Vocals, [0., -1.], Color::hex(0xff5e57)),
-            (StemKind::Drums, [1., 0.], Color::hex(0xffb84d)),
-            (StemKind::Bass, [0., 1.], Color::hex(0x4cd964)),
-            (StemKind::Other, [-1., 0.], Color::hex(0x5ac8fa)),
+        ui.painter().gradient(
+            stage,
+            18.,
+            Color::hex(0x2d2926),
+            Color::hex(0x1d1a19),
+            vec2(0., 1.),
+        );
+        ui.painter().fill(
+            Rect::from_center_size(center_pt - vec2(0., puck_r * 0.08), Vec2::splat(puck_r * 2.50)),
+            puck_r * 1.25,
+            Color::hex(0x3f3935).alpha(0.38),
+        );
+
+        let orbit = ui.ctx.interact(id.with("orbit"), stage, stage, layer, Sense::Drag);
+        if orbit.held && !orbit.pressed {
+            self.v.stem_tilt.x = (self.v.stem_tilt.x - orbit.delta.y * 0.009).clamp(-0.78, 0.78);
+            self.v.stem_tilt.y = (self.v.stem_tilt.y + orbit.delta.x * 0.009).clamp(-0.78, 0.78);
+            self.v.stem_tilt_vel = vec2(-orbit.delta.y * 0.04, orbit.delta.x * 0.04);
+        } else if !orbit.held {
+            let k = 0.14;
+            let damp = 0.80;
+            let ax = -k * self.v.stem_tilt.x;
+            let ay = -k * self.v.stem_tilt.y;
+            self.v.stem_tilt_vel.x = (self.v.stem_tilt_vel.x + ax) * damp;
+            self.v.stem_tilt_vel.y = (self.v.stem_tilt_vel.y + ay) * damp;
+            self.v.stem_tilt += self.v.stem_tilt_vel;
+            if self.v.stem_tilt.length() > 0.001 || self.v.stem_tilt_vel.length() > 0.001 {
+                ui.ctx.request_repaint();
+            } else {
+                self.v.stem_tilt = Vec2::ZERO;
+                self.v.stem_tilt_vel = Vec2::ZERO;
+            }
+        }
+
+        // Ultra-sharp 1080x1080 render on both resting and tilting (parallelized across CPU cores)
+        let style_key = (self.extra.stem_body, self.extra.stem_led);
+        let target_res = 1080;
+        let needs_render = self.v.stem_tex.is_none()
+            || self.v.stem_last_style != style_key
+            || (self.v.stem_tilt - self.v.stem_last_tilt).length() > 0.002;
+        if needs_render {
+            if let Some(old) = self.v.stem_tex.take() {
+                ui.ctx.remove_image(old);
+            }
+            let id = raycast_stem_texture(ui.ctx, self.v.stem_tilt, self.extra.stem_body, target_res);
+            self.v.stem_tex = Some(id);
+            self.v.stem_last_tilt = self.v.stem_tilt;
+            self.v.stem_last_style = style_key;
+        }
+        let tex = self.v.stem_tex.expect("just rendered");
+
+        // Dynamic GPU drop shadow
+        let shadow_shift = vec2(self.v.stem_tilt.y * -24., 18. + self.v.stem_tilt.x * 20.);
+        let shadow_rect = Rect::from_center_size(
+            center_pt + shadow_shift,
+            vec2(puck_r * 2.0 * self.v.stem_tilt.y.cos().max(0.75), puck_r * 2.0 * self.v.stem_tilt.x.cos().max(0.75)),
+        );
+        ui.painter().shadow(shadow_rect, puck_r, 34., Color::BLACK.alpha(0.65));
+
+        let tex_rect = Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.20));
+        ui.painter().image(tex_rect, 0., tex, rect(0., 0., 1., 1.), Color::WHITE);
+
+        // Flush perimeter buttons
+        let perim_btns: [(&str, f32); 5] = [
+            ("vol-minus", -142f32.to_radians()),
+            ("vol-plus", -38f32.to_radians()),
+            ("prev", 142f32.to_radians()),
+            ("next", 38f32.to_radians()),
+            ("power", -90f32.to_radians()),
+        ];
+        for (tag, ang) in perim_btns {
+            let pt = project_3d([ang.cos() * 0.96, ang.sin() * 0.96, 0.0], self.v.stem_tilt, center_pt, puck_r);
+            let b = Rect::from_center_size(pt, vec2(22., 14.));
+            let (r, _) = hit(&mut ui, ("stem-edge", tag), b, tag);
+            if r.clicked() {
+                match tag {
+                    "vol-minus" => self.player.set_volume((self.audio.volume - 0.08).max(0.0)),
+                    "vol-plus" => self.player.set_volume((self.audio.volume + 0.08).min(1.0)),
+                    "prev" => self.skip(-1),
+                    "next" => self.skip(1),
+                    "power" => self.v.stem.reset(),
+                    _ => {}
+                }
+            }
+        }
+
+        // Four radial touch-sensitive grooves: 4 LEDs per groove matching reference photos
+        let palette = LED_PALETTES[self.extra.stem_led % LED_PALETTES.len()];
+        let dirs: [(StemKind, [f32; 2]); 4] = [
+            (StemKind::Vocals, [0., -1.]),
+            (StemKind::Drums, [1., 0.]),
+            (StemKind::Bass, [0., 1.]),
+            (StemKind::Other, [-1., 0.]),
         ];
 
-        for (kind, dir, led_color) in dirs {
+        for (kind, dir) in dirs {
             let idx = kind as usize;
-            let (p_inner, _) = project_3d([dir[0] * 0.24, dir[1] * 0.24, 0.02], self.v.stem_tilt, center_pt, puck_r);
-            let (p_outer, _) = project_3d([dir[0] * 0.86, dir[1] * 0.86, 0.02], self.v.stem_tilt, center_pt, puck_r);
+            let p_inner = project_3d([dir[0] * 0.30, dir[1] * 0.30, Z_RAD * 0.82], self.v.stem_tilt, center_pt, puck_r);
+            let p_outer = project_3d([dir[0] * 0.87, dir[1] * 0.87, Z_RAD * 0.42], self.v.stem_tilt, center_pt, puck_r);
+            let half_w = puck_r * 0.084;
 
-            // Interactive hit box along the radial groove.
-            let min_x = p_inner.x.min(p_outer.x) - 18.;
-            let max_x = p_inner.x.max(p_outer.x) + 18.;
-            let min_y = p_inner.y.min(p_outer.y) - 18.;
-            let max_y = p_inner.y.max(p_outer.y) + 18.;
-            let groove = Rect { min: vec2(min_x, min_y), max: vec2(max_x, max_y) };
+            let pad = half_w + 4.;
+            let groove = Rect {
+                min: vec2(p_inner.x.min(p_outer.x) - pad, p_inner.y.min(p_outer.y) - pad),
+                max: vec2(p_inner.x.max(p_outer.x) + pad, p_inner.y.max(p_outer.y) + pad),
+            };
             let r = ui.ctx.interact(id.with(("stem", idx)), groove, stage, layer, Sense::Drag);
             if r.held {
                 if let Some(ptr) = ui.ctx.input.pointer {
@@ -169,50 +541,59 @@ impl Desk {
             } else if r.clicked() {
                 self.v.stem.toggle_solo(kind);
             }
-
-            // Draw 7 segmented LEDs along the groove.
-            let gain = self.v.stem.effective_gain(kind);
-            let segments = 7;
-            for seg in 0..segments {
-                let t = (seg as f32 + 0.5) / segments as f32;
-                let pos = p_inner.lerp(p_outer, t);
-                let lit = gain >= (seg as f32 + 0.25) / segments as f32;
-                let dot_c = if lit { led_color } else { Color::hex(0x4b3b2f).alpha(0.65) };
-                let dot_r = if lit { 5.2 } else { 4.2 };
-                ui.painter().fill(Rect::from_center_size(pos, Vec2::splat(dot_r * 2.)), dot_r, dot_c);
+            if r.hovered {
+                let gain = self.v.stem.effective_gain(kind);
+                tooltip(ui.ctx, r.id, groove, &format!("{}: {:.0}%", kind.label(), gain * 100.));
             }
 
-            // Stem label outside the rim.
-            let (lbl_pt, _) = project_3d([dir[0] * 1.08, dir[1] * 1.08, 0.0], self.v.stem_tilt, center_pt, puck_r);
-            let lbl_rect = Rect::from_center_size(lbl_pt, vec2(68., 18.));
-            let state_tag = if self.v.stem.solo == Some(kind) {
-                format!("{} (S)", kind.label())
-            } else if self.v.stem.muted[idx] {
-                format!("{} (M)", kind.label())
-            } else {
-                format!("{} {:.0}%", kind.label(), gain * 100.)
-            };
-            center(&mut ui, lbl_rect, &state_tag, 11.5, Weight::Semibold, WHITE);
+            // 4 subsurface-scattered LED pips per groove, softly bleeding/intersecting between neighbors
+            let gain = self.v.stem.effective_gain(kind);
+            let segments = 4usize;
+            let active_count = (gain * segments as f32).round() as usize;
+            let pip_r = (puck_r * 0.036).clamp(4.4, 7.0);
+            let mut prev: Option<(Vec2, Color)> = None;
+            for seg in 0..segments {
+                if seg >= active_count {
+                    continue;
+                }
+                let t = (seg as f32 + 0.5) / segments as f32;
+                let rad = 0.36 + t * (0.81 - 0.36);
+                let z = Z_RAD * (1.0 - rad * rad).max(0.0).sqrt() * 0.88;
+                let pos = project_3d([dir[0] * rad, dir[1] * rad, z], self.v.stem_tilt, center_pt, puck_r);
+                let c = if self.v.stem.solo == Some(kind) {
+                    Color::hex(0x38a8ff)
+                } else {
+                    Color::hex(palette.stops[seg])
+                };
+                if let Some((pp, pc)) = prev {
+                    let mid = pp.lerp(pos, 0.5);
+                    let mc = pc.lerp(c, 0.5);
+                    ui.painter().fill(
+                        Rect::from_center_size(mid, Vec2::splat(pip_r * 4.4)),
+                        pip_r * 2.2,
+                        mc.alpha(0.20),
+                    );
+                }
+                draw_sss_led(&mut ui, pos, pip_r, c);
+                prev = Some((pos, c));
+            }
         }
 
-        // Center tactile Play/Pause button.
-        let (play_pt, _) = project_3d([0., 0., 0.04], self.v.stem_tilt, center_pt, puck_r);
-        let play_r = Rect::from_center_size(play_pt, Vec2::splat(44.));
-        let play_hit = hit(&mut ui, "stem-play", play_r, tr("Play / Pause")).0;
-        ui.painter().fill(play_r, 22., Color::hex(0xb3947b));
-        ui.painter().stroke(play_r, 22., 1.2, Color::white(0.28));
-        ui.painter().icon(
-            play_pt,
-            18.,
-            if self.audio.is_on() { Icon::Pause } else { Icon::Play },
-            Color::hex(0x2a1f18),
-        );
+        // Central concave button dish
+        let play_pt = project_3d([0., 0., Z_RAD * 0.94], self.v.stem_tilt, center_pt, puck_r);
+        let dish_d = puck_r * 0.32;
+        let play_r = Rect::from_center_size(play_pt, Vec2::splat(dish_d));
+        let play_hit = ui.ctx.interact(id.with("stem-play"), play_r, stage, layer, Sense::Click);
+        if play_hit.hovered {
+            ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+            tooltip(ui.ctx, play_hit.id, play_r, tr("Play / Pause"));
+        }
         if play_hit.clicked() {
             self.toggle();
         }
 
-        // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset.
-        let bar = rect(card.left() + 20., card.bottom() - 62., card.width() - 40., 42.);
+        // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset
+        let bar = rect(card.left() + 20., card.bottom() - 58., card.width() - 40., 40.);
         let btn_w = (bar.width() - 32.) / 5.;
         let mut bx = bar.left();
 
