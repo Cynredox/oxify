@@ -496,6 +496,7 @@ enum Do {
     Credits(Box<Track>),
     Cover(String),
     CoverReset(String),
+    Import,
     Download(String),
     DownloadTrack(Box<Track>),
     DownloadCancel(String),
@@ -858,6 +859,7 @@ impl Desk {
                         }),
                     ))
                 }
+                list.push(Entry::new(Icon::FolderDown, tr("Import playlist"), Do::Import))
             }
             Short(t, by) => {
                 let mut all = self.options(&Song(t.clone(), None), ctx);
@@ -1908,6 +1910,9 @@ impl Desk {
                             ui.ctx.set_focus(Some(r.id));
                             self.v.menu_focus = false;
                         }
+                        if let Some(songs) = self.v.create_add_track.as_ref().filter(|s| create && s.len() > 1) {
+                            para(ui, &i18n::tn("{count} song", "{count} songs", songs.len() as u64))
+                        }
                         if !*folder && !create {
                             ui.add(
                                 TextEdit::new(desc)
@@ -2501,6 +2506,8 @@ impl Desk {
                 Do::Credits(track) => self.open_credits(ctx, *track),
                 Do::Cover(u) => self.choose_playlist_cover(ctx, &u),
                 Do::CoverReset(u) => self.set_playlist_cover(ctx, &u, None),
+                Do::Import if self.can_pick(ctx) => self.jobs.read_list(None),
+                Do::Import => (),
                 Do::Download(u) => self.start_download(ctx, &u),
                 Do::DownloadTrack(track) => self.start_track_download(ctx, &track),
                 Do::DownloadCancel(u) => self.cancel_download(ctx, &u),

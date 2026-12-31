@@ -175,6 +175,26 @@ pub fn pick_image() -> Option<String> {
     .flatten()
 }
 
+/// A file with a list of songs, see [`crate::import`].
+#[cfg(windows)]
+pub fn pick_list() -> Option<String> {
+    // It shows every kind of file.
+    pick_image()
+}
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn pick_list() -> Option<String> {
+    dialog(
+        &["--file-selection", "--file-filter=*.csv *.txt *.json"],
+        &["--getopenfilename", ".", "*.csv *.txt *.json"],
+    )
+}
+#[cfg(target_os = "macos")]
+pub fn pick_list() -> Option<String> {
+    let script = format!(r#"POSIX path of (choose file with prompt "{}")"#, crate::i18n::tr("Import playlist"));
+    let out = std::process::Command::new("osascript").args(["-e", script.as_str()]).output().ok()?;
+    out.status.success().then(|| printed(&out.stdout))?
+}
+
 #[cfg(all(not(windows), not(target_os = "macos")))]
 pub fn pick_image() -> Option<String> {
     dialog(
