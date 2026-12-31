@@ -1,6 +1,32 @@
 //! Downloadable HTDemucs ONNX model management for Oxify Stem.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+/// Live download progress for the active stem model download.
+pub struct DownloadProgress {
+    pub active: AtomicBool,
+    pub downloaded: AtomicU64,
+    pub total: AtomicU64,
+    pub error: Mutex<Option<String>>,
+}
+
+impl DownloadProgress {
+    fn new() -> Self {
+        Self {
+            active: AtomicBool::new(false),
+            downloaded: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            error: Mutex::new(None),
+        }
+    }
+}
+
+pub fn progress() -> &'static DownloadProgress {
+    static PROGRESS: OnceLock<DownloadProgress> = OnceLock::new();
+    PROGRESS.get_or_init(DownloadProgress::new)
+}
 
 /// Available stem separation model presets hosted on Hugging Face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
