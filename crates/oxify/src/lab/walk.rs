@@ -9387,3 +9387,28 @@ async fn a_covered_window_follows_the_player() {
     // The next frame has to see the change, or it shows the new song without its transition.
     assert_eq!(w.desk().audio.now_playing.as_ref().unwrap().uri, shown);
 }
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_hidden_song_leaves_the_page() {
+    let mut w = Walk::playing(NORMAL).await;
+    let there = Route::item("spotify:playlist:m_late");
+    w.go(there.clone()).await;
+    let mut page = w.desk().pages[&there].as_ref().clone();
+    let Page::List(l) = &mut page else { panic!("a playlist") };
+    l.format = "discover-weekly".into();
+    let title = l.tracks[1].title.clone();
+    w.desk().pages.insert(there, Arc::new(page));
+    w.wait().await;
+    let row = |w: &Walk| w.host.ctx.access_nodes().iter().find(|n| n.label == title && n.rect.height() > 40.).map(|n| n.rect.center());
+    let at = row(&w).expect("the song");
+    w.at(at);
+    w.wait().await;
+    w.save("before-hiding");
+    w.click("Hide in this playlist");
+    w.wait().await;
+    w.save("song-hidden");
+    assert!(row(&w).is_none(), "it is still in the list");
+    w.click("Restore hidden songs");
+    w.wait().await;
+    assert!(row(&w).is_some());
+}

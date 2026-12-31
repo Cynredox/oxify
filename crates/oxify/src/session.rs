@@ -405,9 +405,7 @@ impl Desk {
     }
     pub fn playlist_order(&self, l: &PlaylistPage) -> Vec<usize> {
         let liked = l.uri == LIKED;
-        let mut order = self.songs_in_order(&l.uri, &l.tracks, self.playlist_sort_for(&l.uri, liked));
-        self.visible_track_order(&l.uri, &l.tracks, &mut order);
-        order
+        self.songs_in_order(&l.uri, &l.tracks, self.playlist_sort_for(&l.uri, liked))
     }
     pub fn playlist_tracks_ordered(&self, l: &PlaylistPage) -> Vec<Track> {
         let order = self.playlist_order(l);

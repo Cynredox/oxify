@@ -495,12 +495,10 @@ impl Desk {
     /// The songs of a list in this order. The best one takes a moment to find, and until then they are
     /// in their own.
     pub fn songs_in_order(&self, uri: &str, tracks: &[Track], sort: PlaylistSortSetting) -> Vec<usize> {
-        if sort.key == PlaylistSort::BestMix {
-            if let Some(order) = self.mixer.orders.get(uri).filter(|a| a.key == songs_key(tracks)).and_then(|a| a.order.clone()) {
-                return order;
-            }
-        }
-        playlist_sort_order(tracks, sort)
+        let best = self.mixer.orders.get(uri).filter(|a| sort.key == PlaylistSort::BestMix && a.key == songs_key(tracks)).and_then(|a| a.order.clone());
+        let mut order = best.unwrap_or_else(|| playlist_sort_order(tracks, sort));
+        self.visible_track_order(uri, tracks, &mut order);
+        order
     }
     /// Looks for the best order of the mixed lists that are open or play, once their tempos are there.
     fn want_order(&mut self) {
