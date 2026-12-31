@@ -41,6 +41,24 @@ const LED_PALETTES: [LedPalette; 6] = [
     LedPalette { name: "Ultra", stops: [0x9d4edd, 0xc77dff, 0x72efdd, 0x00e5ff] },
 ];
 
+#[derive(Clone, Copy)]
+struct BgColor {
+    name: &'static str,
+    top: u32,
+    bottom: u32,
+    accent: u32,
+}
+
+const BG_COLORS: [BgColor; 5] = [
+    BgColor { name: "Taupe", top: 0x2d2926, bottom: 0x1d1a19, accent: 0x4b433d },
+    BgColor { name: "Slate", top: 0x262e3a, bottom: 0x171c24, accent: 0x3f4e63 },
+    BgColor { name: "Obsidian", top: 0x1c1c1f, bottom: 0x111113, accent: 0x34343b },
+    BgColor { name: "Forest", top: 0x1f2b25, bottom: 0x131b17, accent: 0x344a3f },
+    BgColor { name: "Plum", top: 0x2d232c, bottom: 0x1b151a, accent: 0x4d3a4b },
+];
+
+const BG_SHAPES: [&str; 5] = ["None", "Glow", "Rings", "Grid", "Halo"];
+
 /// Signed distance to a capsule/segment from `(ax, ay)` to `(bx, by)` with radius `r`.
 #[inline]
 fn sd_capsule(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> f32 {
@@ -322,12 +340,12 @@ impl Desk {
         ui.painter().fill(card, 24., Color::hex(0x201d1c).alpha(0.98));
         ui.painter().stroke(card, 24., 1., Color::white(0.10));
 
-        // Header bar with Color Options button (not on the puck!)
+        // Header bar with unified Style settings button (not on the puck!)
         let head = rect(card.left() + 22., card.top() + 14., card.width() - 44., 36.);
         text(&mut ui, head, "Oxify Stem", 18., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 32., head.top() + 2., 32., 32.);
-        let color_btn_r = rect(close_r.left() - 104., head.top() + 2., 96., 32.);
-        if pill(&mut ui, "stem-colors", color_btn_r, "Colors", None, self.v.stem_palette_open) {
+        let style_btn_r = rect(close_r.left() - 104., head.top() + 2., 96., 32.);
+        if pill(&mut ui, "stem-style", style_btn_r, "Style", Some(Icon::Gear), self.v.stem_palette_open) {
             self.v.stem_palette_open = !self.v.stem_palette_open;
         }
         let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
@@ -372,8 +390,9 @@ impl Desk {
             }
         }
         let sep_err = sep.error.lock().unwrap().clone();
+        let sep_phase = sep.phase.lock().unwrap().clone();
         let model_badge = if sep_active {
-            format!("Separating AI stems… {sep_pct}%")
+            format!("{sep_phase} {sep_pct}%")
         } else if sep_ready {
             format!("{} · AI Stems Active", model_kind.label())
         } else if let Some(ref err) = sep_err {
@@ -386,8 +405,27 @@ impl Desk {
         text(&mut ui, sub_r, &format!("{track_label}  ·  {model_badge}"), 12., Weight::Regular, muted_color());
 
         let mut stage_top = sub_r.bottom() + 8.;
+        if sep_active {
+            let pbox = rect(head.left(), stage_top, head.width(), 34.);
+            ui.painter().fill(pbox, 10., Color::white(0.06));
+            let label = if sep_pct > 0 {
+                format!("{sep_phase}  {sep_pct}%")
+            } else {
+                sep_phase.clone()
+            };
+            text(&mut ui, rect(pbox.left() + 12., pbox.top() + 4., pbox.width() - 24., 16.), &label, 11.5, Weight::Semibold, WHITE);
+            let bar_r = rect(pbox.left() + 12., pbox.top() + 22., pbox.width() - 24., 6.);
+            ui.painter().fill(bar_r, 3., Color::white(0.14));
+            let frac = if sep_pct > 0 {
+                (sep_pct as f32 / 100.0).clamp(0.04, 1.0)
+            } else {
+                0.15
+            };
+            ui.painter().fill(rect(bar_r.left(), bar_r.top(), bar_r.width() * frac, bar_r.height()), 3., accent_color());
+            stage_top = pbox.bottom() + 8.;
+        }
         if self.v.stem_palette_open {
-            let picker = rect(head.left(), stage_top, head.width(), 72.);
+            let picker = rect(head.left(), stage_top, head.width(), 136.);
             ui.painter().fill(picker, 12., Color::white(0.06));
             // Row 1: Body finishes
             let mut bx = picker.left() + 10.;
@@ -413,6 +451,30 @@ impl Desk {
                 }
                 lx += w + 6.;
             }
+            // Row 3: Backdrop colors
+            let mut cx = picker.left() + 10.;
+            text(&mut ui, rect(cx, picker.top() + 72., 44., 22.), "Bg", 11.5, Weight::Semibold, muted_color());
+            cx += 46.;
+            for (i, c) in BG_COLORS.iter().enumerate() {
+                let w = 68.;
+                if pill(&mut ui, ("stem-bgc", i), rect(cx, picker.top() + 70., w, 26.), c.name, None, self.extra.stem_bg_color == i) {
+                    self.extra.stem_bg_color = i;
+                    self.save();
+                }
+                cx += w + 6.;
+            }
+            // Row 4: Backdrop shapes
+            let mut sx = picker.left() + 10.;
+            text(&mut ui, rect(sx, picker.top() + 104., 44., 22.), "Shape", 11.5, Weight::Semibold, muted_color());
+            sx += 46.;
+            for (i, name) in BG_SHAPES.iter().enumerate() {
+                let w = 68.;
+                if pill(&mut ui, ("stem-bgs", i), rect(sx, picker.top() + 102., w, 26.), name, None, self.extra.stem_bg_shape == i) {
+                    self.extra.stem_bg_shape = i;
+                    self.save();
+                }
+                sx += w + 6.;
+            }
             stage_top = picker.bottom() + 8.;
         } else if !any_model {
             let banner = rect(head.left(), stage_top, head.width(), 24.);
@@ -436,20 +498,61 @@ impl Desk {
             card.bottom() - 78. - stage_top,
         );
         let center_pt = stage.center();
-        let puck_r = (stage.width().min(stage.height()) * 0.43).clamp(132., 200.);
+        let puck_r = (stage.width().min(stage.height()) * 0.43).clamp(124., 200.);
 
+        let bg_c = BG_COLORS[self.extra.stem_bg_color % BG_COLORS.len()];
         ui.painter().gradient(
             stage,
             18.,
-            Color::hex(0x2d2926),
-            Color::hex(0x1d1a19),
+            Color::hex(bg_c.top),
+            Color::hex(bg_c.bottom),
             vec2(0., 1.),
         );
-        ui.painter().fill(
-            Rect::from_center_size(center_pt - vec2(0., puck_r * 0.08), Vec2::splat(puck_r * 2.50)),
-            puck_r * 1.25,
-            Color::hex(0x3f3935).alpha(0.38),
-        );
+        ui.in_rect("stem-bg-shape", stage, |ui| {
+            let accent = Color::hex(bg_c.accent);
+            match self.extra.stem_bg_shape % BG_SHAPES.len() {
+                1 => {
+                    // Centered soft radial glow behind the puck
+                    ui.painter().fill(
+                        Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.45)),
+                        puck_r * 1.225,
+                        accent.alpha(0.32),
+                    );
+                }
+                2 => {
+                    // Concentric sonic rings centered on the puck
+                    for mult in [2.25, 2.60, 2.95] {
+                        ui.painter().stroke(
+                            Rect::from_center_size(center_pt, Vec2::splat(puck_r * mult)),
+                            puck_r * mult * 0.5,
+                            1.2,
+                            accent.alpha(0.45),
+                        );
+                    }
+                }
+                3 => {
+                    // Subtle studio grid centered on the puck
+                    let step = 28.0;
+                    let mut x = center_pt.x - (center_pt.x - stage.left()).div_euclid(step) * step;
+                    while x < stage.right() {
+                        ui.painter().line(vec2(x, stage.top()), vec2(x, stage.bottom()), 1.0, accent.alpha(0.22));
+                        x += step;
+                    }
+                    let mut y = center_pt.y - (center_pt.y - stage.top()).div_euclid(step) * step;
+                    while y < stage.bottom() {
+                        ui.painter().line(vec2(stage.left(), y), vec2(stage.right(), y), 1.0, accent.alpha(0.22));
+                        y += step;
+                    }
+                }
+                4 => {
+                    // Soft rounded halo frame
+                    let halo = Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.38));
+                    ui.painter().fill(halo, 38., accent.alpha(0.24));
+                    ui.painter().stroke(halo, 38., 1.2, Color::white(0.08));
+                }
+                _ => {}
+            }
+        });
 
         let orbit = ui.ctx.interact(id.with("orbit"), stage, stage, layer, Sense::Drag);
         if orbit.held && !orbit.pressed {

@@ -828,6 +828,10 @@ pub struct Extras {
     pub stem_body: usize,
     #[serde(default)]
     pub stem_led: usize,
+    #[serde(default)]
+    pub stem_bg_color: usize,
+    #[serde(default)]
+    pub stem_bg_shape: usize,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
