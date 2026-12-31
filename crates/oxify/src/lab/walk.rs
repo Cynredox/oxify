@@ -8230,6 +8230,12 @@ async fn a_song_plays_at_another_tempo() {
         w.save(&format!("bpm-{tag}-0"));
         assert!(w.host.ctx.popup_open(Desk::tempo_menu_id()) && !w.host.ctx.popup_open(Desk::key_menu_id()));
         assert!(w.node(&MusicKey::camelot(&tempo.key).expect("a key").name()).is_none(), "no piano here");
+        // The tempo it was recorded at can be the one of all songs right away.
+        for target in [Some(own), None] {
+            w.click(tr("For all songs"));
+            w.wait().await;
+            assert_eq!((w.desk().extra.paces.all_bpm, bpm(&mut w)), (target, own));
+        }
         for _ in 0..5 {
             w.click(tr("A little faster"));
         }
@@ -8271,11 +8277,12 @@ async fn a_song_plays_at_another_tempo() {
         w.wait().await;
         w.click(tr("For all songs"));
         w.wait().await;
-        let pace = w.desk().extra.paces.all;
-        assert!(pace > 1.2 && w.desk().extra.paces.songs.is_empty());
+        let target = w.desk().extra.paces.all_bpm.expect("a BPM for all songs");
+        assert!(target > own * 1.2 && w.desk().extra.paces.songs.is_empty() && w.desk().extra.paces.all == 1.);
+        assert_eq!(bpm(&mut w), target);
         w.click(tr("Auto"));
         w.wait().await;
-        assert_eq!((w.desk().extra.paces.all, bpm(&mut w)), (1., own));
+        assert_eq!((w.desk().extra.paces.all_bpm, bpm(&mut w)), (None, own));
         w.click(tr("A little slower"));
         w.wait().await;
         assert_eq!((w.desk().extra.paces.all, bpm(&mut w), w.desk().extra.paces.songs.len()), (1., own - 1., 1));
@@ -8336,7 +8343,67 @@ async fn a_song_plays_at_another_tempo() {
         w.click(&format!("{} (1)", tr("Reset")));
         w.wait().await;
         assert!(w.desk().extra.paces.songs.is_empty());
+        // One BPM for all songs, and percent for all songs. The last one that was touched holds.
+        let slide = |w: &mut Walk, label: &str| {
+            let a = w.node(label).unwrap_or_else(|| panic!("{label}")).rect;
+            w.press(vec2(a.left() + a.width() * 0.6, a.center().y));
+        };
+        slide(&mut w, tr("BPM"));
+        w.wait().await;
+        w.save(&format!("bpm-{tag}-8-all-bpm"));
+        let target = w.desk().extra.paces.all_bpm.expect("a BPM for all songs");
+        assert_eq!(bpm(&mut w), target.clamp((tempo.bpm * 0.5).round(), (tempo.bpm * 1.5).round()));
+        assert_eq!(w.desk().audio.speed(), w.desk().extra.paces.of(&song.uri), "the player follows");
+        slide(&mut w, tr("Tempo of all songs"));
+        w.wait().await;
+        assert!(w.desk().extra.paces.all_bpm.is_none() && w.desk().extra.paces.all > 1.);
+        // Where the knob rests while there is none can be picked, too.
+        let a = w.node(tr("BPM")).expect("the slider").rect;
+        w.press(vec2(a.left() + a.width() * 0.45, a.center().y));
+        w.wait().await;
+        assert_eq!(w.desk().extra.paces.all_bpm, Some(120.));
     }
+}
+/// One BPM for all songs holds from the start of a song, whatever comes next in a long queue. The steps
+/// in the menu move that BPM, also from a song that cannot reach it.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
+async fn all_songs_are_brought_to_one_bpm() {
+    let mut w = Walk::playing(NORMAL).await;
+    w.desk().change_paces(|p| p.set_all_bpm(Some(100.)));
+    let tracks = fixture::all_tracks();
+    w.desk().start("Long".into(), "spotify:playlist:long".into(), &tracks, 0);
+    w.wait().await;
+    for n in [70, 74] {
+        assert_eq!(w.desk().audio.upcoming.len(), 64, "as many as are told");
+        let song = tracks[n].clone();
+        assert!(w.desk().tempo(&song.uri).is_none(), "too far down the list");
+        w.desk().player.send(PlayerCommand::PlayNext(song.clone()));
+        w.wait().await;
+        assert_eq!(w.desk().audio.upcoming[0].track.uri, song.uri);
+        let own = w.desk().tempo(&song.uri).expect("known before it begins").bpm;
+        w.desk().player.next();
+        w.wait().await;
+        assert_eq!(w.desk().audio.now_playing.as_ref().unwrap().uri, song.uri);
+        assert!((w.desk().audio.speed() * own - 100.).abs() < 0.1, "{own} at {}", w.desk().audio.speed());
+    }
+    let uri = w.desk().audio.now_playing.clone().unwrap().uri;
+    w.desk().mixer.tempos.get_mut(&uri).unwrap().bpm = 60.;
+    w.desk().extra.paces.bpms.insert(uri.clone(), 60.);
+    w.desk().change_paces(|p| p.set_all_bpm(Some(120.)));
+    w.wait().await;
+    w.click("90 BPM");
+    w.wait().await;
+    for (label, target) in [("A little slower", 119.), ("A little faster", 120.), ("A little faster", 121.)] {
+        w.click(tr(label));
+        w.wait().await;
+        assert_eq!(w.desk().extra.paces.all_bpm, Some(target), "{label}");
+    }
+    w.desk().change_paces(|p| p.set_all_bpm(Some(91.)));
+    w.wait().await;
+    w.click(tr("A little slower"));
+    w.wait().await;
+    assert_eq!(w.desk().extra.paces.all_bpm, Some(90.), "what the song shows already");
 }
 /// Music has no key on its player. The menu there leads to it.
 #[tokio::test(flavor = "multi_thread")]
@@ -8386,7 +8453,7 @@ async fn apple_key() {
         w.click(tr("Auto"));
         w.tap(Key::Escape);
         w.wait().await;
-        assert!(w.desk().extra.paces == Default::default(), "{tag}");
+        assert!(!w.desk().extra.paces.changes_all() && w.desk().extra.paces.songs.is_empty(), "{tag}");
     }
     w.desk().extra.appearance = Default::default();
 }
