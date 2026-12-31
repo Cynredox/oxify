@@ -26,6 +26,7 @@ impl Desk {
         if !self.v.stem_open {
             return;
         }
+        let before_stem = self.v.stem.clone();
         let s = ctx.screen;
         let id = Id::new("oxify-stem-modal");
         let layer = ctx.layer(id, Order::Modal);
@@ -74,10 +75,25 @@ impl Desk {
                 Color::hex(0xffb84d),
             );
         }
-        let model_badge = if stem_model::is_installed(&data_dir, model_kind) {
-            model_kind.label()
+        let sep = oxify_core::stem_infer::separation_status();
+        let sep_active = sep.active.load(std::sync::atomic::Ordering::Relaxed);
+        if sep_active {
+            ui.ctx.request_repaint();
+        }
+        let sep_pct = sep.progress_pct.load(std::sync::atomic::Ordering::Relaxed);
+        let sep_ready = self
+            .audio
+            .now_playing
+            .as_ref()
+            .is_some_and(|t| sep.ready_uri.lock().unwrap().as_deref() == Some(t.uri.as_str()));
+        let model_badge = if sep_active {
+            format!("Separating AI stems… {sep_pct}%")
+        } else if sep_ready {
+            format!("{} · AI Stems Active", model_kind.label())
+        } else if stem_model::is_installed(&data_dir, model_kind) {
+            model_kind.label().to_string()
         } else {
-            "Real-time 4-band (download HTDemucs in Settings)"
+            "Real-time 4-band (download HTDemucs in Settings)".to_string()
         };
         text(&mut ui, sub_r, &format!("{track_label}  ·  {model_badge}"), 12., Weight::Regular, muted_color());
 
@@ -229,6 +245,9 @@ impl Desk {
 
         if pill(&mut ui, "stem-reset", rect(bx, bar.top(), btn_w, 36.), "Reset", None, false) {
             self.v.stem.reset();
+        }
+        if self.v.stem != before_stem {
+            self.player.send(PlayerCommand::SetStem(self.v.stem.clone()));
         }
     }
 }

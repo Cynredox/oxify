@@ -517,6 +517,7 @@ enum Do {
     /// Show only the songs that are liked, or all of them again.
     Loved(bool),
     SongOptions,
+    Stem,
     Key,
     Tempo,
     Shuffle,
@@ -1471,6 +1472,7 @@ impl Desk {
                 if self.audio.now_playing.as_ref().is_some_and(|t| t.narration.is_none()) {
                     list.push(Entry::new(Icon::Music, tr("Song options"), Do::SongOptions))
                 }
+                list.push(Entry::switch(Icon::Stem, "Oxify Stem", self.v.stem_open, Do::Stem));
                 if let Some(t) = self.movable() {
                     let shift = self.extra.transpose.of(&t.uri);
                     let entry = Entry::new(Icon::Piano, tr("Key"), Do::Key);
@@ -2371,6 +2373,9 @@ impl Desk {
                     if let Some(t) = self.audio.now_playing.clone() {
                         self.popup_from(ctx, Menu::track(t, None), self.v.menu_anchor)
                     }
+                }
+                Do::Stem => {
+                    self.v.stem_open = !self.v.stem_open;
                 }
                 Do::Key => {
                     self.v.key_menu = transpose::SongMenu::from_more(self.v.more);
