@@ -14,6 +14,7 @@ pub use transpose::{Transpose, MAX_TRANSPOSE};
 
 use loader::{Load, Loaded, Loader};
 use oxify_audio::{DecodedAudio, Player as AudioOutput, StreamDecoder};
+pub use oxify_audio::stem;
 pub use oxify_audio::{EQ_BANDS, EQ_FREQUENCIES, EQ_MAX_DB};
 pub use oxify_audio::{Blend, Curve, CurvePoint, EqBlend, FilterBlend, VolumeBlend};
 pub use oxify_audio::{eq::{EqConfig, EqEffect, EqShared, BASIC, PRO_FREQ}, Spectrum};

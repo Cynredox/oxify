@@ -617,6 +617,7 @@ impl Desk {
             self.updater.show(ctx, self.extra.reduce);
             if css::apple() && !self.extra.apple_stats_hint_seen && !self.v.rendering_old {
                 self.apple_stats_hint(ctx);
+                self.stem_modal(ctx);
             }
         }
         self.dj_dismiss(ctx);

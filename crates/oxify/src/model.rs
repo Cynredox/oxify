@@ -822,6 +822,8 @@ pub struct Extras {
     pub no_local_history: bool,
     #[serde(default)]
     pub apple_stats_hint_seen: bool,
+    #[serde(default)]
+    pub stem_model: usize,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
@@ -1218,6 +1220,11 @@ pub struct View {
     /// The pane that was closed is gone in the next frame, without its motion.
     pub pane_at_once: bool,
     pub expanded: bool,
+    pub stem_open: bool,
+    pub stem: oxify_player::stem::StemState,
+    pub stem_tilt: Vec2,
+    pub stem_downloading: bool,
+    pub stem_status: Option<String>,
     pub seek: Option<f32>,
     pub menu: Option<menus::Menu>,
     pub menu_pos: Vec2,

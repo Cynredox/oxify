@@ -31,6 +31,7 @@ mod media;
 mod mini;
 mod mixer;
 mod mix_ui;
+mod stem_ui;
 mod model;
 pub(crate) mod big_layout;
 mod stage;

@@ -13,6 +13,7 @@ pub mod playback;
 mod pulse;
 mod spectrum;
 mod speech;
+pub mod stem;
 pub mod text;
 pub use spectrum::Spectrum;
 
