@@ -824,6 +824,10 @@ pub struct Extras {
     pub apple_stats_hint_seen: bool,
     #[serde(default)]
     pub stem_model: usize,
+    #[serde(default)]
+    pub stem_body: usize,
+    #[serde(default)]
+    pub stem_led: usize,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
@@ -1223,6 +1227,11 @@ pub struct View {
     pub stem_open: bool,
     pub stem: oxify_player::stem::StemState,
     pub stem_tilt: Vec2,
+    pub stem_tilt_vel: Vec2,
+    pub stem_last_tilt: Vec2,
+    pub stem_last_style: (usize, usize),
+    pub stem_palette_open: bool,
+    pub stem_tex: Option<ImageId>,
     pub stem_downloading: bool,
     pub stem_status: Option<String>,
     pub seek: Option<f32>,

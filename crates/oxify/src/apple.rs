@@ -957,7 +957,6 @@ impl Desk {
         self.recent_searches(ctx);
         self.library_menu(ctx);
         self.more_menu(ctx, f32::MAX);
-        self.stem_modal(ctx);
         self.key_menu(ctx);
         self.tempo_menu(ctx);
         self.leave_mix(ctx)
