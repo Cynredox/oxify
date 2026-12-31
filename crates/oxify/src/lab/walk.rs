@@ -4,7 +4,7 @@
 //! a control that loses its name fails them.
 use super::*;
 use crate::menus::Menu;
-use oxify_player::{EqBlend, FilterBlend, VolumeBlend};
+use oxify_player::{EqBlend, FilterBlend, UpcomingSource, VolumeBlend};
 use fixture::{BAD_EMPTY, BAD_ENDLESS, BAD_FIELDS, BAD_HUGE, BAD_OFFLINE};
 use rust_glass::{accessibility::{Node, Role}, headless::Headless, input::{Event as E, Modifiers}};
 
@@ -8067,6 +8067,40 @@ async fn a_song_goes_into_another_key() {
         w.save(&format!("key-{tag}-5"));
     }
 }
+/// A song that was added to the queue leaves it through its menu, even after it moved up below the open menu.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn remove_from_queue() {
+    fn queued(w: &mut Walk) -> Vec<String> {
+        w.desk().audio.upcoming.iter().filter(|i| matches!(i.source, UpcomingSource::UserQueue(_))).map(|i| i.track.uri.clone()).collect()
+    }
+    for (skin, name) in Skin::ALL {
+        let mut w = Walk::playing((1340, 844)).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.desk().flip(Pane::Queue);
+        let songs: Vec<Track> = w.desk().audio.upcoming.iter().take(3).map(|i| i.track.clone()).collect();
+        for t in &songs {
+            w.desk().player.add_to_queue(t.clone());
+        }
+        w.wait().await;
+        let [a, b, c] = [0, 1, 2].map(|n| songs[n].uri.clone());
+        assert_eq!(queued(&mut w), [a.clone(), b.clone(), c.clone()], "{name}");
+        let row = w.desk().v.right_targets.iter().find_map(|(r, m)| matches!(m, Menu::Queued(t, _) if t.uri == b).then_some(*r));
+        w.right_press(row.unwrap_or_else(|| panic!("{name}: no row")).center());
+        w.wait().await;
+        w.save(&format!("remove-from-queue-{}", name.replace(' ', "-").to_lowercase()));
+        w.desk().player.remove_upcoming(0, a);
+        w.wait().await;
+        w.click("Remove from queue");
+        w.wait().await;
+        assert_eq!(queued(&mut w), [c], "{name}");
+        // Songs of the album itself are not in the queue of the user.
+        let row = w.desk().v.right_targets.iter().rev().find_map(|(r, m)| matches!(m, Menu::Song(..)).then_some(*r));
+        w.right_press(row.expect("a song of the album").center());
+        w.wait().await;
+        assert!(w.find("Add to queue").is_some() && w.find("Remove from queue").is_none(), "{name}");
+    }
+}
 /// No two entries of a menu look the same, apart from those that take something away.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs RUSTIFY_FIXTURE and a GPU"]
@@ -8084,6 +8118,7 @@ async fn every_entry_of_a_menu_has_a_symbol_of_its_own() {
         ("create", Menu::Create),
         ("song", Menu::Song(Box::new(song.clone()), None)),
         ("song-in-list", Menu::Song(Box::new(song.clone()), Some(("spotify:playlist:m_road".into(), id)))),
+        ("song-queued", Menu::queued(song.clone(), 0)),
         ("song-short", Menu::Short(Box::new(song), None)),
         ("artist", Menu::Artist { uri: artist.uri.clone(), name: artist.name.clone() }),
         ("controls", Menu::Controls),

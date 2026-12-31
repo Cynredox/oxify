@@ -1157,6 +1157,7 @@ impl Desk {
         clear: bool,
     ) {
         let flat = css::spotify();
+        let user_queue = id == "queue-user";
         if flat {
             let b = sidebar::side_title(ui, label, 52.);
             let more = tr("Clear");
@@ -1284,17 +1285,16 @@ impl Desk {
         for (entry, r) in entries.iter().zip(responses.iter()) {
             let t = &entry.item.track;
             let clicked = r.clicked() && (still || !r.released);
+            let menu = if user_queue { Menu::queued(t.clone(), entry.snapshot) } else { Menu::track(t.clone(), None) };
             if r.rect.intersects(&ui.clip) {
-                self.v
-                    .right_targets
-                    .push((r.rect, Menu::track(t.clone(), None)));
+                self.v.right_targets.push((r.rect, menu.clone()));
             }
-            let menu = flat && clicked && sidebar::pressed_menu(ui, r.rect);
+            let more = flat && clicked && sidebar::pressed_menu(ui, r.rect);
             // The keyboard and screen readers play at once.
             let on_cover = !r.released || ui.ctx.input.pointer.is_some_and(|p| queue_cover(r.rect).contains(p));
             if picks && clicked && !r.double_clicked && !on_cover {
                 self.v.apple.line = Some((id.into(), entry.key.clone(), entry.snapshot))
-            } else if (clicked || picks && r.double_clicked) && !menu {
+            } else if (clicked || picks && r.double_clicked) && !more {
                 if self.remote_target().is_some() {
                     ui.ctx.toast(
                         Some(Icon::Info),
@@ -1304,8 +1304,8 @@ impl Desk {
                     self.player.play_upcoming(entry.snapshot)
                 }
             }
-            if r.secondary_clicked || menu {
-                self.popup(ui.ctx, Menu::track(t.clone(), None))
+            if r.secondary_clicked || more {
+                self.popup(ui.ctx, menu)
             }
         }
     }
