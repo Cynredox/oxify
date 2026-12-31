@@ -607,6 +607,7 @@ impl Desk {
         self.cover_view(ctx);
         self.credits_modal(ctx);
         self.artist_modal(ctx);
+        self.stem_modal(ctx);
         self.mix_dialog(ctx);
         if show_news {
             if self.news.as_mut().is_some_and(|news| news.show(ctx)) {
@@ -617,7 +618,6 @@ impl Desk {
             self.updater.show(ctx, self.extra.reduce);
             if css::apple() && !self.extra.apple_stats_hint_seen && !self.v.rendering_old {
                 self.apple_stats_hint(ctx);
-                self.stem_modal(ctx);
             }
         }
         self.dj_dismiss(ctx);

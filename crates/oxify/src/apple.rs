@@ -957,6 +957,7 @@ impl Desk {
         self.recent_searches(ctx);
         self.library_menu(ctx);
         self.more_menu(ctx, f32::MAX);
+        self.stem_modal(ctx);
         self.key_menu(ctx);
         self.tempo_menu(ctx);
         self.leave_mix(ctx)
@@ -2019,9 +2020,6 @@ impl Desk {
         if loud < 0.5 {
             let opacity = ui.opacity;
             ui.opacity = opacity * (1. - loud * 2.);
-            if icon(ui, "apple-stem", Rect::from_center_size(vec2(a.right() - 177., mid), Vec2::splat(32.)), Icon::Wave, "Oxify Stem", self.v.stem_open) {
-                self.v.stem_open = !self.v.stem_open;
-            }
             for (n, z, i, label, pane) in [(139., 22., Icon::Quote, "Lyrics", Pane::Lyrics), (101., 21., Icon::ListBullet, "Queue", Pane::Queue), (63., 20., Icon::Speaker, "Connect", Pane::Connect)] {
                 if glyph(ui, label, at(w - n), z, i, tr(label), 0.92, self.v.pane == pane).clicked() {
                     self.flip(pane)
