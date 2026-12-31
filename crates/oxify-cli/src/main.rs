@@ -313,7 +313,8 @@ async fn main() {
             let uri = args.get(1).map(String::as_str).unwrap_or_else(|| usage());
             let result: Result<(), oxify_core::SpotifyError> = async {
                 let mut l = oxify_core::lyrics::Lyrics::default();
-                oxify_core::lyrics::load_lyrics(&api, uri, |found| l = found).await?;
+                let providers = oxify_core::lyrics::default_lyrics_providers();
+                oxify_core::lyrics::load_lyrics(&api, uri, &providers, |found| l = found).await?;
                 println!(
                     "lyrics: sync_type={} lines={} from={:?} provider={:?} language={:?} rtl={}",
                     l.sync_type,

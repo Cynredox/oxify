@@ -1,4 +1,4 @@
-use super::quality::{rank, Quality, Source};
+use super::quality::{Quality, Source};
 use super::song::Song;
 use super::word_times::fit_to_release;
 use super::{amll, load_lrclib, load_spotify, lrc_red, lyrics_plus, Lyrics};
