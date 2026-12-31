@@ -1432,6 +1432,7 @@ impl Player {
                 sh.finished.store(true, Ordering::Relaxed);
             }
             drop(mix);
+            let mut frame_pos = position.saturating_sub((count / out_ch) as u64);
             for frame in output[..count].chunks_exact_mut(out_ch) {
                 fade = if playing_now {
                     (fade + fade_step).min(target)
@@ -1440,7 +1441,9 @@ impl Player {
                 };
                 level += (volume - level).clamp(-fade_step, fade_step);
                 fx.frame(frame, level * fade);
+                crate::stem::StemShared::global().set_position_frame(frame_pos);
                 stem_rt.frame(frame);
+                frame_pos += 1;
                 if std::mem::take(&mut join) {
                     splice.join(frame);
                 }

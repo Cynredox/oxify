@@ -1235,6 +1235,7 @@ pub struct View {
     pub stem_last_tilt: Vec2,
     pub stem_last_style: (usize, usize),
     pub stem_palette_open: bool,
+    pub stem_sep_requested: Option<(String, usize)>,
     pub stem_tex: Option<ImageId>,
     pub stem_downloading: bool,
     pub stem_status: Option<String>,

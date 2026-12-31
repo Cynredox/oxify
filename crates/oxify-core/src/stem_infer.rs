@@ -75,18 +75,12 @@ fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
     out
 }
 
-/// Initializes ONNX Runtime dynamically from `<data_dir>/models` or system PATH.
+/// Initializes ONNX Runtime dynamically from `<data_dir>/models` (auto-downloading if missing) or system PATH.
 fn init_ort(data_dir: &Path) -> Result<&'static ort::environment::Environment, String> {
     static INIT: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
     let res = INIT.get_or_init(|| {
-        #[cfg(target_os = "windows")]
-        let lib_name = "onnxruntime.dll";
-        #[cfg(target_os = "macos")]
-        let lib_name = "libonnxruntime.dylib";
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let lib_name = "libonnxruntime.so";
-
-        let local = stem_model::models_dir(data_dir).join(lib_name);
+        let lib_name = stem_model::runtime_filename();
+        let local = stem_model::ensure_runtime(data_dir).unwrap_or_else(|_| stem_model::models_dir(data_dir).join(lib_name));
         if local.is_file() {
             return ort::init_from(&local)
                 .map_err(|e| format!("Failed to load {}: {e}", local.display()))?
@@ -101,6 +95,25 @@ fn init_ort(data_dir: &Path) -> Result<&'static ort::environment::Environment, S
     res.as_ref().map_err(Clone::clone)
 }
 
+/// Linearly resamples a channel from `src_rate` to `dst_rate`.
+fn resample_chan(src: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
+    if src_rate == dst_rate || src_rate == 0 || src.is_empty() {
+        return src.to_vec();
+    }
+    let ratio = src_rate as f64 / dst_rate as f64;
+    let out_len = ((src.len() as f64) / ratio).round().max(1.0) as usize;
+    let mut out = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let pos = i as f64 * ratio;
+        let idx = pos.floor() as usize;
+        let frac = (pos - idx as f64) as f32;
+        let a = src[idx.min(src.len() - 1)];
+        let b = src[(idx + 1).min(src.len() - 1)];
+        out.push(a + (b - a) * frac);
+    }
+    out
+}
+
 /// Separates interleaved stereo `pcm` (at `sample_rate`) into 4 neural stems using the selected ONNX model.
 pub fn separate_pcm(
     data_dir: &Path,
@@ -110,106 +123,122 @@ pub fn separate_pcm(
     channels: usize,
     sample_rate: u32,
 ) -> Result<SeparatedStems, String> {
-    let model_file = stem_model::model_path(data_dir, kind);
-    if !model_file.is_file() {
-        return Err(format!("Model not found: {}", model_file.display()));
-    }
-    let env = init_ort(data_dir)?;
-
-    let mut session = ort::session::Session::builder(env)
-        .map_err(|e| e.to_string())?
-        .commit_from_file(&model_file)
-        .map_err(|e| format!("Failed to load {}: {e}", kind.filename()))?;
-
-    let ch = channels.max(1);
-    let total_frames = pcm.len() / ch;
-    let mut left = Vec::with_capacity(total_frames);
-    let mut right = Vec::with_capacity(total_frames);
-    for i in 0..total_frames {
-        left.push(pcm[i * ch]);
-        right.push(if ch >= 2 { pcm[i * ch + 1] } else { pcm[i * ch] });
-    }
-
-    let mut out_stems: [Vec<f32>; 4] = [
-        vec![0.0; total_frames * 2],
-        vec![0.0; total_frames * 2],
-        vec![0.0; total_frames * 2],
-        vec![0.0; total_frames * 2],
-    ];
-
-    let two_inputs = session.inputs().len() >= 2;
-    let num_chunks = total_frames.div_ceil(CHUNK_SAMPLES).max(1);
     let status = separation_status();
+    if status.active.swap(true, Ordering::Relaxed) {
+        return Err("Separation already in progress".into());
+    }
+    status.progress_pct.store(0, Ordering::Relaxed);
+    *status.error.lock().unwrap() = None;
 
-    for c_idx in 0..num_chunks {
-        let start = c_idx * CHUNK_SAMPLES;
-        let end = (start + CHUNK_SAMPLES).min(total_frames);
-        let valid = end - start;
+    let res = (|| -> Result<SeparatedStems, String> {
+        let model_file = stem_model::model_path(data_dir, kind);
+        if !model_file.is_file() {
+            return Err(format!("Model not found: {}", model_file.display()));
+        }
+        let env = init_ort(data_dir)?;
 
-        let mut seg_l = vec![0.0f32; CHUNK_SAMPLES];
-        let mut seg_r = vec![0.0f32; CHUNK_SAMPLES];
-        seg_l[..valid].copy_from_slice(&left[start..end]);
-        seg_r[..valid].copy_from_slice(&right[start..end]);
+        let mut session = ort::session::Session::builder(env)
+            .map_err(|e| e.to_string())?
+            .commit_from_file(&model_file)
+            .map_err(|e| format!("Failed to load {}: {e}", kind.filename()))?;
 
-        let mut wav = Array2::<f32>::zeros((2, CHUNK_SAMPLES));
-        wav.row_mut(0).assign(&ndarray::ArrayView1::from(&seg_l));
-        wav.row_mut(1).assign(&ndarray::ArrayView1::from(&seg_r));
-        let wav_3d = wav.insert_axis(ndarray::Axis(0)).into_dyn();
-        let wav_val = ort::value::Tensor::from_array(wav_3d).map_err(|e| e.to_string())?;
+        let ch = channels.max(1);
+        let raw_frames = pcm.len() / ch;
+        let mut raw_l = Vec::with_capacity(raw_frames);
+        let mut raw_r = Vec::with_capacity(raw_frames);
+        for i in 0..raw_frames {
+            raw_l.push(pcm[i * ch]);
+            raw_r.push(if ch >= 2 { pcm[i * ch + 1] } else { pcm[i * ch] });
+        }
+        let left = resample_chan(&raw_l, sample_rate, SAMPLE_RATE as u32);
+        let right = resample_chan(&raw_r, sample_rate, SAMPLE_RATE as u32);
+        let total_frames = left.len();
 
-        let outputs = if two_inputs {
-            let spec = stft_htdemucs(&[seg_l, seg_r]).insert_axis(ndarray::Axis(0)).into_dyn();
-            let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
-            session
-                .run(ort::inputs![wav_val, spec_val])
-                .map_err(|e| e.to_string())?
-        } else {
-            session
-                .run(ort::inputs![wav_val])
-                .map_err(|e| e.to_string())?
-        };
+        let mut out_stems: [Vec<f32>; 4] = [
+            vec![0.0; total_frames * 2],
+            vec![0.0; total_frames * 2],
+            vec![0.0; total_frames * 2],
+            vec![0.0; total_frames * 2],
+        ];
 
-        let (_, data) = outputs[0]
-            .try_extract_tensor::<f32>()
-            .map_err(|e| e.to_string())?;
-        let shape = outputs[0].shape();
-        // Expected shape: [1, S, 2, CHUNK_SAMPLES] where Demucs order is [drums, bass, other, vocals, (guitar, piano)]
-        let s_count = shape.get(1).copied().unwrap_or(4) as usize;
-        let stride_s = 2 * CHUNK_SAMPLES;
-        // Map Demucs indices -> Oxify StemKind [Vocals=0, Drums=1, Bass=2, Other=3]
-        let map_stem = |demucs_idx: usize| -> usize {
-            match demucs_idx {
-                0 => 1, // Drums
-                1 => 2, // Bass
-                2 => 3, // Other
-                3 => 0, // Vocals
-                _ => 3, // 6-stem Guitar/Piano -> Other
+        let two_inputs = session.inputs().len() >= 2;
+        let num_chunks = total_frames.div_ceil(CHUNK_SAMPLES).max(1);
+
+        for c_idx in 0..num_chunks {
+            let start = c_idx * CHUNK_SAMPLES;
+            let end = (start + CHUNK_SAMPLES).min(total_frames);
+            let valid = end - start;
+
+            let mut seg_l = vec![0.0f32; CHUNK_SAMPLES];
+            let mut seg_r = vec![0.0f32; CHUNK_SAMPLES];
+            seg_l[..valid].copy_from_slice(&left[start..end]);
+            seg_r[..valid].copy_from_slice(&right[start..end]);
+
+            let mut wav = Array2::<f32>::zeros((2, CHUNK_SAMPLES));
+            wav.row_mut(0).assign(&ndarray::ArrayView1::from(&seg_l));
+            wav.row_mut(1).assign(&ndarray::ArrayView1::from(&seg_r));
+            let wav_3d = wav.insert_axis(ndarray::Axis(0)).into_dyn();
+            let wav_val = ort::value::Tensor::from_array(wav_3d).map_err(|e| e.to_string())?;
+
+            let outputs = if two_inputs {
+                let spec = stft_htdemucs(&[seg_l, seg_r]).insert_axis(ndarray::Axis(0)).into_dyn();
+                let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
+                session
+                    .run(ort::inputs![wav_val, spec_val])
+                    .map_err(|e| e.to_string())?
+            } else {
+                session
+                    .run(ort::inputs![wav_val])
+                    .map_err(|e| e.to_string())?
+            };
+
+            let (_, data) = outputs[0]
+                .try_extract_tensor::<f32>()
+                .map_err(|e| e.to_string())?;
+            let shape = outputs[0].shape();
+            // Expected shape: [1, S, 2, CHUNK_SAMPLES] where Demucs order is [drums, bass, other, vocals, (guitar, piano)]
+            let s_count = shape.get(1).copied().unwrap_or(4) as usize;
+            let stride_s = 2 * CHUNK_SAMPLES;
+            let map_stem = |demucs_idx: usize| -> usize {
+                match demucs_idx {
+                    0 => 1, // Drums
+                    1 => 2, // Bass
+                    2 => 3, // Other / Samples
+                    3 => 0, // Vocals
+                    _ => 3, // 6-stem Guitar/Piano -> Samples
+                }
+            };
+
+            for s in 0..s_count {
+                let dst_stem = map_stem(s);
+                let base = s * stride_s;
+                if base + stride_s > data.len() {
+                    continue;
+                }
+                for i in 0..valid {
+                    let dst = (start + i) * 2;
+                    out_stems[dst_stem][dst] += data[base + i];
+                    out_stems[dst_stem][dst + 1] += data[base + CHUNK_SAMPLES + i];
+                }
             }
-        };
 
-        for s in 0..s_count {
-            let dst_stem = map_stem(s);
-            let base = s * stride_s;
-            if base + stride_s > data.len() {
-                continue;
-            }
-            for i in 0..valid {
-                let dst = (start + i) * 2;
-                out_stems[dst_stem][dst] += data[base + i];
-                out_stems[dst_stem][dst + 1] += data[base + CHUNK_SAMPLES + i];
-            }
+            let pct = (((c_idx + 1) * 100) / num_chunks).min(100) as u8;
+            status.progress_pct.store(pct, Ordering::Relaxed);
         }
 
-        let pct = (((c_idx + 1) * 100) / num_chunks).min(100) as u8;
-        status.progress_pct.store(pct, Ordering::Relaxed);
-    }
+        let result = SeparatedStems {
+            track_uri: track_uri.to_string(),
+            sample_rate: SAMPLE_RATE as u32,
+            stems: out_stems,
+        };
+        StemShared::global().set_separated(Some(result.clone()));
+        *status.ready_uri.lock().unwrap() = Some(track_uri.to_string());
+        Ok(result)
+    })();
 
-    let result = SeparatedStems {
-        track_uri: track_uri.to_string(),
-        sample_rate: if sample_rate > 0 { sample_rate } else { SAMPLE_RATE as u32 },
-        stems: out_stems,
-    };
-    StemShared::global().set_separated(Some(result.clone()));
-    *status.ready_uri.lock().unwrap() = Some(track_uri.to_string());
-    Ok(result)
+    if let Err(ref err) = res {
+        *status.error.lock().unwrap() = Some(err.clone());
+    }
+    status.active.store(false, Ordering::Relaxed);
+    res
 }

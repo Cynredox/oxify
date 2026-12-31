@@ -358,11 +358,27 @@ impl Desk {
             .now_playing
             .as_ref()
             .is_some_and(|t| sep.ready_uri.lock().unwrap().as_deref() == Some(t.uri.as_str()));
+        let model_installed = stem_model::is_installed(&data_dir, model_kind);
+        if model_installed && !sep_active && !sep_ready {
+            if let Some(t) = self.audio.now_playing.as_ref() {
+                let key = (t.uri.clone(), self.extra.stem_model);
+                if self.v.stem_sep_requested.as_ref() != Some(&key) {
+                    self.v.stem_sep_requested = Some(key);
+                    self.player.send(PlayerCommand::SeparateStems {
+                        data_dir: data_dir.clone(),
+                        model_idx: self.extra.stem_model,
+                    });
+                }
+            }
+        }
+        let sep_err = sep.error.lock().unwrap().clone();
         let model_badge = if sep_active {
             format!("Separating AI stems… {sep_pct}%")
         } else if sep_ready {
             format!("{} · AI Stems Active", model_kind.label())
-        } else if stem_model::is_installed(&data_dir, model_kind) {
+        } else if let Some(ref err) = sep_err {
+            format!("AI Stems: {err}")
+        } else if model_installed {
             model_kind.label().to_string()
         } else {
             "Real-time 4-band (download HTDemucs in Settings)".to_string()

@@ -297,6 +297,10 @@ pub enum PlayerCommand {
         gains: [f32; EQ_BANDS],
     },
     SetStem(stem::StemState),
+    SeparateStems {
+        data_dir: std::path::PathBuf,
+        model_idx: usize,
+    },
     /// Plays all songs equally loud, or as they are.
     Normalize(Option<VolumeLevel>),
     /// Plays songs in other keys from here on.
@@ -1793,6 +1797,12 @@ impl Engine {
     }
 
     fn publish(&self) {
+        let now_uri = self.state.now_playing.as_ref().map(|t| t.uri.as_str());
+        if let Some(sep) = stem::StemShared::global().separated() {
+            if Some(sep.track_uri.as_str()) != now_uri {
+                stem::StemShared::global().set_separated(None);
+            }
+        }
         let song_pace = self.state.now_playing.as_ref().map_or(1., |t| self.paces.pace(t));
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         let old = std::mem::replace(&mut *g, Arc::new(PlayerState { song_pace, ..self.state.clone() }));
@@ -2609,6 +2619,50 @@ impl Engine {
                     self.refresh_duration();
                     self.publish();
                 }
+            }
+            PlayerCommand::SeparateStems { data_dir, model_idx } => {
+                let status = oxify_core::stem_infer::separation_status();
+                if status.active.load(std::sync::atomic::Ordering::Relaxed) {
+                    return false;
+                }
+                let Some(uri) = self.state.now_playing.as_ref().map(|t| t.uri.clone()) else {
+                    return false;
+                };
+                let kind = oxify_core::stem_model::StemModelKind::from_index(model_idx);
+                let local_path = oxify_core::local_files::path_for_uri(&uri);
+                let cached_file = self
+                    .cache
+                    .open(&uri)
+                    .or_else(|| known_relink(&uri).and_then(|r| self.cache.open(&r)))
+                    .map(|(_, f)| f);
+                std::thread::spawn(move || {
+                    use std::io::Read;
+                    let decoded = if let Some(path) = local_path {
+                        oxify_audio::decode_file(&path)
+                    } else if let Some(mut file) = cached_file {
+                        let mut bytes = Vec::new();
+                        file.read_to_end(&mut bytes)
+                            .map_err(|e| e.to_string())
+                            .and_then(|_| oxify_audio::decode_audio(&bytes))
+                    } else {
+                        Err("Track is still buffering — retry once cached".to_string())
+                    };
+                    match decoded {
+                        Ok(d) => {
+                            let _ = oxify_core::stem_infer::separate_pcm(
+                                &data_dir,
+                                kind,
+                                &uri,
+                                &d.samples,
+                                d.channels as usize,
+                                d.sample_rate,
+                            );
+                        }
+                        Err(e) => {
+                            *status.error.lock().unwrap() = Some(e);
+                        }
+                    }
+                });
             }
             PlayerCommand::Normalize(level) => {
                 self.normalize = level;
