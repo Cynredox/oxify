@@ -77,6 +77,55 @@ fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
     out
 }
 
+/// Computes inverse STFT (overlap-add) from `[4, 2048, frames]` (L_re, L_im, R_re, R_im) into stereo `[L, R]` of length `len`.
+fn istft_htdemucs(spec: &[f32], frames: usize, len: usize) -> [Vec<f32>; 2] {
+    let pad = N_FFT / 2;
+    let mut planner = FftPlanner::<f32>::new();
+    let ifft = planner.plan_fft_inverse(N_FFT);
+    let hann: Vec<f32> = (0..N_FFT)
+        .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / N_FFT as f32).cos()))
+        .collect();
+    let scale = 1.0 / (N_FFT as f32).sqrt();
+    let mut out = [vec![0.0f32; len], vec![0.0f32; len]];
+    let mut win_sum = vec![0.0f32; len];
+    let mut buf = vec![Complex32::ZERO; N_FFT];
+    let plane_stride = FREQ_BINS * frames;
+
+    for ch in 0..2 {
+        win_sum.fill(0.0);
+        for f in 0..frames {
+            buf.fill(Complex32::ZERO);
+            let re_base = (ch * 2) * plane_stride;
+            let im_base = (ch * 2 + 1) * plane_stride;
+            for b in 0..FREQ_BINS {
+                let off = b * frames + f;
+                let c = Complex32::new(spec[re_base + off], spec[im_base + off]);
+                buf[b] = c;
+                if b > 0 && b < FREQ_BINS {
+                    buf[N_FFT - b] = c.conj();
+                }
+            }
+            ifft.process(&mut buf);
+            let center = f * HOP_LEN;
+            for i in 0..N_FFT {
+                let idx = center + i;
+                if idx >= pad && idx - pad < len {
+                    let dst = idx - pad;
+                    let w = hann[i];
+                    out[ch][dst] += buf[i].re * scale * w;
+                    win_sum[dst] += w * w;
+                }
+            }
+        }
+        for i in 0..len {
+            if win_sum[i] > 1e-6 {
+                out[ch][i] /= win_sum[i];
+            }
+        }
+    }
+    out
+}
+
 /// Initializes ONNX Runtime dynamically from `<data_dir>/models` (auto-downloading if missing) or system PATH.
 fn init_ort(data_dir: &Path) -> Result<&'static ort::environment::Environment, String> {
     static INIT: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
@@ -197,13 +246,6 @@ pub fn separate_pcm(
                     .map_err(|e| e.to_string())?
             };
 
-            let (_, data) = outputs[0]
-                .try_extract_tensor::<f32>()
-                .map_err(|e| e.to_string())?;
-            let shape = outputs[0].shape();
-            // Expected shape: [1, S, 2, CHUNK_SAMPLES] where Demucs order is [drums, bass, other, vocals, (guitar, piano)]
-            let s_count = shape.get(1).copied().unwrap_or(4) as usize;
-            let stride_s = 2 * CHUNK_SAMPLES;
             let map_stem = |demucs_idx: usize| -> usize {
                 match demucs_idx {
                     0 => 1, // Drums
@@ -214,16 +256,46 @@ pub fn separate_pcm(
                 }
             };
 
-            for s in 0..s_count {
-                let dst_stem = map_stem(s);
-                let base = s * stride_s;
-                if base + stride_s > data.len() {
+            // HTDemucs ONNX models may output a 4D time-domain tensor [1, S, 2, CHUNK_SAMPLES]
+            // and/or a 5D frequency-domain tensor [1, S, 4, FREQ_BINS, frames] that must be ISTFT'd and summed.
+            for out_idx in 0..outputs.len() {
+                let shape = outputs[out_idx].shape().to_vec();
+                let Ok((_, data)) = outputs[out_idx].try_extract_tensor::<f32>() else {
                     continue;
-                }
-                for i in 0..valid {
-                    let dst = (start + i) * 2;
-                    out_stems[dst_stem][dst] += data[base + i];
-                    out_stems[dst_stem][dst + 1] += data[base + CHUNK_SAMPLES + i];
+                };
+                if shape.len() == 4 && shape.get(2).copied() == Some(2) {
+                    let s_count = shape[1] as usize;
+                    let t_len = shape[3] as usize;
+                    let stride_s = 2 * t_len;
+                    for s in 0..s_count {
+                        let dst_stem = map_stem(s);
+                        let base = s * stride_s;
+                        if base + stride_s > data.len() {
+                            continue;
+                        }
+                        for i in 0..valid.min(t_len) {
+                            let dst = (start + i) * 2;
+                            out_stems[dst_stem][dst] += data[base + i];
+                            out_stems[dst_stem][dst + 1] += data[base + t_len + i];
+                        }
+                    }
+                } else if shape.len() == 5 && shape.get(2).copied() == Some(4) && shape.get(3).copied() == Some(FREQ_BINS as i64) {
+                    let s_count = shape[1] as usize;
+                    let frames = shape[4] as usize;
+                    let stride_s = 4 * FREQ_BINS * frames;
+                    for s in 0..s_count {
+                        let dst_stem = map_stem(s);
+                        let base = s * stride_s;
+                        if base + stride_s > data.len() {
+                            continue;
+                        }
+                        let [il, ir] = istft_htdemucs(&data[base..base + stride_s], frames, CHUNK_SAMPLES);
+                        for i in 0..valid {
+                            let dst = (start + i) * 2;
+                            out_stems[dst_stem][dst] += il[i];
+                            out_stems[dst_stem][dst + 1] += ir[i];
+                        }
+                    }
                 }
             }
 

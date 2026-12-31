@@ -49,7 +49,8 @@ struct BgColor {
     accent: u32,
 }
 
-const BG_COLORS: [BgColor; 5] = [
+const BG_COLORS: [BgColor; 6] = [
+    BgColor { name: "Theme", top: 0x000000, bottom: 0x000000, accent: 0xffffff },
     BgColor { name: "Taupe", top: 0x2d2926, bottom: 0x1d1a19, accent: 0x4b433d },
     BgColor { name: "Slate", top: 0x262e3a, bottom: 0x171c24, accent: 0x3f4e63 },
     BgColor { name: "Obsidian", top: 0x1c1c1f, bottom: 0x111113, accent: 0x34343b },
@@ -166,47 +167,52 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
                         if p[2] > 0.05 {
                             let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
 
-                            let dish_r = 0.162;
-                            if r < dish_r + 0.032 {
+                            // 1. Smaller central concave button dish (0.124R) + crisp debossed dome seam
+                            let dish_r = 0.124;
+                            if r < dish_r + 0.026 {
                                 if r < dish_r {
-                                    let bowl = (r / dish_r) * 0.26;
+                                    let bowl = (r / dish_r) * 0.24;
                                     if r > 1e-4 {
                                         nx -= (p[0] / r) * bowl;
                                         ny -= (p[1] / r) * bowl;
                                     }
-                                    ao -= 0.06 * (1.0 - r / dish_r);
+                                    ao -= 0.05 * (1.0 - r / dish_r);
                                 }
-                                let seam = ((r - dish_r).abs() / 0.010).clamp(0.0, 1.0);
+                                let seam = ((r - dish_r).abs() / 0.009).clamp(0.0, 1.0);
                                 let seam_cut = 1.0 - seam * seam * (3.0 - 2.0 * seam);
-                                ao -= 0.28 * seam_cut;
+                                ao -= 0.26 * seam_cut;
                             }
 
-                            let half_w = 0.078;
-                            let lip_w = 0.038;
+                            // 2. Four deep concave touch grooves (0.32R -> 0.87R) fading smoothly into the center
+                            let half_w = 0.076;
+                            let lip_w = 0.036;
                             let eps = 0.004;
                             for (dx, dy) in dirs {
-                                let d = sd_capsule(p[0], p[1], dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
-                                if d < lip_w {
-                                    let d_x = sd_capsule(p[0] + eps, p[1], dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
-                                    let d_y = sd_capsule(p[0], p[1] + eps, dx * 0.30, dy * 0.30, dx * 0.87, dy * 0.87, half_w);
+                                let d = sd_capsule(p[0], p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
+                                // Smooth radial fade at the inner end (0.30R -> 0.44R) so grooves melt softly toward the play button
+                                let inner_fade = ((r - 0.27) / 0.17).clamp(0.0, 1.0);
+                                let fade = inner_fade * inner_fade * (3.0 - 2.0 * inner_fade);
+                                if d < lip_w && fade > 0.005 {
+                                    let d_x = sd_capsule(p[0] + eps, p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
+                                    let d_y = sd_capsule(p[0], p[1] + eps, dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
                                     let gx = (d_x - d) / eps;
                                     let gy = (d_y - d) / eps;
 
                                     if d < 0.0 {
                                         let wall = ((d + half_w) / half_w).clamp(0.0, 1.0);
-                                        let wall_slope = wall * wall * 1.10;
+                                        let wall_slope = wall * wall * 1.10 * fade;
                                         nx -= gx * wall_slope;
                                         ny -= gy * wall_slope;
-                                        ao -= 0.25 * (1.0 - (-d / half_w).clamp(0.0, 1.0) * 0.45);
+                                        ao -= 0.25 * fade * (1.0 - (-d / half_w).clamp(0.0, 1.0) * 0.45);
                                     } else {
                                         let lip = (1.0 - d / lip_w).clamp(0.0, 1.0);
-                                        let smooth_lip = lip * lip * (3.0 - 2.0 * lip);
+                                        let smooth_lip = lip * lip * (3.0 - 2.0 * lip) * fade;
                                         nx += gx * smooth_lip * 0.22;
                                         ny += gy * smooth_lip * 0.22;
                                     }
                                 }
-                                if body.frosted && d < 0.085 && d > 0.065 {
-                                    ao -= 0.08;
+                                if body.frosted && d < 0.085 && d > 0.065 && fade > 0.15 {
+                                    ao -= 0.08 * fade;
                                 }
                             }
                         }
@@ -333,12 +339,25 @@ impl Desk {
         let bg = ctx.interact(id.with("backdrop"), s, s, layer, Sense::Click);
         ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.76));
 
-        let card_w = (s.width() - 48.).clamp(460., 640.);
+        let card_w = (s.width() - 48.).clamp(480., 640.);
         let card_h = (s.height() - 48.).clamp(540., 710.);
         let card = Rect::from_center_size(s.center(), vec2(card_w, card_h));
         let mut ui = Ui::new(ctx, layer, id, card);
-        ui.painter().fill(card, 24., Color::hex(0x201d1c).alpha(0.98));
-        ui.painter().stroke(card, 24., 1., Color::white(0.10));
+        // Match active theme (Spotify dark, Apple Music frosted veil, or Liquid Glass)
+        if css::spotify() {
+            ui.painter().fill(card, 24., Color::hex(0x181818));
+            ui.painter().stroke(card, 24., 1., Color::white(0.08));
+        } else if css::apple() {
+            ui.painter().glass(&Glass::new(card, 24., Material::blur(56.0)));
+            ui.painter().fill(card, 24., Color::gray(0.11).alpha(0.84));
+            ui.painter().stroke(card, 24., 1., Color::white(0.14));
+        } else {
+            let mut m = ui.ctx.theme.thick;
+            m.blur = m.blur.max(40.0);
+            ui.painter().glass(&Glass::new(card, 24., m));
+            ui.painter().fill(card, 24., Color::gray(0.08).alpha(0.58));
+            ui.painter().stroke(card, 24., 1., Color::white(0.16));
+        }
 
         // Header bar with unified Style settings button (not on the puck!)
         let head = rect(card.left() + 22., card.top() + 14., card.width() - 44., 36.);
@@ -402,7 +421,9 @@ impl Desk {
         } else {
             "Real-time 4-band (download HTDemucs in Settings)".to_string()
         };
-        text(&mut ui, sub_r, &format!("{track_label}  ·  {model_badge}"), 12., Weight::Regular, muted_color());
+        let sub_text = format!("{track_label}  ·  {model_badge}");
+        let sub_l = clamp(&mut ui, &sub_text, 12., Weight::Regular, sub_r.width(), 1);
+        ui.painter().text(vec2(sub_r.left(), sub_r.center().y - sub_l.size.y * 0.5), &sub_l, muted_color());
 
         let mut stage_top = sub_r.bottom() + 8.;
         if sep_active {
@@ -456,7 +477,7 @@ impl Desk {
             text(&mut ui, rect(cx, picker.top() + 72., 44., 22.), "Bg", 11.5, Weight::Semibold, muted_color());
             cx += 46.;
             for (i, c) in BG_COLORS.iter().enumerate() {
-                let w = 68.;
+                let w = 60.;
                 if pill(&mut ui, ("stem-bgc", i), rect(cx, picker.top() + 70., w, 26.), c.name, None, self.extra.stem_bg_color == i) {
                     self.extra.stem_bg_color = i;
                     self.save();
@@ -500,33 +521,52 @@ impl Desk {
         let center_pt = stage.center();
         let puck_r = (stage.width().min(stage.height()) * 0.43).clamp(124., 200.);
 
-        let bg_c = BG_COLORS[self.extra.stem_bg_color % BG_COLORS.len()];
-        ui.painter().gradient(
-            stage,
-            18.,
-            Color::hex(bg_c.top),
-            Color::hex(bg_c.bottom),
-            vec2(0., 1.),
-        );
+        let bg_idx = self.extra.stem_bg_color % BG_COLORS.len();
+        let bg_c = BG_COLORS[bg_idx];
+        let accent = if bg_idx == 0 {
+            accent_color()
+        } else {
+            Color::hex(bg_c.accent)
+        };
+        if bg_idx == 0 {
+            let (top, bot) = if css::spotify() {
+                (Color::hex(0x1f1f1f), Color::hex(0x121212))
+            } else if css::apple() {
+                (Color::white(0.06), Color::black(0.18))
+            } else {
+                (Color::white(0.05), Color::black(0.16))
+            };
+            ui.painter().gradient(stage, 18., top, bot, vec2(0., 1.));
+        } else {
+            ui.painter().gradient(
+                stage,
+                18.,
+                Color::hex(bg_c.top),
+                Color::hex(bg_c.bottom),
+                vec2(0., 1.),
+            );
+        }
         ui.in_rect("stem-bg-shape", stage, |ui| {
-            let accent = Color::hex(bg_c.accent);
+            ui.clip = ui.clip.intersect(stage);
             match self.extra.stem_bg_shape % BG_SHAPES.len() {
                 1 => {
                     // Centered soft radial glow behind the puck
                     ui.painter().fill(
                         Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.45)),
                         puck_r * 1.225,
-                        accent.alpha(0.32),
+                        accent.alpha(0.28),
                     );
                 }
                 2 => {
-                    // Concentric sonic rings centered on the puck
-                    for mult in [2.25, 2.60, 2.95] {
+                    // Concentric sonic rings centered on the puck (clamped inside stage)
+                    let max_d = stage.width().min(stage.height()) - 12.;
+                    for mult in [2.15, 2.45, 2.75] {
+                        let d = (puck_r * mult).min(max_d);
                         ui.painter().stroke(
-                            Rect::from_center_size(center_pt, Vec2::splat(puck_r * mult)),
-                            puck_r * mult * 0.5,
+                            Rect::from_center_size(center_pt, Vec2::splat(d)),
+                            d * 0.5,
                             1.2,
-                            accent.alpha(0.45),
+                            accent.alpha(0.38),
                         );
                     }
                 }
@@ -698,9 +738,9 @@ impl Desk {
             }
         }
 
-        // Central concave button dish
+        // Central concave button dish (smaller, 0.25R diameter, clean gap from grooves)
         let play_pt = project_3d([0., 0., Z_RAD * 0.94], self.v.stem_tilt, center_pt, puck_r);
-        let dish_d = puck_r * 0.32;
+        let dish_d = puck_r * 0.25;
         let play_r = Rect::from_center_size(play_pt, Vec2::splat(dish_d));
         let play_hit = ui.ctx.interact(id.with("stem-play"), play_r, stage, layer, Sense::Click);
         if play_hit.hovered {
