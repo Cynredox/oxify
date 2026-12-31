@@ -1255,9 +1255,9 @@ impl Player {
                     output[i * out_ch + c] = s0 + (s1 - s0) * frac;
                 }
                 let out = &mut output[i * out_ch..(i + 1) * out_ch];
-                fx.frame(out, level * fade);
                 crate::stem::StemShared::global().set_position_frame(frame);
                 stem_rt.frame(out);
+                fx.frame(out, level * fade);
                 splice.frame(out);
                 frame += 1;
             }
@@ -1440,9 +1440,9 @@ impl Player {
                     (fade - fade_step).max(target)
                 };
                 level += (volume - level).clamp(-fade_step, fade_step);
-                fx.frame(frame, level * fade);
                 crate::stem::StemShared::global().set_position_frame(frame_pos);
                 stem_rt.frame(frame);
+                fx.frame(frame, level * fade);
                 frame_pos += 1;
                 if std::mem::take(&mut join) {
                     splice.join(frame);

@@ -19,6 +19,7 @@ const FREQ_BINS: usize = N_FFT / 2; // 2048
 pub struct SeparationStatus {
     pub active: AtomicBool,
     pub progress_pct: AtomicU8,
+    pub phase: Mutex<String>,
     pub ready_uri: Mutex<Option<String>>,
     pub error: Mutex<Option<String>>,
 }
@@ -28,6 +29,7 @@ impl SeparationStatus {
         Self {
             active: AtomicBool::new(false),
             progress_pct: AtomicU8::new(0),
+            phase: Mutex::new(String::new()),
             ready_uri: Mutex::new(None),
             error: Mutex::new(None),
         }
@@ -128,6 +130,7 @@ pub fn separate_pcm(
         return Err("Separation already in progress".into());
     }
     status.progress_pct.store(0, Ordering::Relaxed);
+    *status.phase.lock().unwrap() = "Preparing AI runtime…".to_string();
     *status.error.lock().unwrap() = None;
 
     let res = (|| -> Result<SeparatedStems, String> {
@@ -137,10 +140,12 @@ pub fn separate_pcm(
         }
         let env = init_ort(data_dir)?;
 
+        *status.phase.lock().unwrap() = format!("Loading {}…", kind.filename());
         let mut session = ort::session::Session::builder(env)
             .map_err(|e| e.to_string())?
             .commit_from_file(&model_file)
             .map_err(|e| format!("Failed to load {}: {e}", kind.filename()))?;
+        *status.phase.lock().unwrap() = "Separating AI stems…".to_string();
 
         let ch = channels.max(1);
         let raw_frames = pcm.len() / ch;
