@@ -8348,18 +8348,22 @@ async fn a_song_plays_at_another_tempo() {
             let a = w.node(label).unwrap_or_else(|| panic!("{label}")).rect;
             w.press(vec2(a.left() + a.width() * 0.6, a.center().y));
         };
+        w.click(tr("Same BPM for all songs"));
+        w.wait().await;
         slide(&mut w, tr("BPM"));
         w.wait().await;
         w.save(&format!("bpm-{tag}-8-all-bpm"));
         let target = w.desk().extra.paces.all_bpm.expect("a BPM for all songs");
         assert_eq!(bpm(&mut w), target.clamp((tempo.bpm * 0.5).round(), (tempo.bpm * 1.5).round()));
         assert_eq!(w.desk().audio.speed(), w.desk().extra.paces.of(&song.uri), "the player follows");
+        w.click(tr("Same BPM for all songs"));
+        w.wait().await;
+        assert!(w.desk().extra.paces.all_bpm.is_none());
         slide(&mut w, tr("Tempo of all songs"));
         w.wait().await;
         assert!(w.desk().extra.paces.all_bpm.is_none() && w.desk().extra.paces.all > 1.);
-        // Where the knob rests while there is none can be picked, too.
-        let a = w.node(tr("BPM")).expect("the slider").rect;
-        w.press(vec2(a.left() + a.width() * 0.45, a.center().y));
+        // Turning fixed BPM back on uses the resting default.
+        w.click(tr("Same BPM for all songs"));
         w.wait().await;
         assert_eq!(w.desk().extra.paces.all_bpm, Some(120.));
     }

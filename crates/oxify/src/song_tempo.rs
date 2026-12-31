@@ -141,19 +141,23 @@ impl Desk {
                 self.save()
             }
         }
-        if let Some(b) = self.setting(ui, &format!("{} ({})", tr("Tempo of all songs"), tr("BPM"))) {
-            let target = self.extra.paces.all_bpm;
-            let (picked, done) = library::slider_in(ui, b, "all-bpm", tr("BPM"), target.unwrap_or(RESTING_BPM), ALL_BPM, "", target.is_some());
-            // Picking the BPM the knob rests at moves nothing, but turns it on.
-            let picked = picked.or((done && target.is_none()).then_some(Some(RESTING_BPM)));
-            if let Some(n) = picked {
-                self.change_paces(|p| p.set_all_bpm(n))
-            }
-            if done {
-                self.save()
+        if self.setting_switch(ui, tr("Same BPM for all songs"), self.extra.paces.all_bpm.is_some()) {
+            let on = self.extra.paces.all_bpm.is_some();
+            self.change_paces(|p| p.set_all_bpm(if on { None } else { Some(RESTING_BPM) }));
+            self.save();
+        }
+        if let Some(target) = self.extra.paces.all_bpm {
+            if let Some(b) = self.setting(ui, tr("BPM")) {
+                let (picked, done) = library::slider_in(ui, b, "all-bpm", tr("BPM"), target, ALL_BPM, "", true);
+                if let Some(n) = picked {
+                    self.change_paces(|p| p.set_all_bpm(n.or(Some(RESTING_BPM))));
+                }
+                if done {
+                    self.save();
+                }
             }
             if self.v.settings_query.trim().is_empty() {
-                para(ui, tr("The key stays the same. Press the BPM next to a song on the player to change only that one."))
+                para(ui, tr("The key stays the same. Press the BPM next to a song on the player to change only that one."));
             }
         }
         let own = self.extra.paces.songs.len();
