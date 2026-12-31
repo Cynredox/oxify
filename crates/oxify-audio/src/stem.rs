@@ -21,7 +21,7 @@ impl StemKind {
             Self::Vocals => "Vocals",
             Self::Drums => "Drums",
             Self::Bass => "Bass",
-            Self::Other => "Other",
+            Self::Other => "Samples",
         }
     }
 }
@@ -226,6 +226,7 @@ impl StemShared {
 pub struct StemRuntime {
     shared: Arc<StemShared>,
     channels: usize,
+    out_rate: f32,
     // One-pole crossover coefficients
     lp_bass_a: f32,
     lp_mid_a: f32,
@@ -254,6 +255,7 @@ impl StemRuntime {
         Self {
             shared: StemShared::global().clone(),
             channels: ch,
+            out_rate: sr,
             lp_bass_a: coeff(220.0),
             lp_mid_a: coeff(4200.0),
             lp_fx_a: coeff(950.0),
@@ -304,7 +306,8 @@ impl StemRuntime {
             let [g_vocals, g_drums, g_bass, g_other] = gains;
             let pos = self.shared.position_frame.load(Ordering::Relaxed) as usize;
             let used_neural = if let Some(sep) = self.shared.separated() {
-                let idx = pos * 2;
+                let src_frame = ((pos as f64 * sep.sample_rate.max(1) as f64) / self.out_rate as f64).round() as usize;
+                let idx = src_frame * 2;
                 if idx + 1 < sep.stems[0].len() {
                     if ch == 2 {
                         samples[0] = sep.stems[0][idx] * g_vocals
