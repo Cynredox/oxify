@@ -90,6 +90,7 @@ pub enum Event {
     ExportProgress(u64, String, usize, usize),
     ExportTrackState(u64, String, bool),
     ExportDone(u64, ExportOutcome),
+    DownloadsCleaned(OfflineManifest),
     ProfileSaved(String, String, Result<(), ()>),
     Person(String, Person),
     /// The name to show, and whether it worked.

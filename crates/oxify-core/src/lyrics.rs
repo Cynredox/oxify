@@ -19,6 +19,7 @@ use quick_xml::events::Event;
 use quick_xml::{Reader, XmlVersion};
 use quality::Source;
 pub use search::{default_lyrics_providers, load_lyrics, normalize_lyrics_providers, LyricsProviderId, LyricsProviderPref};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use song::Song;
 use std::time::Duration;
@@ -47,7 +48,7 @@ const MOST_LINES: usize = 2048;
 const MOST_LETTERS: usize = 512;
 const LONGEST_MS: u64 = 86_400_000;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct LyricLine {
     pub start_ms: u64,
     pub end_ms: Option<u64>,
@@ -56,7 +57,7 @@ pub struct LyricLine {
     pub backing: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Syllable {
     /// Byte offset in LyricLine::words, matching the text shaper.
     pub start: usize,
@@ -105,7 +106,7 @@ fn parse_syllables(
     chars.as_str().trim().is_empty().then_some(cues)
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Lyrics {
     pub sync_type: String,
     pub lines: Vec<LyricLine>,

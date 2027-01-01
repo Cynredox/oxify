@@ -1078,12 +1078,15 @@ impl Desk {
                             panel.can_load=true;
                         } else {
                             self.ensure(&key);
-                            panel.loading=self.loading.contains_key(&key);
+                            panel.loading = panel.page.is_none() && self.loading.contains_key(&key);
                         }
                     }
                     panel
                 }
             }else{self.v.mini_lyrics.clear();LyricsPanel{open:true,..Default::default()}};
+        if let Some(t) = song.as_ref().filter(|t| !local_files::is_playable_local(&t.uri)) {
+            self.art.request_cover(ctx, &self.jobs, &t.art, 320., self.extra.artwork);
+        }
         let tint = song.as_ref().and_then(|t| t.color.or_else(|| self.art.color(&t.art))).unwrap_or(0x8056fa);
         let wall = song.as_ref().and_then(|t| self.art.mini_backdrop(ctx, &t.art));
         let snap=Snapshot {

@@ -479,11 +479,19 @@ impl Desk {
         );
         let manifest = OfflineManifest::default_path();
         let downloads = match OfflineManifest::try_load(&manifest) {
-            Ok(mut downloads) => {
-                if downloads.prune_missing(&cache) {
-                    let _ = downloads.save_default();
-                }
-                downloads.cleanup_orphans(&cache);
+            Ok(downloads) => {
+                let tx_dl = jobs.tx.clone();
+                let cache_dl = cache.clone();
+                let manifest_dl = manifest.clone();
+                let mut dl = downloads.clone();
+                std::thread::spawn(move || {
+                    let changed = dl.prune_missing(&cache_dl);
+                    dl.cleanup_orphans(&cache_dl);
+                    if changed {
+                        let _ = dl.save(&manifest_dl);
+                    }
+                    let _ = tx_dl.send(Event::DownloadsCleaned(dl));
+                });
                 downloads
             }
             // Keep the audio, it is reused if the playlist is downloaded again.
@@ -626,6 +634,9 @@ impl Desk {
             d.v.pane = d.extra.side_open.unwrap_or_default()
         }
         d.v.history_loading = true;
+        if let Some(t) = d.audio.now_playing.as_ref().filter(|t| !local_files::is_local_uri(&t.uri)) {
+            d.ensure(&Route::Lyrics(t.uri.clone()));
+        }
         d.v.transition = Transition::Reveal;
         d.v.transition_at = -1.;
         d.v.entered = -1.;
@@ -2648,6 +2659,11 @@ impl Desk {
                 }
                 Event::ExportDone(id, outcome) => {
                     self.export_done(ctx, id, outcome);
+                }
+                Event::DownloadsCleaned(cleaned) => {
+                    if self.download.is_none() {
+                        self.downloads = cleaned;
+                    }
                 }
                 Event::PickedCover(playlist, path) => {
                     if path.is_some() {

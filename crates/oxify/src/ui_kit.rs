@@ -1758,6 +1758,12 @@ impl Art {
         }
     }
 
+    pub fn request_cover(&mut self, ctx: &Context, jobs: &Jobs, art: &ImageSet, side: f32, quality: ArtworkQuality) {
+        if let Some(url) = self.source(art, side, ctx.pixels_per_point, quality, ctx.time) {
+            self.request(ctx, jobs, url);
+        }
+    }
+
     fn request(&mut self, ctx: &Context, jobs: &Jobs, url: String) {
         self.stale.remove(&url);
         if self.reserve(&url, ctx.time, false) {

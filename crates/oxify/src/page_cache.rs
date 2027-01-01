@@ -9,6 +9,7 @@ use oxify_core::catalog::{
     AlbumPage, ArtistPage, BrowseCard, HomeData, LibraryV3, PlaylistPage, RecentsPage, Track,
     UserProfileView,
 };
+use oxify_core::lyrics;
 use oxify_core::{actions, user_data};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -26,6 +27,7 @@ enum CachedPage {
     Recent(RecentsPage),
     Profile(actions::UserProfile),
     User(UserProfileView),
+    Lyrics(lyrics::Lyrics),
 }
 
 impl CachedPage {
@@ -41,7 +43,8 @@ impl CachedPage {
             Page::Recent(r) => Self::Recent(r.clone()),
             Page::Profile(p) => Self::Profile(p.clone()),
             Page::User(u) => Self::User(u.clone()),
-            Page::Records(_) | Page::Genre(_) | Page::Search(_) | Page::Show(..) | Page::Episode(_) | Page::Files(_) | Page::Lyrics(_) | Page::Cards(_) => {
+            Page::Lyrics(l) => Self::Lyrics(l.clone()),
+            Page::Records(_) | Page::Genre(_) | Page::Search(_) | Page::Show(..) | Page::Episode(_) | Page::Files(_) | Page::Cards(_) => {
                 return None;
             }
         })
@@ -59,6 +62,7 @@ impl CachedPage {
             Self::Recent(r) => Page::Recent(r),
             Self::Profile(p) => Page::Profile(p),
             Self::User(u) => Page::User(u),
+            Self::Lyrics(l) => Page::Lyrics(l),
         }
     }
 }
@@ -72,7 +76,8 @@ fn route_key(route: &Route) -> Option<String> {
         Route::User(id) => Some(format!("user:{id}")),
         Route::Recents(offset) => Some(format!("recents:{offset}")),
         Route::Profile => Some("profile".into()),
-        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Lyrics(_) | Route::Cards(_) => None,
+        Route::Lyrics(uri) => Some(format!("lyrics:{}", oxify_core::downloads::canonical_uri(uri))),
+        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Cards(_) => None,
     }
 }
 
