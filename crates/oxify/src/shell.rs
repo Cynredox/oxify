@@ -608,6 +608,7 @@ impl Desk {
         self.credits_modal(ctx);
         self.artist_modal(ctx);
         self.mix_dialog(ctx);
+        self.lyric_card_modal(ctx);
         if show_news {
             if self.news.as_mut().is_some_and(|news| news.show(ctx)) {
                 self.news = None;

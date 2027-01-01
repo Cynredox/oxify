@@ -822,6 +822,10 @@ pub struct Extras {
     pub no_local_history: bool,
     #[serde(default)]
     pub apple_stats_hint_seen: bool,
+    #[serde(default)]
+    pub lyric_card_apple_brand: bool,
+    #[serde(default)]
+    pub lyric_card_ratio: u8,
     pub plain: bool,
     pub output: Option<String>,
     pub audio_quality: AudioQuality,
@@ -1253,6 +1257,7 @@ pub struct View {
     pub sleep: Option<SleepTimer>,
     pub credits: Option<credits::Modal>,
     pub cover_view: Option<cover_view::CoverView>,
+    pub lyric_card: Option<crate::lyric_card::LyricCardModal>,
     pub logout: bool,
     pub proxy: proxy::Form,
     /// The proxy changed, so the session has to be built again.

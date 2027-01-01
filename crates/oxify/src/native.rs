@@ -203,6 +203,59 @@ pub fn pick_image() -> Option<String> {
     )
 }
 
+#[cfg(windows)]
+pub fn save_png(default_name: &str) -> Option<String> {
+    let name = default_name.to_owned();
+    std::thread::spawn(move || unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
+        let _apt = Apartment;
+        let dialog: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog
+            .SetOptions(FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST)
+            .ok()?;
+        let wide_ext: Vec<u16> = "png\0".encode_utf16().collect();
+        let _ = dialog.SetDefaultExtension(windows::core::PCWSTR(wide_ext.as_ptr()));
+        let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let _ = dialog.SetFileName(windows::core::PCWSTR(wide_name.as_ptr()));
+        dialog.Show(None).ok()?;
+        let path = dialog
+            .GetResult()
+            .ok()?
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        text
+    })
+    .join()
+    .ok()
+    .flatten()
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
+pub fn save_png(default_name: &str) -> Option<String> {
+    dialog(
+        &[
+            "--file-selection",
+            "--save",
+            "--confirm-overwrite",
+            &format!("--filename={default_name}"),
+            "--file-filter=PNG Image | *.png",
+        ],
+        &["--getsavefilename", default_name, "*.png"],
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn save_png(default_name: &str) -> Option<String> {
+    use std::process::Command;
+    let escaped = default_name.replace('"', "\\\"");
+    let script = format!(r#"POSIX path of (choose file name default name "{escaped}")"#);
+    let out = Command::new("osascript").args(["-e", &script]).output().ok()?;
+    out.status.success().then(|| printed(&out.stdout))?
+}
+
 /// Whether the listener uses light windows. The app has windows of its own look, so the system
 /// does not tell it through them.
 #[cfg(target_os = "macos")]

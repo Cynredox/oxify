@@ -1018,6 +1018,19 @@ impl Desk {
             if audio.now_playing.as_ref().is_some_and(|t| t.narration.is_none()) && ui.add(MenuItem::new(tr("Song options")).icon(Icon::Music)).clicked() {
                 (close, song) = (true, true)
             }
+            if let Some(t) = audio.now_playing.as_ref().filter(|t| {
+                matches!(self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref), Some(Page::Lyrics(l)) if !l.lines.is_empty())
+            }) {
+                if ui.add(MenuItem::new("Share lyrics").icon(Icon::Lyrics)).clicked() {
+                    let t = t.clone();
+                    let active = match self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref) {
+                        Some(Page::Lyrics(l)) => active_line(l, audio.position_ms),
+                        _ => None,
+                    };
+                    self.open_lyric_card(&t, active);
+                    close = true;
+                }
+            }
             if let Some(t) = self.movable() {
                 let shift = self.extra.transpose.of(&t.uri);
                 let shown = if shift == 0 { String::new() } else { transpose::signed(shift) };

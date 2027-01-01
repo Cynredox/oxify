@@ -184,12 +184,17 @@ impl Desk {
         None
     }
     /// Who wrote the lyrics down, and how they can be read.
-    fn verse_foot(&mut self, ui: &mut Ui, a: Rect, l: &lyrics::Lyrics, flat: bool) {
+    fn verse_foot(&mut self, ui: &mut Ui, a: Rect, song: &Track, l: &lyrics::Lyrics, flat: bool) {
         let provider = l.provider_display_name.as_deref().or(l.provider.as_deref()).unwrap_or(tr("Lyrics"));
         let (furigana, latin) = readings::wanted(l.lines.iter().map(|l| l.words.as_str()));
         let chips = [(furigana, tr("Furigana"), &mut self.extra.no_furigana, false), (latin, tr("Romanization"), &mut self.extra.lyric_latin, true)];
         let chips: Vec<_> = chips.into_iter().filter(|c| c.0).map(|c| (c.1, ui.ctx.measure(c.1, 12., Weight::Semibold).x + 20., c.2, c.3)).collect();
-        let taken = chips.iter().map(|c| c.1 + 6.).sum::<f32>();
+        let share_w = if !l.lines.is_empty() {
+            ui.ctx.measure(tr("Share"), 12., Weight::Semibold).x + 20.
+        } else {
+            0.
+        };
+        let taken = chips.iter().map(|c| c.1 + 6.).sum::<f32>() + if share_w > 0. { share_w + 6. } else { 0. };
         let (size, color) = if flat { (13., Color::white(0.7)) } else { (12., MUTED) };
         let wide = (ui.ctx.measure(provider, size, Weight::Medium).x + 2.).min((a.width() - taken - 12.).max(0.));
         let mut x = if flat { 6. } else { (a.width() - wide - taken) * 0.5 };
@@ -202,6 +207,10 @@ impl Desk {
                 pressed = true
             }
             x += w + 6.
+        }
+        if share_w > 0. && chip(ui, "share-lyrics", sub(a, x + 6., a.height() * 0.5 - 12., share_w, 24.), tr("Share"), false) {
+            let active_idx = crate::playback::active_line(l, self.audio.position_ms);
+            self.open_lyric_card(song, active_idx);
         }
         if pressed {
             self.save()
@@ -428,12 +437,15 @@ impl Desk {
                         let Stack { main, base, ruby, latin, height } = stack;
                         let vr = rect(r.left(), voice_y, r.width(), height);
                         voice_y += height + voice_gap;
-                        let (pressed, h) = if card == Some(false) {
-                            (false, 0.)
+                        let (pressed, right_clicked, h) = if card == Some(false) {
+                            (false, false, 0.)
                         } else {
                             let (r, h) = hit(ui, j, vr, text);
-                            (r.clicked(), h)
+                            (r.clicked(), r.secondary_clicked, h)
                         };
+                        if right_clicked {
+                            self.open_lyric_card(song, Some(j));
+                        }
                         if pressed && synced {
                             self.seek_active(l.lines[j].start_ms.saturating_add_signed(-(self.extra.offset as i64)));
                             ui.ctx.set(manual, 0.01f64)
@@ -515,7 +527,7 @@ impl Desk {
         if card.is_some() {
             return;
         }
-        self.verse_foot(ui, rect(b.left(), a.top() + full + 6., width, 26.), l, look.footer_flat)
+        self.verse_foot(ui, rect(b.left(), a.top() + full + 6., width, 26.), song, l, look.footer_flat)
     }
 }
 

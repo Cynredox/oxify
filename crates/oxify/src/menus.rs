@@ -518,6 +518,7 @@ enum Do {
     /// Show only the songs that are liked, or all of them again.
     Loved(bool),
     SongOptions,
+    ShareLyrics(Box<Track>),
     Key,
     Tempo,
     Shuffle,
@@ -1473,6 +1474,11 @@ impl Desk {
                 if self.audio.now_playing.as_ref().is_some_and(|t| t.narration.is_none()) {
                     list.push(Entry::new(Icon::Music, tr("Song options"), Do::SongOptions))
                 }
+                if let Some(t) = self.audio.now_playing.as_ref() {
+                    if matches!(self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref), Some(Page::Lyrics(l)) if !l.lines.is_empty()) {
+                        list.push(Entry::new(Icon::Lyrics, "Share lyrics", Do::ShareLyrics(Box::new(t.clone()))));
+                    }
+                }
                 if let Some(t) = self.movable() {
                     let shift = self.extra.transpose.of(&t.uri);
                     let entry = Entry::new(Icon::Piano, tr("Key"), Do::Key);
@@ -2381,6 +2387,14 @@ impl Desk {
                     if let Some(t) = self.audio.now_playing.clone() {
                         self.popup_from(ctx, Menu::track(t, None), self.v.menu_anchor)
                     }
+                }
+                Do::ShareLyrics(track) => {
+                    let pos = self.audio.position_ms;
+                    let active = match self.pages.get(&Route::Lyrics(track.uri.clone())).map(AsRef::as_ref) {
+                        Some(Page::Lyrics(l)) => crate::playback::active_line(l, pos),
+                        _ => None,
+                    };
+                    self.open_lyric_card(&track, active);
                 }
                 Do::Key => {
                     self.v.key_menu = transpose::SongMenu::from_more(self.v.more);

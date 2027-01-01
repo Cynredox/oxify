@@ -28,6 +28,7 @@ mod instance;
 #[cfg(feature = "lab")]
 mod lab;
 mod listening;
+mod lyric_card;
 mod media;
 mod mini;
 mod mixer;
