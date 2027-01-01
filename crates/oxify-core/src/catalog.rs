@@ -3111,6 +3111,32 @@ async fn playlist_mix_of(sp: &SpClient, uri: &str) -> PlaylistMix {
     }
 }
 
+/// Spotify makes a tile of four covers for a playlist without a picture, and may take them from other
+/// editions of the songs than the ones in the list. This tile has the covers that its rows show.
+fn match_tile(page: &mut PlaylistPage) {
+    const TILE: &str = "https://mosaic.scdn.co/";
+    let art = &mut page.art.sources;
+    if art.is_empty() || !art.iter().all(|s| s.url.starts_with(TILE)) {
+        return;
+    }
+    let mut covers: Vec<&str> = Vec::new();
+    for t in &page.tracks {
+        // 16 digits for kind and size, then 24 that name the picture.
+        let url = t.art.sources.first().map_or("", |s| s.url.as_str());
+        let Some((_, id)) = url.split_once("/image/ab67616d0000") else { continue };
+        let Some(cover) = id.get(4..).filter(|c| c.len() == 24 && !covers.contains(c)) else { continue };
+        covers.push(cover);
+        if covers.len() == 4 {
+            break;
+        }
+    }
+    if covers.len() < 4 || covers.iter().all(|c| art[0].url.contains(c)) {
+        return;
+    }
+    let ids: String = covers.iter().map(|c| format!("ab67616d00001e02{c}")).collect();
+    *art = [300, 640].map(|w| ImageSource { url: format!("{TILE}{w}/{ids}"), width: Some(w), height: Some(w) }).into();
+}
+
 /// Like [`load_playlist`], but maps the owner field to `"You"` when it matches
 /// the viewer's username (and to `"Unknown"` when the metadata has no owner).
 pub async fn load_playlist_for(
@@ -3122,6 +3148,7 @@ pub async fn load_playlist_for(
     let pf = Pathfinder::new(api.clone());
     if let Ok(mut page) = fetch_graphql_playlist_page(&pf, uri).await {
         normalize_playlist_owner(&mut page, viewer);
+        match_tile(&mut page);
         return Ok(page);
     }
     let id = playlist_id_from_uri(uri);
@@ -3148,6 +3175,7 @@ pub async fn load_playlist_for(
             page.art = first.art.clone();
         }
     }
+    match_tile(&mut page);
     Ok(page)
 }
 
@@ -4288,6 +4316,32 @@ mod tests {
         println!("{} pages, with nothing: {bare:?}", all.len());
         assert!(bare.len() * 5 < all.len());
     }
+    #[test]
+    fn a_tile_has_the_covers_of_the_rows() {
+        let art = |url: String| ImageSet { sources: vec![ImageSource { url, width: Some(640), height: Some(640) }] };
+        let cover = |n: u32| format!("{n:024x}");
+        let tile = |all: [u32; 4]| all.map(|n| format!("ab67616d00001e02{}", cover(n))).concat();
+        let page = |rows: &[u32], url: String| {
+            let song = |n: &u32| Track { art: art(format!("https://i.scdn.co/image/ab67616d0000b273{}", cover(*n))), ..Default::default() };
+            let mut p = PlaylistPage { tracks: rows.iter().map(song).collect(), art: art(url), ..Default::default() };
+            match_tile(&mut p);
+            p.art.sources.into_iter().map(|s| s.url).collect::<Vec<_>>()
+        };
+        let theirs = |all| format!("https://mosaic.scdn.co/640/{}", tile(all));
+        // Two songs of one album have one place in it.
+        let ours = [300, 640].map(|w| format!("https://mosaic.scdn.co/{w}/{}", tile([1, 2, 3, 4])));
+        assert_eq!(page(&[1, 2, 2, 3, 4, 5], theirs([9, 2, 8, 4])), ours);
+        // One that is right already stays, in any order, and so does one that can't be made.
+        for (rows, url) in [
+            (&[1, 2, 3, 4][..], theirs([4, 3, 2, 1])),
+            (&[1, 2, 3][..], theirs([9, 2, 8, 4])),
+            (&[1, 2, 3, 4][..], format!("https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84{}", cover(9))),
+        ] {
+            assert_eq!(page(rows, url.clone()), [url]);
+        }
+        assert!(page(&[1, 2, 3, 4], String::new()) == [""]);
+    }
+
     #[test]
     fn songs_that_nobody_added_have_no_date() {
         let at = |s: &str| parse_added_at(&json!({"addedAt": {"isoString": s}}));
