@@ -1132,5 +1132,18 @@
   "Echo out": "ออกด้วยเสียงก้อง",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "คัดลอกแล้ว",
+  "Copy text": "คัดลอกข้อความ",
+  "Export failed": "ส่งออกไม่สำเร็จ",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "เนื้อเพลงจะถูกตรวจพบโดยอัตโนมัติจากไฟล์ .lrc, .txt หรือ OpenLyrics .xml ที่อยู่ข้างไฟล์เสียง",
+  "My theme": "ธีมของฉัน",
+  "Save image": "บันทึกรูปภาพ",
+  "Saved PNG image": "บันทึกรูป PNG แล้ว",
+  "Select 1-4 lines": "เลือก 1-4 บรรทัด",
+  "Share lyrics": "แชร์เนื้อเพลง",
+  "Something went wrong.": "เกิดข้อผิดพลาดบางอย่าง",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "ธีมมีไว้สำหรับทุกคน เสนอธีมบน GitHub และเมื่อได้รับการยอมรับแล้ว ธีมจะปรากฏที่นี่พร้อมชื่อของคุณ ผู้ช่วย AI สามารถทำทุกอย่างได้: คัดลอกคู่มือแล้ววางที่นั่น จากนั้นมันจะถามว่าคุณต้องการอะไร คุณยังสามารถลากไฟล์ที่เสร็จแล้วมาวางบนหน้าต่างได้",
+  "You're offline. Reconnect to refresh recommendations.": "คุณออฟไลน์อยู่ เชื่อมต่อใหม่เพื่อรีเฟรชคำแนะนำ",
+  "{n} ms": "{n} มิลลิวินาที"
 }

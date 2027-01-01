@@ -1132,5 +1132,18 @@
   "Echo out": "Ekko ud",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopieret",
+  "Copy text": "Kopiér tekst",
+  "Export failed": "Eksport mislykkedes",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Sangtekster registreres automatisk fra .lrc-, .txt- eller OpenLyrics .xml-filer ved siden af lydfilen.",
+  "My theme": "Mit tema",
+  "Save image": "Gem billede",
+  "Saved PNG image": "PNG-billede gemt",
+  "Select 1-4 lines": "Vælg 1-4 linjer",
+  "Share lyrics": "Del sangtekst",
+  "Something went wrong.": "Noget gik galt.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temaer er for alle. Foreslå et på GitHub, og når det er accepteret, vises det her med dit navn. En AI-assistent kan klare det hele: kopier guiden og indsæt den der, så spørger den, hvad du ønsker. En færdig fil kan også trækkes ind i vinduet.",
+  "You're offline. Reconnect to refresh recommendations.": "Du er offline. Opret forbindelse igen for at opdatere anbefalinger.",
+  "{n} ms": "{n} ms"
 }

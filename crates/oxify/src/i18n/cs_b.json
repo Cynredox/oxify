@@ -1132,5 +1132,18 @@
   "Echo out": "Konec s ozvěnou",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Zkopírováno",
+  "Copy text": "Kopírovat text",
+  "Export failed": "Export se nezdařil",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Texty se automaticky rozpoznají ze souborů .lrc, .txt nebo OpenLyrics .xml vedle zvukového souboru.",
+  "My theme": "Můj motiv",
+  "Save image": "Uložit obrázek",
+  "Saved PNG image": "Obrázek PNG uložen",
+  "Select 1-4 lines": "Vyberte 1–4 řádky",
+  "Share lyrics": "Sdílet text písně",
+  "Something went wrong.": "Něco se pokazilo.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Motivy jsou pro všechny. Navrhněte motiv na GitHubu a po přijetí se zde objeví s vaším jménem. AI asistent to zvládne celé: zkopírujte návod, vložte ho tam a zeptá se vás, co chcete. Hotový soubor můžete také přetáhnout do okna.",
+  "You're offline. Reconnect to refresh recommendations.": "Jste offline. Připojte se znovu pro obnovení doporučení.",
+  "{n} ms": "{n} ms"
 }

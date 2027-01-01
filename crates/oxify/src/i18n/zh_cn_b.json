@@ -1132,5 +1132,18 @@
   "Echo out": "回声淡出",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "已复制",
+  "Copy text": "复制文本",
+  "Export failed": "导出失败",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "歌词会从音频文件旁的 .lrc、.txt 或 OpenLyrics .xml 文件中自动识别。",
+  "My theme": "我的主题",
+  "Save image": "保存图片",
+  "Saved PNG image": "已保存 PNG 图片",
+  "Select 1-4 lines": "选择 1-4 行",
+  "Share lyrics": "分享歌词",
+  "Something went wrong.": "出了点问题。",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "主题人人都能参与。你可以在 GitHub 上提交一个主题，审核通过后就会带着你的名字显示在这里。AI 助手可以帮你完成全部流程：复制指南并粘贴过去，它会询问你想要什么样的主题。你也可以把做好的文件直接拖到窗口里。",
+  "You're offline. Reconnect to refresh recommendations.": "你当前处于离线状态。重新连接以刷新推荐内容。",
+  "{n} ms": "{n} 毫秒"
 }

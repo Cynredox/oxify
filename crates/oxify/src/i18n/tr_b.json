@@ -1132,5 +1132,18 @@
   "Echo out": "Yankılı çıkış",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopyalandı",
+  "Copy text": "Metni kopyala",
+  "Export failed": "Dışa aktarma başarısız oldu",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Şarkı sözleri, ses dosyasının yanındaki .lrc, .txt veya OpenLyrics .xml dosyalarından otomatik olarak algılanır.",
+  "My theme": "Temam",
+  "Save image": "Görseli kaydet",
+  "Saved PNG image": "PNG görseli kaydedildi",
+  "Select 1-4 lines": "1-4 satır seçin",
+  "Share lyrics": "Şarkı sözlerini paylaş",
+  "Something went wrong.": "Bir şeyler yanlış gitti.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temalar herkes içindir. GitHub'da bir tane önerin; kabul edildiğinde adınızla birlikte burada görünür. Bir yapay zeka asistanı her şeyi yapabilir: kılavuzu kopyalayıp oraya yapıştırın, size ne istediğinizi soracaktır. Hazır bir dosyayı pencereye de bırakabilirsiniz.",
+  "You're offline. Reconnect to refresh recommendations.": "Çevrimdışısınız. Önerileri yenilemek için yeniden bağlanın.",
+  "{n} ms": "{n} ms"
 }

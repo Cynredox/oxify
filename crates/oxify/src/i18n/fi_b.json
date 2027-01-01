@@ -1132,5 +1132,18 @@
   "Echo out": "Kaiku ulos",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopioitu",
+  "Copy text": "Kopioi teksti",
+  "Export failed": "Vienti epäonnistui",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Sanoitukset tunnistetaan automaattisesti äänitiedoston vieressä olevista .lrc-, .txt- tai OpenLyrics .xml -tiedostoista.",
+  "My theme": "Oma teemani",
+  "Save image": "Tallenna kuva",
+  "Saved PNG image": "PNG-kuva tallennettu",
+  "Select 1-4 lines": "Valitse 1–4 riviä",
+  "Share lyrics": "Jaa sanoitukset",
+  "Something went wrong.": "Jotain meni pieleen.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Teemat ovat kaikille. Ehdota teemaa GitHubissa, ja kun se hyväksytään, se näkyy täällä nimelläsi. Tekoälyavustaja voi hoitaa kaiken: kopioi ohje ja liitä se sinne, niin se kysyy mitä haluat. Valmiin tiedoston voi myös pudottaa ikkunaan.",
+  "You're offline. Reconnect to refresh recommendations.": "Olet offline-tilassa. Yhdistä uudelleen päivittääksesi suositukset.",
+  "{n} ms": "{n} ms"
 }

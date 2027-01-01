@@ -1021,7 +1021,7 @@ impl Desk {
             if let Some(t) = audio.now_playing.as_ref().filter(|t| {
                 matches!(self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref), Some(Page::Lyrics(l)) if !l.lines.is_empty())
             }) {
-                if ui.add(MenuItem::new("Share lyrics").icon(Icon::Lyrics)).clicked() {
+                if ui.add(MenuItem::new(tr("Share lyrics")).icon(Icon::Lyrics)).clicked() {
                     let t = t.clone();
                     let active = match self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref) {
                         Some(Page::Lyrics(l)) => active_line(l, audio.position_ms),

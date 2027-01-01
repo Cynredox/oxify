@@ -1132,5 +1132,18 @@
   "Echo out": "Eko ut",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopierat",
+  "Copy text": "Kopiera text",
+  "Export failed": "Exporten misslyckades",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Låttexter identifieras automatiskt från .lrc-, .txt- eller OpenLyrics .xml-filer bredvid ljudfilen.",
+  "My theme": "Mitt tema",
+  "Save image": "Spara bild",
+  "Saved PNG image": "PNG-bild sparad",
+  "Select 1-4 lines": "Välj 1-4 rader",
+  "Share lyrics": "Dela låttext",
+  "Something went wrong.": "Något gick fel.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Teman är till för alla. Föreslå ett på GitHub, och när det har godkänts visas det här med ditt namn. En AI-assistent kan göra allt: kopiera guiden och klistra in den där, så frågar den vad du vill ha. Du kan också släppa en färdig fil i fönstret.",
+  "You're offline. Reconnect to refresh recommendations.": "Du är offline. Anslut igen för att uppdatera rekommendationer.",
+  "{n} ms": "{n} ms"
 }

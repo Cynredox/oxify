@@ -1132,5 +1132,18 @@
   "Echo out": "Kajaga lõpp",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopeeritud",
+  "Copy text": "Kopeeri tekst",
+  "Export failed": "Eksport ebaõnnestus",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Laulusõnad tuvastatakse automaatselt helifaili kõrval olevatest .lrc-, .txt- või OpenLyrics .xml-failidest.",
+  "My theme": "Minu teema",
+  "Save image": "Salvesta pilt",
+  "Saved PNG image": "PNG-pilt salvestatud",
+  "Select 1-4 lines": "Vali 1-4 rida",
+  "Share lyrics": "Jaga laulusõnu",
+  "Something went wrong.": "Midagi läks valesti.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Teemad on kõigile. Soovita üks GitHubis ja kui see vastu võetakse, ilmub see siia sinu nimega. AI-assistent saab kõike teha: kopeeri juhend ja kleebi see sinna ning see küsib, mida soovid. Valmis faili saab ka aknasse lohistada.",
+  "You're offline. Reconnect to refresh recommendations.": "Oled võrguühenduseta. Soovituste värskendamiseks loo uuesti ühendus.",
+  "{n} ms": "{n} ms"
 }

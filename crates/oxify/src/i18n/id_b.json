@@ -1139,5 +1139,18 @@
   "Echo out": "Keluar dengan gema",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Disalin",
+  "Copy text": "Salin teks",
+  "Export failed": "Ekspor gagal",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Lirik terdeteksi otomatis dari file .lrc, .txt, atau OpenLyrics .xml di samping file audio.",
+  "My theme": "Tema saya",
+  "Save image": "Simpan gambar",
+  "Saved PNG image": "Gambar PNG disimpan",
+  "Select 1-4 lines": "Pilih 1-4 baris",
+  "Share lyrics": "Bagikan lirik",
+  "Something went wrong.": "Terjadi kesalahan.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Tema untuk semua orang. Ajukan satu di GitHub, dan setelah diterima tema itu akan muncul di sini dengan namamu. Asisten AI bisa melakukan semuanya: salin panduan dan tempelkan di sana, lalu ia akan bertanya apa yang kamu inginkan. File yang sudah jadi juga bisa dijatuhkan ke jendela.",
+  "You're offline. Reconnect to refresh recommendations.": "Kamu sedang offline. Sambungkan kembali untuk menyegarkan rekomendasi.",
+  "{n} ms": "{n} ms"
 }

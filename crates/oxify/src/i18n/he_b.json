@@ -1132,5 +1132,18 @@
   "Echo out": "יציאה עם הד",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "הועתק",
+  "Copy text": "העתק טקסט",
+  "Export failed": "הייצוא נכשל",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "מילות השיר מזוהות אוטומטית מקבצי .lrc, .txt או OpenLyrics .xml שנמצאים לצד קובץ השמע.",
+  "My theme": "ערכת הנושא שלי",
+  "Save image": "שמירת תמונה",
+  "Saved PNG image": "תמונת PNG נשמרה",
+  "Select 1-4 lines": "בחר 1-4 שורות",
+  "Share lyrics": "שיתוף מילות השיר",
+  "Something went wrong.": "משהו השתבש.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "ערכות נושא מיועדות לכולם. אפשר להציע אחת ב-GitHub, וכאשר היא מתקבלת היא תופיע כאן עם השם שלך. עוזר AI יכול לעשות הכול: העתק את המדריך והדבק אותו שם, והוא ישאל אותך מה תרצה. אפשר גם לגרור קובץ מוכן אל החלון.",
+  "You're offline. Reconnect to refresh recommendations.": "אתה במצב לא מקוון. התחבר מחדש כדי לרענן את ההמלצות.",
+  "{n} ms": "{n} מ״ש"
 }

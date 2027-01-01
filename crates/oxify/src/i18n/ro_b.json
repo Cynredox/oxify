@@ -1132,5 +1132,18 @@
   "Echo out": "Ieșire cu ecou",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Copiat",
+  "Copy text": "Copiază textul",
+  "Export failed": "Exportul a eșuat",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Versurile sunt detectate automat din fișiere .lrc, .txt sau OpenLyrics .xml aflate lângă fișierul audio.",
+  "My theme": "Tema mea",
+  "Save image": "Salvează imaginea",
+  "Saved PNG image": "Imagine PNG salvată",
+  "Select 1-4 lines": "Selectează 1-4 rânduri",
+  "Share lyrics": "Distribuie versurile",
+  "Something went wrong.": "Ceva nu a mers bine.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temele sunt pentru toată lumea. Propune una pe GitHub, iar după ce este acceptată va apărea aici cu numele tău. Un asistent AI poate face totul: copiază ghidul și lipește-l acolo, iar el te va întreba ce îți dorești. Poți și să tragi un fișier gata în fereastră.",
+  "You're offline. Reconnect to refresh recommendations.": "Ești offline. Reconectează-te pentru a reîmprospăta recomandările.",
+  "{n} ms": "{n} ms"
 }

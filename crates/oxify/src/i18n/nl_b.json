@@ -1132,5 +1132,18 @@
   "Echo out": "Echo uit",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Gekopieerd",
+  "Copy text": "Tekst kopiëren",
+  "Export failed": "Exporteren mislukt",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Songteksten worden automatisch gedetecteerd uit .lrc-, .txt- of OpenLyrics .xml-bestanden naast het audiobestand.",
+  "My theme": "Mijn thema",
+  "Save image": "Afbeelding opslaan",
+  "Saved PNG image": "PNG-afbeelding opgeslagen",
+  "Select 1-4 lines": "Selecteer 1-4 regels",
+  "Share lyrics": "Songtekst delen",
+  "Something went wrong.": "Er is iets misgegaan.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Thema's zijn voor iedereen. Stel er een voor op GitHub, en zodra het is geaccepteerd verschijnt het hier met jouw naam. Een AI-assistent kan alles doen: kopieer de handleiding en plak die daar, en hij vraagt wat je wilt. Een klaar bestand kun je ook in het venster slepen.",
+  "You're offline. Reconnect to refresh recommendations.": "Je bent offline. Maak opnieuw verbinding om aanbevelingen te vernieuwen.",
+  "{n} ms": "{n} ms"
 }

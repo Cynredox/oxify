@@ -1132,5 +1132,18 @@
   "Echo out": "Izlaz s jekom",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Kopirano",
+  "Copy text": "Kopiraj tekst",
+  "Export failed": "Izvoz nije uspio",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Stihovi se automatski prepoznaju iz .lrc, .txt ili OpenLyrics .xml datoteka uz audio datoteku.",
+  "My theme": "Moja tema",
+  "Save image": "Spremi sliku",
+  "Saved PNG image": "PNG slika spremljena",
+  "Select 1-4 lines": "Odaberite 1-4 retka",
+  "Share lyrics": "Podijeli stihove",
+  "Something went wrong.": "Nešto je pošlo po zlu.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Teme su za sve. Predložite jednu na GitHubu, a kada bude prihvaćena pojavit će se ovdje s vašim imenom. AI asistent može sve obaviti: kopirajte vodič i zalijepite ga tamo, a on će vas pitati što želite. Gotovu datoteku možete i ispustiti na prozor.",
+  "You're offline. Reconnect to refresh recommendations.": "Niste povezani. Ponovno se povežite za osvježavanje preporuka.",
+  "{n} ms": "{n} ms"
 }

@@ -1132,5 +1132,18 @@
   "Echo out": "Saída com eco",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Copiado",
+  "Copy text": "Copiar texto",
+  "Export failed": "Falha ao exportar",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "As letras são detectadas automaticamente de arquivos .lrc, .txt ou OpenLyrics .xml ao lado do arquivo de áudio.",
+  "My theme": "Meu tema",
+  "Save image": "Salvar imagem",
+  "Saved PNG image": "Imagem PNG salva",
+  "Select 1-4 lines": "Selecione de 1 a 4 linhas",
+  "Share lyrics": "Compartilhar letra",
+  "Something went wrong.": "Algo deu errado.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Os temas são para todos. Sugira um no GitHub e, quando for aceito, ele aparecerá aqui com seu nome. Um assistente de IA pode fazer tudo: copie o guia e cole lá, e ele perguntará o que você quer. Você também pode soltar um arquivo pronto na janela.",
+  "You're offline. Reconnect to refresh recommendations.": "Você está offline. Reconecte-se para atualizar as recomendações.",
+  "{n} ms": "{n} ms"
 }

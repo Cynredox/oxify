@@ -1132,5 +1132,18 @@
   "Echo out": "エコーアウト",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "コピーしました",
+  "Copy text": "テキストをコピー",
+  "Export failed": "書き出しに失敗しました",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "歌詞は、音声ファイルの横にある .lrc、.txt、または OpenLyrics .xml ファイルから自動的に検出されます。",
+  "My theme": "マイテーマ",
+  "Save image": "画像を保存",
+  "Saved PNG image": "PNG画像を保存しました",
+  "Select 1-4 lines": "1〜4行を選択",
+  "Share lyrics": "歌詞を共有",
+  "Something went wrong.": "問題が発生しました。",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "テーマは誰でも使えます。GitHub で提案すると、承認後にあなたの名前付きでここに表示されます。AI アシスタントに任せることもできます。ガイドをコピーして貼り付けると、どんなテーマが欲しいか聞いてくれます。完成したファイルをウィンドウにドロップすることもできます。",
+  "You're offline. Reconnect to refresh recommendations.": "オフラインです。おすすめを更新するには再接続してください。",
+  "{n} ms": "{n} ms"
 }

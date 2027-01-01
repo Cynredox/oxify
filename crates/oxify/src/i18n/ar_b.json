@@ -1132,5 +1132,18 @@
   "Echo out": "خروج بالصدى",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "تم النسخ",
+  "Copy text": "نسخ النص",
+  "Export failed": "فشل التصدير",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "يتم اكتشاف كلمات الأغاني تلقائياً من ملفات .lrc أو .txt أو OpenLyrics .xml الموجودة بجانب ملف الصوت.",
+  "My theme": "سمتي",
+  "Save image": "حفظ الصورة",
+  "Saved PNG image": "تم حفظ صورة PNG",
+  "Select 1-4 lines": "اختر من 1 إلى 4 أسطر",
+  "Share lyrics": "مشاركة كلمات الأغنية",
+  "Something went wrong.": "حدث خطأ ما.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "السمات للجميع. اقترح سمة على GitHub، وبعد قبولها ستظهر هنا باسمك. يمكن لمساعد الذكاء الاصطناعي القيام بكل ذلك: انسخ الدليل والصقه هناك، وسيسألك عما تريد. يمكن أيضاً إسقاط ملف جاهز على النافذة.",
+  "You're offline. Reconnect to refresh recommendations.": "أنت غير متصل. أعد الاتصال لتحديث التوصيات.",
+  "{n} ms": "{n} مللي ثانية"
 }

@@ -207,6 +207,8 @@ pub fn pick_image() -> Option<String> {
 pub fn save_png(default_name: &str) -> Option<String> {
     let name = default_name.to_owned();
     std::thread::spawn(move || unsafe {
+        use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
         let _apt = Apartment;
         let dialog: IFileSaveDialog =
@@ -216,6 +218,13 @@ pub fn save_png(default_name: &str) -> Option<String> {
             .ok()?;
         let wide_ext: Vec<u16> = "png\0".encode_utf16().collect();
         let _ = dialog.SetDefaultExtension(windows::core::PCWSTR(wide_ext.as_ptr()));
+        let spec_name: Vec<u16> = "PNG image\0".encode_utf16().collect();
+        let spec_pat: Vec<u16> = "*.png\0".encode_utf16().collect();
+        let specs = [COMDLG_FILTERSPEC {
+            pszName: windows::core::PCWSTR(spec_name.as_ptr()),
+            pszSpec: windows::core::PCWSTR(spec_pat.as_ptr()),
+        }];
+        let _ = dialog.SetFileTypes(&specs);
         let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
         let _ = dialog.SetFileName(windows::core::PCWSTR(wide_name.as_ptr()));
         dialog.Show(None).ok()?;

@@ -453,8 +453,8 @@ fn export_card_png(
     })();
 
     *status.lock().unwrap() = Some(match res {
-        Ok(()) => "Saved PNG image".to_string(),
-        Err(e) => format!("Export failed: {e}"),
+        Ok(()) => tr("Saved PNG image").to_string(),
+        Err(e) => format!("{}: {e}", tr("Export failed")),
     });
     exporting.store(false, std::sync::atomic::Ordering::Relaxed);
 }
@@ -517,9 +517,9 @@ impl Desk {
         }
 
         let head = rect(box_r.left() + 26., box_r.top() + 20., box_r.width() - 52., 36.);
-        text(&mut ui, head, "Share lyrics", 20., Weight::Bold, WHITE);
+        text(&mut ui, head, tr("Share lyrics"), 20., Weight::Bold, WHITE);
         let hint_r = rect(head.left() + 140., head.top() + 6., head.width() - 190., 24.);
-        text(&mut ui, hint_r, "Select 1–4 lines", 13., Weight::Medium, muted_color());
+        text(&mut ui, hint_r, tr("Select 1-4 lines"), 13., Weight::Medium, muted_color());
         let close_r = rect(head.right() - 34., head.top() + 1., 34., 34.);
         let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !box_r.contains(p));
         if icon(&mut ui, "lc-close", close_r, Icon::Close, tr("Close"), false) || outside {
@@ -653,12 +653,12 @@ impl Desk {
         let save_r = rect(bar.right() - save_w, bar.top(), save_w, 38.);
         let copy_r = rect(save_r.left() - copy_w - 10., bar.top(), copy_w, 38.);
 
-        if pill(&mut ui, "lc-copy", copy_r, "Copy text", Some(Icon::Copy), false) {
+        if pill(&mut ui, "lc-copy", copy_r, tr("Copy text"), Some(Icon::Copy), false) {
             ui.ctx.copy_text(modal.formatted_text());
             *modal.status.lock().unwrap() = Some(tr("Copied").to_string());
         }
 
-        let save_lbl = if exporting { "Saving…" } else { "Save image" };
+        let save_lbl = if exporting { tr("Saving…") } else { tr("Save image") };
         if pill(&mut ui, "lc-save", save_r, save_lbl, Some(Icon::Download), exporting) && !exporting {
             let safe_title: String = modal
                 .song

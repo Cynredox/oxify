@@ -1132,5 +1132,18 @@
   "Echo out": "Έξοδος με ηχώ",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Αντιγράφηκε",
+  "Copy text": "Αντιγραφή κειμένου",
+  "Export failed": "Η εξαγωγή απέτυχε",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Οι στίχοι εντοπίζονται αυτόματα από αρχεία .lrc, .txt ή OpenLyrics .xml δίπλα στο αρχείο ήχου.",
+  "My theme": "Το θέμα μου",
+  "Save image": "Αποθήκευση εικόνας",
+  "Saved PNG image": "Η εικόνα PNG αποθηκεύτηκε",
+  "Select 1-4 lines": "Επιλέξτε 1-4 γραμμές",
+  "Share lyrics": "Κοινοποίηση στίχων",
+  "Something went wrong.": "Κάτι πήγε στραβά.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Τα θέματα είναι για όλους. Προτείνετε ένα στο GitHub και μόλις γίνει αποδεκτό θα εμφανιστεί εδώ με το όνομά σας. Ένας βοηθός AI μπορεί να τα κάνει όλα: αντιγράψτε τον οδηγό και επικολλήστε τον εκεί και θα σας ρωτήσει τι θέλετε. Μπορείτε επίσης να σύρετε ένα έτοιμο αρχείο στο παράθυρο.",
+  "You're offline. Reconnect to refresh recommendations.": "Είστε εκτός σύνδεσης. Συνδεθείτε ξανά για να ανανεώσετε τις προτάσεις.",
+  "{n} ms": "{n} ms"
 }

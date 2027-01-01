@@ -1132,5 +1132,18 @@
   "Echo out": "Visszhangos kilépés",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Másolva",
+  "Copy text": "Szöveg másolása",
+  "Export failed": "Az exportálás sikertelen",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "A dalszövegek automatikusan felismerésre kerülnek a hangfájl melletti .lrc, .txt vagy OpenLyrics .xml fájlokból.",
+  "My theme": "Saját témám",
+  "Save image": "Kép mentése",
+  "Saved PNG image": "PNG kép mentve",
+  "Select 1-4 lines": "Válassz ki 1-4 sort",
+  "Share lyrics": "Dalszöveg megosztása",
+  "Something went wrong.": "Valami hiba történt.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "A témák mindenkié. Javasolj egyet a GitHubon, és ha elfogadják, itt jelenik meg a neveddel. Egy AI asszisztens mindent elintéz: másold be az útmutatót oda, és megkérdezi, mit szeretnél. Egy kész fájlt az ablakra is húzhatsz.",
+  "You're offline. Reconnect to refresh recommendations.": "Offline vagy. Csatlakozz újra az ajánlások frissítéséhez.",
+  "{n} ms": "{n} ms"
 }

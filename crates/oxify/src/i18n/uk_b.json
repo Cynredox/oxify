@@ -1132,5 +1132,18 @@
   "Echo out": "Вихід з відлунням",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Скопійовано",
+  "Copy text": "Копіювати текст",
+  "Export failed": "Не вдалося експортувати",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Текст пісні автоматично визначається з файлів .lrc, .txt або OpenLyrics .xml поруч з аудіофайлом.",
+  "My theme": "Моя тема",
+  "Save image": "Зберегти зображення",
+  "Saved PNG image": "Зображення PNG збережено",
+  "Select 1-4 lines": "Виберіть 1–4 рядки",
+  "Share lyrics": "Поділитися текстом пісні",
+  "Something went wrong.": "Щось пішло не так.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Теми для всіх. Запропонуйте тему на GitHub, і після схвалення вона з'явиться тут із вашим ім'ям. ШІ-асистент може зробити все: скопіюйте посібник і вставте його туди, і він запитає, чого ви хочете. Готовий файл можна також перетягнути у вікно.",
+  "You're offline. Reconnect to refresh recommendations.": "Ви не в мережі. Підключіться знову, щоб оновити рекомендації.",
+  "{n} ms": "{n} мс"
 }

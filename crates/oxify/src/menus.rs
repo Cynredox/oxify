@@ -1476,7 +1476,7 @@ impl Desk {
                 }
                 if let Some(t) = self.audio.now_playing.as_ref() {
                     if matches!(self.pages.get(&Route::Lyrics(t.uri.clone())).map(AsRef::as_ref), Some(Page::Lyrics(l)) if !l.lines.is_empty()) {
-                        list.push(Entry::new(Icon::Lyrics, "Share lyrics", Do::ShareLyrics(Box::new(t.clone()))));
+                        list.push(Entry::new(Icon::Lyrics, tr("Share lyrics"), Do::ShareLyrics(Box::new(t.clone()))));
                     }
                 }
                 if let Some(t) = self.movable() {

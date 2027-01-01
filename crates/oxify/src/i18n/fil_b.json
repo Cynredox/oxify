@@ -1132,5 +1132,18 @@
   "Echo out": "Echo out",
   "Lyrics sources": "Lyrics sources",
   "Preload next songs": "Preload next songs",
-  "Same BPM for all songs": "Same BPM for all songs"
+  "Same BPM for all songs": "Same BPM for all songs",
+  "Copied": "Nakopya",
+  "Copy text": "Kopyahin ang teksto",
+  "Export failed": "Nabigo ang pag-export",
+  "Lyrics are detected automatically from .lrc, .txt, or OpenLyrics .xml files beside the audio file.": "Awtomatikong natutukoy ang lyrics mula sa mga .lrc, .txt, o OpenLyrics .xml file sa tabi ng audio file.",
+  "My theme": "Aking tema",
+  "Save image": "I-save ang larawan",
+  "Saved PNG image": "Na-save ang PNG na larawan",
+  "Select 1-4 lines": "Pumili ng 1-4 na linya",
+  "Share lyrics": "Ibahagi ang lyrics",
+  "Something went wrong.": "May nagkamali.",
+  "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Ang mga tema ay para sa lahat. Magmungkahi ng isa sa GitHub, at kapag tinanggap na ito ay lalabas dito kasama ang pangalan mo. Kayang gawin lahat ng AI assistant: kopyahin ang gabay at i-paste ito roon, at tatanungin ka nito kung ano ang gusto mo. Maaari ring i-drop ang isang tapos na file sa window.",
+  "You're offline. Reconnect to refresh recommendations.": "Offline ka. Kumonekta muli para ma-refresh ang mga rekomendasyon.",
+  "{n} ms": "{n} ms"
 }
