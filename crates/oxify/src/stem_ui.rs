@@ -422,10 +422,7 @@ impl Desk {
             .audio
             .now_playing
             .as_ref()
-            .is_some_and(|t| {
-                sep.ready_uri.lock().unwrap().as_deref() == Some(t.uri.as_str())
-                    && *sep.ready_model.lock().unwrap() == Some(model_kind.index())
-            });
+            .is_some_and(|t| sep.ready_uri.lock().unwrap().as_deref() == Some(t.uri.as_str()));
         let model_installed = stem_model::is_installed(&data_dir, model_kind);
         let has_cache = self
             .audio
@@ -773,34 +770,17 @@ impl Desk {
             };
             if sep_ready {
                 let r = ui.ctx.interact(id.with(("stem", idx)), groove, stage, layer, Sense::Drag);
-                if r.pressed {
-                    self.v.stem_groove_drag = Some((idx, 0.0));
-                }
                 if r.held {
-                    if let Some((drag_idx, dist)) = self.v.stem_groove_drag.as_mut() {
-                        if *drag_idx == idx {
-                            *dist += r.delta.length();
-                            if *dist > 3.0 {
-                                if let Some(ptr) = r.pointer {
-                                    let vx = p_outer.x - p_inner.x;
-                                    let vy = p_outer.y - p_inner.y;
-                                    let len_sq = (vx * vx + vy * vy).max(1.);
-                                    let proj = (((ptr.x - p_inner.x) * vx + (ptr.y - p_inner.y) * vy) / len_sq).clamp(0., 1.);
-                                    self.v.stem.levels[idx] = proj;
-                                    self.v.stem.muted[idx] = false;
-                                }
-                            }
-                        }
+                    if let Some(ptr) = ui.ctx.input.pointer {
+                        let vx = p_outer.x - p_inner.x;
+                        let vy = p_outer.y - p_inner.y;
+                        let len_sq = (vx * vx + vy * vy).max(1.);
+                        let proj = (((ptr.x - p_inner.x) * vx + (ptr.y - p_inner.y) * vy) / len_sq).clamp(0., 1.);
+                        self.v.stem.levels[idx] = proj;
+                        self.v.stem.muted[idx] = false;
                     }
-                } else if r.released {
-                    let dragged = self
-                        .v
-                        .stem_groove_drag
-                        .take()
-                        .is_some_and(|(drag_idx, dist)| drag_idx == idx && dist > 3.0);
-                    if r.clicked() && !dragged {
-                        self.v.stem.toggle_solo(kind);
-                    }
+                } else if r.clicked() {
+                    self.v.stem.toggle_solo(kind);
                 }
                 if r.hovered {
                     let gain = self.v.stem.effective_gain(kind);
