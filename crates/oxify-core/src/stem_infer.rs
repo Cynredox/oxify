@@ -80,7 +80,7 @@ pub fn stems_dir(base_data_dir: &Path) -> PathBuf {
 
 fn stem_cache_key(track_uri: &str, kind: StemModelKind) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
-    let ver: &[u8] = if matches!(kind, StemModelKind::ScNet) { b"\0v3" } else { b"" };
+    let ver: &[u8] = if matches!(kind, StemModelKind::ScNet) { b"\0v2" } else { b"" };
     for &b in track_uri
         .as_bytes()
         .iter()
@@ -331,21 +331,10 @@ pub fn delete_all_cached_stems(base_data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// SCNet's segment length: 343,980 samples (padded to 337 hops = 345,088 samples, 338 STFT frames).
-const SCNET_SEGMENT_SAMPLES: usize = 343_980;
-
-/// Matches SCNet's official right-padding rule so the frame count is even (338 frames).
-fn scnet_padding(len: usize) -> usize {
-    let mut padding = HOP_LEN - len % HOP_LEN;
-    if (len + padding) / HOP_LEN % 2 == 0 {
-        padding += HOP_LEN;
-    }
-    padding
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum StftWindow {
     Hann,
+    Rectangular,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,6 +348,7 @@ fn stft_window_vec(window: StftWindow) -> Vec<f32> {
         StftWindow::Hann => (0..N_FFT)
             .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / N_FFT as f32).cos()))
             .collect(),
+        StftWindow::Rectangular => vec![1.0; N_FFT],
     }
 }
 
@@ -581,26 +571,22 @@ pub fn separate_pcm(
         ];
 
         let is_scnet = matches!(kind, StemModelKind::ScNet);
-        let segment_samples = if is_scnet { SCNET_SEGMENT_SAMPLES } else { CHUNK_SAMPLES };
-        let scnet_pad = if is_scnet { scnet_padding(SCNET_SEGMENT_SAMPLES) } else { 0 };
-        let scnet_padded = segment_samples + scnet_pad;
+        let chunk_samples = if is_scnet { 337 * HOP_LEN } else { CHUNK_SAMPLES };
         let two_inputs = session.inputs().len() >= 2;
-        let num_chunks = total_frames.div_ceil(segment_samples).max(1);
+        let num_chunks = total_frames.div_ceil(chunk_samples).max(1);
 
         for c_idx in 0..num_chunks {
-            let start = c_idx * segment_samples;
-            let end = (start + segment_samples).min(total_frames);
+            let start = c_idx * chunk_samples;
+            let end = (start + chunk_samples).min(total_frames);
             let valid = end - start;
-            let padded_len = if is_scnet { scnet_padded } else { segment_samples };
 
-            let mut seg_l = vec![0.0f32; padded_len];
-            let mut seg_r = vec![0.0f32; padded_len];
+            let mut seg_l = vec![0.0f32; chunk_samples];
+            let mut seg_r = vec![0.0f32; chunk_samples];
             seg_l[..valid].copy_from_slice(&left[start..end]);
             seg_r[..valid].copy_from_slice(&right[start..end]);
 
-            // Official SCNet preprocessing: zero-pad each 343,980-sample segment to 337 hops,
-            // then a centered Hann STFT (reflect-padded, normalized), yielding [1, 4, 2049, 338].
-            // It outputs [1, 4, 4, 2049, 338] and expects a centered Hann iSTFT before stripping the pad.
+            // SCNet expects a spectrum-normalized [1, 4, 2049, 338] complex spectrum (rectangular window, reflect padding)
+            // and outputs [1, 4, 4, 2049, 338].
             let mut scnet_mean = 0.0f32;
             let mut scnet_std = 1.0f32;
             let outputs = if is_scnet {
@@ -608,7 +594,7 @@ pub fn separate_pcm(
                     &[seg_l, seg_r],
                     FREQ_BINS + 1,
                     0,
-                    StftWindow::Hann,
+                    StftWindow::Rectangular,
                     StftPad::Reflect,
                 );
                 let n = spec.len();
@@ -638,7 +624,7 @@ pub fn separate_pcm(
                     .run(ort::inputs![spec_val])
                     .map_err(|e| e.to_string())?
             } else {
-                let mut wav = Array2::<f32>::zeros((2, segment_samples));
+                let mut wav = Array2::<f32>::zeros((2, chunk_samples));
                 wav.row_mut(0).assign(&ndarray::ArrayView1::from(&seg_l));
                 wav.row_mut(1).assign(&ndarray::ArrayView1::from(&seg_r));
                 let wav_3d = wav.insert_axis(ndarray::Axis(0)).into_dyn();
@@ -713,7 +699,7 @@ pub fn separate_pcm(
                     let frames = shape[4] as usize;
                     let stride_s = 4 * bins * frames;
                     let (center_offset, window) = if is_scnet {
-                        (0, StftWindow::Hann)
+                        (0, StftWindow::Rectangular)
                     } else {
                         (HOP_LEN / 2, StftWindow::Hann)
                     };
@@ -728,9 +714,9 @@ pub fn separate_pcm(
                                 .iter()
                                 .map(|&y| y * scnet_std + scnet_mean)
                                 .collect();
-                            istft_spec(&restored, bins, frames, scnet_padded, center_offset, window)
+                            istft_spec(&restored, bins, frames, chunk_samples, center_offset, window)
                         } else {
-                            istft_spec(&data[base..base + stride_s], bins, frames, segment_samples, center_offset, window)
+                            istft_spec(&data[base..base + stride_s], bins, frames, chunk_samples, center_offset, window)
                         };
                         for i in 0..valid {
                             let dst = (start + i) * 2;
@@ -774,7 +760,7 @@ mod tests {
 
         for (bins, offset, win, pad) in [
             (FREQ_BINS, HOP_LEN / 2, StftWindow::Hann, StftPad::Zero),
-            (FREQ_BINS + 1, 0, StftWindow::Hann, StftPad::Reflect),
+            (FREQ_BINS + 1, 0, StftWindow::Rectangular, StftPad::Reflect),
         ] {
             let spec = stft_spec(&[l.clone(), r.clone()], bins, offset, win, pad);
             let frames = spec.shape()[2];
@@ -787,28 +773,25 @@ mod tests {
     }
 
     #[test]
-    fn scnet_uses_hann_window_and_official_segment_padding() {
-        // Official SCNet: 343,980-sample segment -> right-pad 1,108 zeros -> 337 hops -> 338 frames.
-        assert_eq!(scnet_padding(SCNET_SEGMENT_SAMPLES), 1_108);
-        assert_eq!((SCNET_SEGMENT_SAMPLES + 1_108) / HOP_LEN, 337);
-        assert_eq!((SCNET_SEGMENT_SAMPLES + 1_108) / HOP_LEN + 1, 338);
-
-        let win = stft_window_vec(StftWindow::Hann);
-        assert!(win[0] < 1e-6 && win[N_FFT / 2] > 0.999 && win[N_FFT - 1] < 1e-6);
-
-        // Centered Hann STFT (reflect-padded) round-trips the padded signal.
-        let len = SCNET_SEGMENT_SAMPLES + 1_108;
+    fn scnet_stft_uses_rectangular_window_without_spectral_leakage() {
+        let len = 12_288usize;
+        let bin = 32usize;
         let l: Vec<f32> = (0..len)
-            .map(|i| (2.0 * std::f32::consts::PI * 220.0 * i as f32 / SAMPLE_RATE as f32).sin() * 0.5)
+            .map(|i| (2.0 * std::f32::consts::PI * bin as f32 * i as f32 / N_FFT as f32).sin())
             .collect();
         let r = l.clone();
-        let spec = stft_spec(&[l.clone(), r.clone()], FREQ_BINS + 1, 0, StftWindow::Hann, StftPad::Reflect);
-        assert_eq!(spec.shape()[2], 338);
-        let [ol, or] = istft_spec(spec.as_slice().unwrap(), FREQ_BINS + 1, 338, len, 0, StftWindow::Hann);
-        for i in 1024..(len - 1024) {
-            assert!((ol[i] - l[i]).abs() < 1e-3, "L mismatch at {i}");
-            assert!((or[i] - r[i]).abs() < 1e-3, "R mismatch at {i}");
-        }
+
+        let spec = stft_spec(&[l, r], FREQ_BINS + 1, 0, StftWindow::Rectangular, StftPad::Reflect);
+        let f = 4usize; // interior frame away from edges
+        let mag = |b: usize| spec[[0, b, f]].hypot(spec[[1, b, f]]);
+        let main_mag = mag(bin);
+        assert!(main_mag > 10.0, "expected strong peak at bin {bin}, got {main_mag}");
+        assert!(
+            mag(bin - 1) < main_mag * 1e-3 && mag(bin + 1) < main_mag * 1e-3,
+            "neighboring bins leaked energy (Hann window?): prev={}, next={}, main={main_mag}",
+            mag(bin - 1),
+            mag(bin + 1)
+        );
     }
 
     #[test]
