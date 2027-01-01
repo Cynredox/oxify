@@ -23,8 +23,6 @@ pub struct SeparationStatus {
     pub progress_pct: AtomicU8,
     pub phase: Mutex<String>,
     pub ready_uri: Mutex<Option<String>>,
-    /// Model index (`StemModelKind::index`) that produced the ready stems.
-    pub ready_model: Mutex<Option<usize>>,
     pub error: Mutex<Option<String>>,
 }
 
@@ -35,7 +33,6 @@ impl SeparationStatus {
             progress_pct: AtomicU8::new(0),
             phase: Mutex::new(String::new()),
             ready_uri: Mutex::new(None),
-            ready_model: Mutex::new(None),
             error: Mutex::new(None),
         }
     }
@@ -293,7 +290,6 @@ pub fn delete_cached_stems_for_uri(base_data_dir: &Path, track_uri: &str) -> Res
         if sep.track_uri == track_uri {
             StemShared::global().set_separated(None);
             *separation_status().ready_uri.lock().unwrap() = None;
-            *separation_status().ready_model.lock().unwrap() = None;
         }
     }
     Ok(())
@@ -318,7 +314,6 @@ pub fn delete_cached_stem(base_data_dir: &Path, file_name: &str) -> Result<(), S
         if deleted_uris.iter().any(|u| u == &sep.track_uri) {
             StemShared::global().set_separated(None);
             *separation_status().ready_uri.lock().unwrap() = None;
-            *separation_status().ready_model.lock().unwrap() = None;
         }
     }
     Ok(())
@@ -333,7 +328,6 @@ pub fn delete_all_cached_stems(base_data_dir: &Path) -> Result<(), String> {
     }
     StemShared::global().set_separated(None);
     *separation_status().ready_uri.lock().unwrap() = None;
-    *separation_status().ready_model.lock().unwrap() = None;
     Ok(())
 }
 
@@ -758,7 +752,6 @@ pub fn separate_pcm(
         };
         StemShared::global().set_separated(Some(result.clone()));
         *status.ready_uri.lock().unwrap() = Some(track_uri.to_string());
-        *status.ready_model.lock().unwrap() = Some(kind.index());
         Ok(result)
     })();
 
