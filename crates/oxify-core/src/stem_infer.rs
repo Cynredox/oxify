@@ -80,11 +80,40 @@ pub fn stems_dir(base_data_dir: &Path) -> PathBuf {
 
 fn stem_cache_key(track_uri: &str, kind: StemModelKind) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
-    for &b in track_uri.as_bytes().iter().chain(b"\0").chain(kind.filename().as_bytes()) {
+    let ver: &[u8] = if matches!(kind, StemModelKind::ScNet) { b"\0v2" } else { b"" };
+    for &b in track_uri
+        .as_bytes()
+        .iter()
+        .chain(b"\0")
+        .chain(kind.filename().as_bytes())
+        .chain(ver)
+    {
         h ^= b as u64;
         h = h.wrapping_mul(0x100000001b3);
     }
     format!("{h:016x}.oxstem")
+}
+
+fn is_stale_scnet_entry(e: &CachedStemEntry) -> bool {
+    e.model_label.starts_with("SCNet")
+        && e.file_name != stem_cache_key(&e.track_uri, StemModelKind::ScNet)
+}
+
+fn prune_stale_scnet_unlocked(base_data_dir: &Path, entries: &mut Vec<CachedStemEntry>) -> bool {
+    let dir = stems_dir(base_data_dir);
+    let before = entries.len();
+    entries.retain(|e| {
+        if is_stale_scnet_entry(e) {
+            let path = dir.join(&e.file_name);
+            if path.exists() {
+                let _ = std::fs::remove_file(&path);
+            }
+            false
+        } else {
+            true
+        }
+    });
+    entries.len() != before
 }
 
 fn cache_lock() -> &'static Mutex<()> {
@@ -117,6 +146,9 @@ pub fn list_cached_stems(base_data_dir: &Path) -> Vec<CachedStemEntry> {
     let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
     let dir = stems_dir(base_data_dir);
     let mut entries = read_index_unlocked(base_data_dir);
+    if prune_stale_scnet_unlocked(base_data_dir, &mut entries) {
+        let _ = write_index_unlocked(base_data_dir, &entries);
+    }
     entries.retain(|e| dir.join(&e.file_name).is_file());
     entries.sort_by(|a, b| b.created_ms.cmp(&a.created_ms));
     entries
@@ -208,6 +240,7 @@ pub fn save_cached_stems(
 
     let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
     let mut entries = read_index_unlocked(base_data_dir);
+    prune_stale_scnet_unlocked(base_data_dir, &mut entries);
     entries.retain(|e| e.file_name != file_name);
     entries.push(CachedStemEntry {
         track_uri: stems.track_uri.clone(),
@@ -231,7 +264,11 @@ pub fn save_cached_stems(
 pub fn has_any_cached_stems_for_uri(base_data_dir: &Path, track_uri: &str) -> bool {
     let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
     let dir = stems_dir(base_data_dir);
-    read_index_unlocked(base_data_dir)
+    let mut entries = read_index_unlocked(base_data_dir);
+    if prune_stale_scnet_unlocked(base_data_dir, &mut entries) {
+        let _ = write_index_unlocked(base_data_dir, &entries);
+    }
+    entries
         .into_iter()
         .any(|e| e.track_uri == track_uri && dir.join(&e.file_name).is_file())
 }
@@ -294,19 +331,61 @@ pub fn delete_all_cached_stems(base_data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Computes Hann-windowed STFT `[4, bins, frames]` (L_re, L_im, R_re, R_im) for a stereo chunk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StftWindow {
+    Hann,
+    Rectangular,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StftPad {
+    Zero,
+    Reflect,
+}
+
+fn stft_window_vec(window: StftWindow) -> Vec<f32> {
+    match window {
+        StftWindow::Hann => (0..N_FFT)
+            .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / N_FFT as f32).cos()))
+            .collect(),
+        StftWindow::Rectangular => vec![1.0; N_FFT],
+    }
+}
+
+#[inline]
+fn reflect_index(mut idx: isize, len: usize) -> usize {
+    if len <= 1 {
+        return 0;
+    }
+    let max_i = (len - 1) as isize;
+    while idx < 0 || idx > max_i {
+        if idx < 0 {
+            idx = -idx;
+        }
+        if idx > max_i {
+            idx = 2 * max_i - idx;
+        }
+    }
+    idx as usize
+}
+
+/// Computes STFT `[4, bins, frames]` (L_re, L_im, R_re, R_im) for a stereo chunk.
 /// `center_offset` is `HOP_LEN / 2` (512) for HTDemucs (`bins == 2048`) to match `HTDemucs._spec`,
 /// and `0` for standard centered STFT (`bins == 2049`, SCNet).
-fn stft_spec(chunk: &[Vec<f32>; 2], bins: usize, center_offset: usize) -> Array3<f32> {
+fn stft_spec(
+    chunk: &[Vec<f32>; 2],
+    bins: usize,
+    center_offset: usize,
+    window: StftWindow,
+    padding: StftPad,
+) -> Array3<f32> {
     let len = chunk[0].len();
     let pad = N_FFT / 2;
     let frames = (len / HOP_LEN) + 1;
     let mut out = Array3::<f32>::zeros((4, bins, frames));
     let mut planner = FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(N_FFT);
-    let hann: Vec<f32> = (0..N_FFT)
-        .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / N_FFT as f32).cos()))
-        .collect();
+    let win = stft_window_vec(window);
     let scale = 1.0 / (N_FFT as f32).sqrt();
     let mut buf = vec![Complex32::ZERO; N_FFT];
 
@@ -314,13 +393,24 @@ fn stft_spec(chunk: &[Vec<f32>; 2], bins: usize, center_offset: usize) -> Array3
         for f in 0..frames {
             let center = f * HOP_LEN + center_offset;
             for i in 0..N_FFT {
-                let idx = center + i;
-                let s = if idx >= pad && idx - pad < len {
-                    chunk[ch][idx - pad]
-                } else {
-                    0.0
+                let raw = (center + i) as isize - pad as isize;
+                let s = match padding {
+                    StftPad::Zero => {
+                        if raw >= 0 && (raw as usize) < len {
+                            chunk[ch][raw as usize]
+                        } else {
+                            0.0
+                        }
+                    }
+                    StftPad::Reflect => {
+                        if len == 0 {
+                            0.0
+                        } else {
+                            chunk[ch][reflect_index(raw, len)]
+                        }
+                    }
                 };
-                buf[i] = Complex32::new(s * hann[i], 0.0);
+                buf[i] = Complex32::new(s * win[i], 0.0);
             }
             fft.process(&mut buf);
             for b in 0..bins {
@@ -333,13 +423,18 @@ fn stft_spec(chunk: &[Vec<f32>; 2], bins: usize, center_offset: usize) -> Array3
 }
 
 /// Computes inverse STFT (overlap-add) from `[4, bins, frames]` (L_re, L_im, R_re, R_im) into stereo `[L, R]` of length `len`.
-fn istft_spec(spec: &[f32], bins: usize, frames: usize, len: usize, center_offset: usize) -> [Vec<f32>; 2] {
+fn istft_spec(
+    spec: &[f32],
+    bins: usize,
+    frames: usize,
+    len: usize,
+    center_offset: usize,
+    window: StftWindow,
+) -> [Vec<f32>; 2] {
     let pad = N_FFT / 2;
     let mut planner = FftPlanner::<f32>::new();
     let ifft = planner.plan_fft_inverse(N_FFT);
-    let hann: Vec<f32> = (0..N_FFT)
-        .map(|i| 0.5 * (1.0 - (2.0 * std::f32::consts::PI * i as f32 / N_FFT as f32).cos()))
-        .collect();
+    let win = stft_window_vec(window);
     let scale = 1.0 / (N_FFT as f32).sqrt();
     let mut out = [vec![0.0f32; len], vec![0.0f32; len]];
     let mut win_sum = vec![0.0f32; len];
@@ -371,7 +466,7 @@ fn istft_spec(spec: &[f32], bins: usize, frames: usize, len: usize, center_offse
                 let idx = center + i;
                 if idx >= pad && idx - pad < len {
                     let dst = idx - pad;
-                    let w = hann[i];
+                    let w = win[i];
                     out[ch][dst] += buf[i].re * scale * w;
                     win_sum[dst] += w * w;
                 }
@@ -490,24 +585,41 @@ pub fn separate_pcm(
             seg_l[..valid].copy_from_slice(&left[start..end]);
             seg_r[..valid].copy_from_slice(&right[start..end]);
 
-            // SCNet expects a normalized [1, 4, 2049, 338] complex spectrum input and outputs [1, 4, 4, 2049, 338].
-            let mut gain_scale = 1.0f32;
+            // SCNet expects a spectrum-normalized [1, 4, 2049, 338] complex spectrum (rectangular window, reflect padding)
+            // and outputs [1, 4, 4, 2049, 338].
+            let mut scnet_mean = 0.0f32;
+            let mut scnet_std = 1.0f32;
             let outputs = if is_scnet {
-                let energy: f32 = seg_l.iter().chain(seg_r.iter()).map(|&x| x * x).sum();
-                let rms = (energy / (chunk_samples * 2) as f32).sqrt();
-                if rms > 1e-5 {
-                    gain_scale = rms;
-                    for x in &mut seg_l {
-                        *x /= rms;
-                    }
-                    for x in &mut seg_r {
-                        *x /= rms;
-                    }
+                let mut spec = stft_spec(
+                    &[seg_l, seg_r],
+                    FREQ_BINS + 1,
+                    0,
+                    StftWindow::Rectangular,
+                    StftPad::Reflect,
+                );
+                let n = spec.len();
+                let sum: f64 = spec.iter().map(|&x| x as f64).sum();
+                let mean = sum / (n.max(1) as f64);
+                let var = if n > 1 {
+                    spec.iter()
+                        .map(|&x| {
+                            let d = x as f64 - mean;
+                            d * d
+                        })
+                        .sum::<f64>()
+                        / ((n - 1) as f64)
+                } else {
+                    0.0
+                };
+                let std = var.sqrt();
+                scnet_mean = mean as f32;
+                scnet_std = std as f32;
+                let denom = 1e-5 + scnet_std;
+                for x in spec.iter_mut() {
+                    *x = (*x - scnet_mean) / denom;
                 }
-                let spec = stft_spec(&[seg_l, seg_r], FREQ_BINS + 1, 0)
-                    .insert_axis(ndarray::Axis(0))
-                    .into_dyn();
-                let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
+                let spec_dyn = spec.insert_axis(ndarray::Axis(0)).into_dyn();
+                let spec_val = ort::value::Tensor::from_array(spec_dyn).map_err(|e| e.to_string())?;
                 session
                     .run(ort::inputs![spec_val])
                     .map_err(|e| e.to_string())?
@@ -519,9 +631,15 @@ pub fn separate_pcm(
                 let wav_val = ort::value::Tensor::from_array(wav_3d).map_err(|e| e.to_string())?;
 
                 if two_inputs {
-                    let spec = stft_spec(&[seg_l, seg_r], FREQ_BINS, HOP_LEN / 2)
-                        .insert_axis(ndarray::Axis(0))
-                        .into_dyn();
+                    let spec = stft_spec(
+                        &[seg_l, seg_r],
+                        FREQ_BINS,
+                        HOP_LEN / 2,
+                        StftWindow::Hann,
+                        StftPad::Zero,
+                    )
+                    .insert_axis(ndarray::Axis(0))
+                    .into_dyn();
                     let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
                     session
                         .run(ort::inputs![wav_val, spec_val])
@@ -562,8 +680,8 @@ pub fn separate_pcm(
                         }
                         for i in 0..valid.min(t_len) {
                             let dst = (start + i) * 2;
-                            let sl = data[base + i] * gain_scale;
-                            let sr = data[base + t_len + i] * gain_scale;
+                            let sl = data[base + i];
+                            let sr = data[base + t_len + i];
                             if sl.is_finite() {
                                 out_stems[dst_stem][dst] += sl;
                             }
@@ -580,18 +698,30 @@ pub fn separate_pcm(
                     let bins = shape[3] as usize;
                     let frames = shape[4] as usize;
                     let stride_s = 4 * bins * frames;
+                    let (center_offset, window) = if is_scnet {
+                        (0, StftWindow::Rectangular)
+                    } else {
+                        (HOP_LEN / 2, StftWindow::Hann)
+                    };
                     for s in 0..s_count {
                         let dst_stem = map_stem(s);
                         let base = s * stride_s;
                         if base + stride_s > data.len() {
                             continue;
                         }
-                        let center_offset = if bins == FREQ_BINS { HOP_LEN / 2 } else { 0 };
-                        let [il, ir] = istft_spec(&data[base..base + stride_s], bins, frames, chunk_samples, center_offset);
+                        let [il, ir] = if is_scnet {
+                            let restored: Vec<f32> = data[base..base + stride_s]
+                                .iter()
+                                .map(|&y| y * scnet_std + scnet_mean)
+                                .collect();
+                            istft_spec(&restored, bins, frames, chunk_samples, center_offset, window)
+                        } else {
+                            istft_spec(&data[base..base + stride_s], bins, frames, chunk_samples, center_offset, window)
+                        };
                         for i in 0..valid {
                             let dst = (start + i) * 2;
-                            out_stems[dst_stem][dst] += il[i] * gain_scale;
-                            out_stems[dst_stem][dst + 1] += ir[i] * gain_scale;
+                            out_stems[dst_stem][dst] += il[i];
+                            out_stems[dst_stem][dst + 1] += ir[i];
                         }
                     }
                 }
@@ -628,15 +758,102 @@ mod tests {
         let l: Vec<f32> = (0..len).map(|i| (i as f32 * 0.015).sin() * 0.5).collect();
         let r: Vec<f32> = (0..len).map(|i| (i as f32 * 0.021).cos() * 0.5).collect();
 
-        for (bins, offset) in [(FREQ_BINS, HOP_LEN / 2), (FREQ_BINS + 1, 0)] {
-            let spec = stft_spec(&[l.clone(), r.clone()], bins, offset);
+        for (bins, offset, win, pad) in [
+            (FREQ_BINS, HOP_LEN / 2, StftWindow::Hann, StftPad::Zero),
+            (FREQ_BINS + 1, 0, StftWindow::Rectangular, StftPad::Reflect),
+        ] {
+            let spec = stft_spec(&[l.clone(), r.clone()], bins, offset, win, pad);
             let frames = spec.shape()[2];
-            let [ol, or] = istft_spec(spec.as_slice().unwrap(), bins, frames, len, offset);
+            let [ol, or] = istft_spec(spec.as_slice().unwrap(), bins, frames, len, offset, win);
             for i in 1024..(len - 1024) {
                 assert!((ol[i] - l[i]).abs() < 1e-3, "L mismatch at {i} (offset={offset})");
                 assert!((or[i] - r[i]).abs() < 1e-3, "R mismatch at {i} (offset={offset})");
             }
         }
+    }
+
+    #[test]
+    fn scnet_stft_uses_rectangular_window_without_spectral_leakage() {
+        let len = 12_288usize;
+        let bin = 32usize;
+        let l: Vec<f32> = (0..len)
+            .map(|i| (2.0 * std::f32::consts::PI * bin as f32 * i as f32 / N_FFT as f32).sin())
+            .collect();
+        let r = l.clone();
+
+        let spec = stft_spec(&[l, r], FREQ_BINS + 1, 0, StftWindow::Rectangular, StftPad::Reflect);
+        let f = 4usize; // interior frame away from edges
+        let mag = |b: usize| spec[[0, b, f]].hypot(spec[[1, b, f]]);
+        let main_mag = mag(bin);
+        assert!(main_mag > 10.0, "expected strong peak at bin {bin}, got {main_mag}");
+        assert!(
+            mag(bin - 1) < main_mag * 1e-3 && mag(bin + 1) < main_mag * 1e-3,
+            "neighboring bins leaked energy (Hann window?): prev={}, next={}, main={main_mag}",
+            mag(bin - 1),
+            mag(bin + 1)
+        );
+    }
+
+    #[test]
+    fn stale_scnet_cache_is_rejected_and_pruned_while_htdemucs_remains() {
+        let dir = std::env::temp_dir().join(format!("oxify_stem_cache_ver_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let stems = SeparatedStems {
+            track_uri: "spotify:track:ver_test".to_string(),
+            sample_rate: 44_100,
+            stems: [
+                vec![0.1, -0.1],
+                vec![0.2, -0.2],
+                vec![0.3, -0.3],
+                vec![0.4, -0.4],
+            ],
+        };
+        let meta = CachedStemMeta {
+            title: "Ver Track".to_string(),
+            artist: "Ver Artist".to_string(),
+            album: "Ver Album".to_string(),
+            duration_ms: 1000,
+            art_url: String::new(),
+        };
+
+        // Save valid HTDemucs cache
+        save_cached_stems(&dir, StemModelKind::HtDemucs, &meta, &stems).unwrap();
+
+        // Simulate an old v1 SCNet cache file & index.json entry (without version tag)
+        let old_scnet_file = "0123456789abcdef.oxstem";
+        let old_scnet_path = stems_dir(&dir).join(old_scnet_file);
+        std::fs::write(&old_scnet_path, b"OXSTEM01dummy").unwrap();
+        let mut entries = read_index_unlocked(&dir);
+        entries.push(CachedStemEntry {
+            track_uri: "spotify:track:ver_test".to_string(),
+            title: "Ver Track".to_string(),
+            artist: "Ver Artist".to_string(),
+            album: "Ver Album".to_string(),
+            duration_ms: 1000,
+            art_url: String::new(),
+            model_idx: 0,
+            model_label: "SCNet (Recommended · 50 MB)".to_string(),
+            sample_rate: 44_100,
+            frames: 1,
+            file_name: old_scnet_file.to_string(),
+            size_bytes: 13,
+            created_ms: 1,
+        });
+        write_index_unlocked(&dir, &entries).unwrap();
+
+        // Old SCNet cache must not be loaded
+        assert!(load_cached_stems(&dir, StemModelKind::ScNet, "spotify:track:ver_test").is_none());
+        assert!(!has_cached_stems(&dir, StemModelKind::ScNet, "spotify:track:ver_test"));
+
+        // Listing prunes the stale SCNet file and index entry, while HTDemucs stays intact
+        let listed = list_cached_stems(&dir);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].model_label, StemModelKind::HtDemucs.label());
+        assert!(!old_scnet_path.exists());
+        assert!(load_cached_stems(&dir, StemModelKind::HtDemucs, "spotify:track:ver_test").is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
