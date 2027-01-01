@@ -588,7 +588,7 @@ impl Desk {
             card.left() + 28.,
             stage_top,
             card.width() - 56.,
-            card.bottom() - 88. - stage_top,
+            card.bottom() - 124. - stage_top,
         );
         let center_pt = stage.center();
         let puck_r = (stage.width().min(stage.height()) * 0.44).clamp(140., 245.);
@@ -865,6 +865,47 @@ impl Desk {
         }
         if play_hit.clicked() {
             self.toggle();
+        }
+
+        // Bass boost: on or off, and how strong. It only acts while the bass is left too exposed.
+        let row = rect(card.left() + 28., card.bottom() - 110., card.width() - 56., 30.);
+        let shared = oxify_player::stem::StemShared::global();
+        let mut on = !self.extra.no_stem_bass_boost;
+        let mut strength = self.extra.stem_bass_boost.unwrap_or(0.6);
+        let toggle_r = rect(row.left(), row.top(), 132., 30.);
+        let label = if on { "Bass boost: On" } else { "Bass boost: Off" };
+        let mut changed = false;
+        if pill(&mut ui, "stem-bass-boost", toggle_r, label, None, on) {
+            on = !on;
+            changed = true;
+        }
+        let status_w = 92.;
+        let slider_r = rect(toggle_r.right() + 14., row.top() + 4., (row.width() - toggle_r.width() - status_w - 28.).max(60.), 22.);
+        let slid = ui.in_rect("stem-bass-strength", slider_r, |ui| {
+            ui.add(Slider::new(&mut strength, 0.0..=1.0).scale(0.55).width(slider_r.width()).tint(accent).track_color(Color::white(0.18)))
+        });
+        ui.ctx.access_label(slid.id, "Bass boost strength");
+        changed |= slid.changed();
+        if changed {
+            self.extra.no_stem_bass_boost = !on;
+            self.extra.stem_bass_boost = Some(strength);
+            shared.set_bass_boost(if on { strength } else { 0.0 });
+        }
+        // Written once the drag ends, not on every step of it.
+        if slid.released || (changed && !slid.held) {
+            self.save();
+        }
+        let active = shared.bass_boost_active();
+        let status = if !on {
+            "Off".to_string()
+        } else if sep_ready && active > 0.02 {
+            format!("Boosting {:.0}%", active * 100.)
+        } else {
+            "Standing by".to_string()
+        };
+        text(&mut ui, rect(row.right() - status_w, row.top() + 5., status_w, 22.), &status, 12., Weight::Semibold, muted_color());
+        if on && sep_ready {
+            ui.ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
         // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset (dimmed & disabled when unseparated)

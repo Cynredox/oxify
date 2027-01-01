@@ -158,6 +158,10 @@ pub struct StemShared {
     fx: AtomicU8,
     fx_amount: AtomicU32,
     position_frame: std::sync::atomic::AtomicU64,
+    /// Strength of [`BassBoost`] as `f32` bits, 0 when off.
+    bass_boost: AtomicU32,
+    /// How much of it went into the latest frame.
+    bass_boost_active: AtomicU32,
     separated: std::sync::RwLock<Option<Arc<SeparatedStems>>>,
 }
 
@@ -174,12 +178,24 @@ impl StemShared {
             fx: AtomicU8::new(0),
             fx_amount: AtomicU32::new(0.45f32.to_bits()),
             position_frame: std::sync::atomic::AtomicU64::new(0),
+            bass_boost: AtomicU32::new(0.6f32.to_bits()),
+            bass_boost_active: AtomicU32::new(0),
             separated: std::sync::RwLock::new(None),
         }
     }
 
     pub fn set_position_frame(&self, frame: u64) {
         self.position_frame.store(frame, Ordering::Relaxed);
+    }
+
+    /// Sets the bass boost, `0.0..=1.0`. Apart from [`StemState`] so that Reset keeps it.
+    pub fn set_bass_boost(&self, strength: f32) {
+        self.bass_boost.store(strength.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    /// How much boost the audio being played is getting right now.
+    pub fn bass_boost_active(&self) -> f32 {
+        f32::from_bits(self.bass_boost_active.load(Ordering::Relaxed))
     }
 
     pub fn set_separated(&self, stems: Option<SeparatedStems>) {
@@ -222,6 +238,103 @@ impl StemShared {
     }
 }
 
+/// Second-order Butterworth section.
+#[derive(Clone, Copy, Default)]
+struct Biquad {
+    b0: f32,
+    b1: f32,
+    b2: f32,
+    a1: f32,
+    a2: f32,
+    z1: f32,
+    z2: f32,
+}
+
+impl Biquad {
+    fn new(sample_rate: f32, hz: f32, highpass: bool) -> Self {
+        let w = 2.0 * std::f32::consts::PI * hz / sample_rate;
+        let (sin, cos) = w.sin_cos();
+        let alpha = sin * std::f32::consts::FRAC_1_SQRT_2;
+        let a0 = 1.0 + alpha;
+        let edge = if highpass { 1.0 + cos } else { 1.0 - cos } / 2.0;
+        let middle = if highpass { -(1.0 + cos) } else { 1.0 - cos };
+        Self {
+            b0: edge / a0,
+            b1: middle / a0,
+            b2: edge / a0,
+            a1: -2.0 * cos / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0,
+        }
+    }
+
+    #[inline]
+    fn run(&mut self, x: f32) -> f32 {
+        let y = self.b0 * x + self.z1;
+        self.z1 = self.b1 * x - self.a1 * y + self.z2;
+        self.z2 = self.b2 * x - self.a2 * y;
+        y
+    }
+}
+
+/// Makes a bass stem heard on its own: adds harmonics of the deep notes, which small
+/// speakers can play and the ear hears as the low note.
+#[derive(Clone, Copy)]
+struct BassBoost {
+    low: Biquad,
+    high: [Biquad; 2],
+    top: Biquad,
+    /// Recent peak of the deep part, and how fast it falls.
+    peak: f32,
+    fall: f32,
+    /// Recent peak of everything else that is playing.
+    others: f32,
+    others_fall: f32,
+    /// How much the bass needs help right now, `0.0..=1.0`, eased to avoid clicks.
+    need: f32,
+    ease: f32,
+}
+
+impl BassBoost {
+    fn new(sample_rate: f32) -> Self {
+        Self {
+            low: Biquad::new(sample_rate, 150.0, false),
+            high: [Biquad::new(sample_rate, 100.0, true); 2],
+            top: Biquad::new(sample_rate, 900.0, false),
+            peak: 0.0,
+            fall: (-1.0 / (0.1 * sample_rate)).exp(),
+            others: 0.0,
+            others_fall: (-1.0 / (0.4 * sample_rate)).exp(),
+            need: 0.0,
+            ease: 1.0 - (-1.0 / (0.08 * sample_rate)).exp(),
+        }
+    }
+
+    /// `bass` is the bass after its slider, `others` the rest of the mix after theirs.
+    /// Returns the bass to play and how much boost went into it. Nothing is changed when
+    /// `strength` is 0, or while the other stems are at least as loud as the bass.
+    #[inline]
+    fn run(&mut self, bass: f32, others: f32, strength: f32) -> (f32, f32) {
+        let low = self.low.run(bass);
+        // Shaped relative to its own level, so a quiet bass gets its harmonics too.
+        self.peak = low.abs().max(self.peak * self.fall);
+        self.others = others.abs().max(self.others * self.others_fall);
+        let level = self.peak.max(1e-4);
+        let n = low / level;
+        let shaped = level * (0.6 * (3.0 * n).tanh() + 0.4 * n.abs());
+        let once = self.high[0].run(shaped);
+        let twice = self.high[1].run(once);
+        let harmonics = self.top.run(twice);
+        // Near silence there is no bass to help.
+        let target = if self.peak < 0.005 { 0.0 } else { (1.0 - self.others / level).clamp(0.0, 1.0) };
+        self.need += self.ease * (target - self.need);
+        let amount = strength * self.need;
+        // The deep part is turned down a little to leave room for the harmonics.
+        (bass * (1.0 - 0.5 * amount) + harmonics * 1.6 * amount, amount)
+    }
+}
+
 /// Real-time 4-band + Mid/Side stem splitter, reverse buffer, and Filter/Echo FX processor.
 pub struct StemRuntime {
     shared: Arc<StemShared>,
@@ -235,6 +348,7 @@ pub struct StemRuntime {
     bass_z: [f32; 2],
     mid_z: [f32; 2],
     fx_z: [f32; 2],
+    bass_boost: [BassBoost; 2],
     // Echo delay buffer (stereo interleaved)
     echo_buf: Vec<f32>,
     echo_pos: usize,
@@ -262,6 +376,7 @@ impl StemRuntime {
             bass_z: [0.0; 2],
             mid_z: [0.0; 2],
             fx_z: [0.0; 2],
+            bass_boost: [BassBoost::new(sr); 2],
             echo_buf: vec![0.0; echo_frames.max(1) * ch],
             echo_pos: 0,
             rev_buf: vec![0.0; rev_frames.max(1) * ch],
@@ -282,28 +397,25 @@ impl StemRuntime {
 
         // 1. Neural separated stems (if ready for this track) or 4-stem real-time crossover + Mid/Side fallback
         let bypass = gains.iter().all(|&g| g >= 0.999);
-        if !bypass {
+        if bypass {
+            self.shared.bass_boost_active.store(0, Ordering::Relaxed);
+        } else {
             let [g_vocals, g_drums, g_bass, g_other] = gains;
             let pos = self.shared.position_frame.load(Ordering::Relaxed) as usize;
             let used_neural = if let Some(sep) = self.shared.separated() {
                 let src_frame = ((pos as f64 * sep.sample_rate.max(1) as f64) / self.out_rate as f64).round() as usize;
                 let idx = src_frame * 2;
                 if idx + 1 < sep.stems[0].len() {
-                    if ch == 2 {
-                        samples[0] = sep.stems[0][idx] * g_vocals
-                            + sep.stems[1][idx] * g_drums
-                            + sep.stems[2][idx] * g_bass
-                            + sep.stems[3][idx] * g_other;
-                        samples[1] = sep.stems[0][idx + 1] * g_vocals
-                            + sep.stems[1][idx + 1] * g_drums
-                            + sep.stems[2][idx + 1] * g_bass
-                            + sep.stems[3][idx + 1] * g_other;
-                    } else {
-                        samples[0] = sep.stems[0][idx] * g_vocals
-                            + sep.stems[1][idx] * g_drums
-                            + sep.stems[2][idx] * g_bass
-                            + sep.stems[3][idx] * g_other;
+                    let strength = f32::from_bits(self.shared.bass_boost.load(Ordering::Relaxed));
+                    let mut active = 0.0f32;
+                    for c in 0..ch {
+                        let i = idx + c;
+                        let others = sep.stems[0][i] * g_vocals + sep.stems[1][i] * g_drums + sep.stems[3][i] * g_other;
+                        let (bass, amount) = self.bass_boost[c].run(sep.stems[2][i] * g_bass, others, strength);
+                        active = active.max(amount);
+                        samples[c] = others + bass;
                     }
+                    self.shared.bass_boost_active.store(active.to_bits(), Ordering::Relaxed);
                     true
                 } else {
                     false
@@ -385,6 +497,42 @@ impl StemRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Level of `hz` in `x`, as the amplitude of a sine.
+    fn tone(x: &[f32], sample_rate: f32, hz: f32) -> f32 {
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (i, &v) in x.iter().enumerate() {
+            let (sin, cos) = (2.0 * std::f32::consts::PI * hz * i as f32 / sample_rate).sin_cos();
+            re += v * cos;
+            im += v * sin;
+        }
+        2.0 * re.hypot(im) / x.len() as f32
+    }
+
+    #[test]
+    fn bass_boost_acts_only_when_bass_is_left_on_its_own() {
+        let sr = 48_000.0f32;
+        let sine = |level: f32, hz: f32, i: usize| level * (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin();
+        for level in [0.1f32, 0.5, 0.95] {
+            let (mut off, mut covered, mut alone) = (BassBoost::new(sr), BassBoost::new(sr), BassBoost::new(sr));
+            let mut out = Vec::new();
+            for i in 0..96_000 {
+                let bass = sine(level, 55.0, i);
+                assert_eq!(off.run(bass, 0.0, 0.0).0, bass);
+                let (with_others, _) = covered.run(bass, sine(level * 1.2, 1_000.0, i), 1.0);
+                if i > 48_000 {
+                    assert!((with_others - bass).abs() < level * 0.05, "boosted under other stems");
+                }
+                out.push(alone.run(bass, 0.0, 0.6).0);
+            }
+            let settled = &out[48_000..];
+            assert!(tone(settled, sr, 110.0) + tone(settled, sr, 165.0) > level * 0.2, "no harmonics at {level}");
+
+            let mut full = BassBoost::new(sr);
+            let peak = (0..96_000).fold(0.0f32, |m, i| m.max(full.run(sine(level, 55.0, i), 0.0, 1.0).0.abs()));
+            assert!(peak <= 1.0, "clips at {level}: {peak}");
+        }
+    }
 
     #[test]
     fn solo_and_mute_determine_effective_gain() {
