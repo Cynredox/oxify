@@ -1801,6 +1801,9 @@ impl Engine {
         if let Some(sep) = stem::StemShared::global().separated() {
             if Some(sep.track_uri.as_str()) != now_uri {
                 stem::StemShared::global().set_separated(None);
+                let status = oxify_core::stem_infer::separation_status();
+                *status.ready_uri.lock().unwrap() = None;
+                *status.ready_model.lock().unwrap() = None;
             }
         }
         let song_pace = self.state.now_playing.as_ref().map_or(1., |t| self.paces.pace(t));
@@ -2647,6 +2650,7 @@ impl Engine {
                     if let Some(cached) = oxify_core::stem_infer::load_cached_stems(&data_dir, kind, &uri) {
                         stem::StemShared::global().set_separated(Some(cached));
                         *status.ready_uri.lock().unwrap() = Some(uri);
+                        *status.ready_model.lock().unwrap() = Some(kind.index());
                         *status.error.lock().unwrap() = None;
                         status.progress_pct.store(100, std::sync::atomic::Ordering::Relaxed);
                         return;
