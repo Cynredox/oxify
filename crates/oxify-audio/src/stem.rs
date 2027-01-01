@@ -258,7 +258,7 @@ impl StemRuntime {
             out_rate: sr,
             lp_bass_a: coeff(220.0),
             lp_mid_a: coeff(4200.0),
-            lp_fx_a: coeff(950.0),
+            lp_fx_a: coeff(420.0),
             bass_z: [0.0; 2],
             mid_z: [0.0; 2],
             fx_z: [0.0; 2],
@@ -280,27 +280,7 @@ impl StemRuntime {
             return;
         }
 
-        // 1. Reverse ring buffer
-        let rev_len = self.rev_buf.len() / ch;
-        if reverse {
-            if !self.was_reverse {
-                self.rev_read = (self.rev_write + rev_len - 1) % rev_len;
-                self.was_reverse = true;
-            }
-            for c in 0..ch {
-                let idx = self.rev_read * ch + c;
-                samples[c] = self.rev_buf[idx];
-            }
-            self.rev_read = if self.rev_read == 0 { rev_len - 1 } else { self.rev_read - 1 };
-        } else {
-            self.was_reverse = false;
-            for c in 0..ch {
-                self.rev_buf[self.rev_write * ch + c] = samples[c];
-            }
-            self.rev_write = (self.rev_write + 1) % rev_len;
-        }
-
-        // 2. Neural separated stems (if ready for this track) or 4-stem real-time crossover + Mid/Side fallback
+        // 1. Neural separated stems (if ready for this track) or 4-stem real-time crossover + Mid/Side fallback
         let bypass = gains.iter().all(|&g| g >= 0.999);
         if !bypass {
             let [g_vocals, g_drums, g_bass, g_other] = gains;
@@ -356,23 +336,43 @@ impl StemRuntime {
             }
         }
 
+        // 2. Reverse ring buffer (after stem mixing so neural stems reverse too)
+        let rev_len = self.rev_buf.len() / ch;
+        if reverse {
+            if !self.was_reverse {
+                self.rev_read = (self.rev_write + rev_len - 1) % rev_len;
+                self.was_reverse = true;
+            }
+            for c in 0..ch {
+                let idx = self.rev_read * ch + c;
+                samples[c] = self.rev_buf[idx];
+            }
+            self.rev_read = if self.rev_read == 0 { rev_len - 1 } else { self.rev_read - 1 };
+        } else {
+            self.was_reverse = false;
+            for c in 0..ch {
+                self.rev_buf[self.rev_write * ch + c] = samples[c];
+            }
+            self.rev_write = (self.rev_write + 1) % rev_len;
+        }
+
         // 3. Live FX (Filter or Echo)
         match fx {
             StemFx::None => {}
             StemFx::Filter => {
-                let wet = (0.35 + fx_amt * 0.65).clamp(0.0, 1.0);
+                let wet = (0.55 + fx_amt * 0.45).clamp(0.0, 1.0);
                 for c in 0..ch {
                     self.fx_z[c] += self.lp_fx_a * (samples[c] - self.fx_z[c]);
                     samples[c] = samples[c] * (1.0 - wet) + self.fx_z[c] * wet;
                 }
             }
             StemFx::Echo => {
-                let feedback = (0.25 + fx_amt * 0.45).clamp(0.0, 0.75);
+                let feedback = (0.30 + fx_amt * 0.45).clamp(0.0, 0.78);
                 let echo_len = self.echo_buf.len() / ch;
                 for c in 0..ch {
                     let idx = self.echo_pos * ch + c;
                     let delayed = self.echo_buf[idx];
-                    let out = samples[c] + delayed * 0.55;
+                    let out = samples[c] + delayed * 0.65;
                     self.echo_buf[idx] = (samples[c] + delayed * feedback).clamp(-1.5, 1.5);
                     samples[c] = out;
                 }

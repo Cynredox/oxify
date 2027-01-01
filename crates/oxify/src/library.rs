@@ -1882,11 +1882,74 @@ impl Desk {
         }
         let note = |ui: &mut Ui, s: &str| {
             if !searching {
-                ui.styled_text(s, TextStyle::new(14.).wrap(ui.available_width()), muted_color());
+                let w = (ui.available_width() - 30.).max(120.);
+                let l = ui.layout_text(s, &TextStyle::new(12.5).wrap(w));
+                let a = row(ui, l.size.y + 4.);
+                ui.painter().text(vec2(a.left() + 15., a.top() + 1.), &l, muted_color());
+                ui.space(2.);
             }
         };
-        ui.space(4.);
-        self.listening_settings(ui);
+
+        // Account card at the top for immediate orientation.
+        if !searching {
+            ui.space(8.);
+            let a = row(ui, 92.);
+            surface(ui, a, 16., 0.);
+            let exit = button_width(ui, tr("Sign out"), 14., 32., 118.);
+            if let Some(p) = self.pages.get(&Route::Profile).cloned() {
+                if let Page::Profile(user) = p.as_ref() {
+                    self.cover(
+                        ui,
+                        sub(a, 16., 16., 60., 60.),
+                        &user.avatar,
+                        true,
+                        Icon::User,
+                    );
+                    text(
+                        ui,
+                        sub(a, 92., 18., a.width() - exit - 128., 30.),
+                        &user.display_name,
+                        20.,
+                        Weight::Bold,
+                        WHITE,
+                    );
+                    let status = if self.v.plan.is_empty() {
+                        tr("Signed in with Spotify").into()
+                    } else {
+                        format!("Spotify {}, {}", self.v.plan, self.v.market)
+                    };
+                    text(
+                        ui,
+                        sub(a, 92., 48., a.width() - exit - 128., 22.),
+                        &status,
+                        13.5,
+                        Weight::Regular,
+                        MUTED,
+                    )
+                }
+            } else {
+                text(
+                    ui,
+                    a.shrink(18.),
+                    tr("Spotify account"),
+                    18.,
+                    Weight::Semibold,
+                    WHITE,
+                )
+            }
+            if pill(
+                ui,
+                "exit",
+                sub(a, a.width() - 16. - exit, 27., exit, 38.),
+                tr("Sign out"),
+                None,
+                false,
+            ) {
+                self.popup(ui.ctx, Menu::Logout)
+            }
+        }
+
+        ui.space(6.);
         if let Some(b) = self.setting(ui, tr("Language")) {
             let current = self.extra.language.unwrap_or_else(i18n::current);
             let mut selected = current.index();
@@ -1914,63 +1977,7 @@ impl Desk {
                 }
             }
         }
-        if !searching {
-            ui.space(8.);
-            let a = row(ui, 94.);
-            surface(ui, a, 23., 0.);
-            let exit = button_width(ui, tr("Sign out"), 14., 32., 118.);
-            if let Some(p) = self.pages.get(&Route::Profile).cloned() {
-                if let Page::Profile(user) = p.as_ref() {
-                    self.cover(
-                        ui,
-                        sub(a, 15., 14., 66., 66.),
-                        &user.avatar,
-                        true,
-                        Icon::User,
-                    );
-                    text(
-                        ui,
-                        sub(a, 98., 14., a.width() - exit - 137., 36.),
-                        &user.display_name,
-                        22.,
-                        Weight::Bold,
-                        WHITE,
-                    );
-                    let status = if self.v.plan.is_empty() {
-                        tr("Signed in with Spotify").into()
-                    } else {
-                        format!("Spotify {}, {}", self.v.plan, self.v.market)
-                    };
-                    text(
-                        ui,
-                        sub(a, 98., 49., a.width() - exit - 137., 25.),
-                        &status,
-                        14.,
-                        Weight::Regular,
-                        MUTED,
-                    )
-                }
-            } else {
-                text(
-                    ui,
-                    a.shrink(18.),
-                    tr("Spotify account"),
-                    19.,
-                    Weight::Semibold,
-                    WHITE,
-                )
-            }
-            if pill(
-                ui,
-                "exit",
-                sub(a, a.width() - 19. - exit, 28., exit, 38.),
-                tr("Sign out"),
-                None,
-                false,
-            ) {
-                self.popup(ui.ctx, Menu::Logout)
-            }
-        }
+        self.listening_settings(ui);
         if !searching { group(ui, tr("Playback")); }
         if let Some(a) = self.setting(ui, tr("Volume")) {
             self.volume(ui, a);
@@ -2041,10 +2048,11 @@ impl Desk {
                 ui.ctx.request_repaint()
             }
             let ease = t * t * (3. - 2. * t);
-            // Both notes share one slot, so "Downloads" never moves when the line changes.
+            // Both notes share one slot, so the section below never jumps when the line changes.
             let fallback = tr("Auto picks the best quality available. Lossless prefers FLAC and falls back to 320 kbps; requires Spotify Premium.");
-            let fallback_layout = ui.layout_text(fallback, &TextStyle::new(14.).wrap(ui.available_width()));
-            let a = row(ui, fallback_layout.size.y.max(28.));
+            let wrap_w = (ui.available_width() - 30.).max(120.);
+            let fallback_layout = ui.layout_text(fallback, &TextStyle::new(12.5).wrap(wrap_w));
+            let a = row(ui, fallback_layout.size.y.max(26.));
             let draw_note = |ui: &mut Ui, note: &Option<(String, Option<&'static str>)>, alpha: f32| {
                 if alpha <= 0.002 {
                     return;
@@ -2052,18 +2060,18 @@ impl Desk {
                 match note {
                     None => {
                         let y = (a.center().y - fallback_layout.size.y * 0.5).round();
-                        ui.painter().text(vec2(a.left().round(), y), &fallback_layout, muted_color().fade(alpha));
+                        ui.painter().text(vec2((a.left() + 15.).round(), y), &fallback_layout, muted_color().fade(alpha));
                     }
                     Some((name, badge)) => {
                         let line = tf("Currently playing: {format}", &[("format", name)]);
-                        let l = ui.layout_text(&line, &TextStyle::new(14.));
+                        let l = ui.layout_text(&line, &TextStyle::new(12.5));
                         let y = (a.center().y - l.size.y * 0.5).round();
-                        ui.painter().text(vec2(a.left().round(), y), &l, muted_color().fade(alpha));
+                        ui.painter().text(vec2((a.left() + 15.).round(), y), &l, muted_color().fade(alpha));
                         if let Some(badge) = badge {
-                            let bl = ui.layout_text(badge, &TextStyle::new(11.5).weight(Weight::Semibold));
-                            let badge_w = bl.size.x + 22.;
-                            let bx = (a.left() + l.size.x + 10.).min((a.right() - badge_w).max(a.left()));
-                            let b = rect(bx, a.center().y - 11., badge_w, 22.);
+                            let bl = ui.layout_text(badge, &TextStyle::new(11.).weight(Weight::Semibold));
+                            let badge_w = bl.size.x + 20.;
+                            let bx = (a.left() + 15. + l.size.x + 10.).min((a.right() - badge_w - 15.).max(a.left() + 15.));
+                            let b = rect(bx, a.center().y - 10., badge_w, 20.);
                             ui.painter().fill(b, Corner::Capsule, Color::hex(0x3b82f6).fade(alpha));
                             let ink = if css::apple() { always_white(ui.ctx) } else { WHITE };
                             ui.painter().text(
@@ -2080,8 +2088,130 @@ impl Desk {
             }
             draw_note(ui, &self.v.stream_note, if self.v.stream_note_at > 0. { ease } else { 1. });
         }
+        if !searching || settings_hit_any(&q, &["Equalizer", "Bass", "Treble", "Preset", "EQ"]) {
+            if searching {
+                settings_mark();
+            }
+            self.equalizer(ui);
+        }
         self.transpose_settings(ui);
         self.tempo_settings(ui);
+
+        if !searching { group(ui, "Oxify Stem"); }
+        {
+            use oxify_core::stem_model::{self, StemModelKind};
+            if let Some(a) = self.setting(ui, "Stem player") {
+                if pill(ui, "stem-open", a, "Open Oxify Stem", Some(Icon::Stem), self.v.stem_open) {
+                    self.v.stem_open = true;
+                }
+            }
+            if let Some(a) = self.setting(ui, "Stems library") {
+                if pill(ui, "stems-page-open", a, "Open Stems", Some(Icon::Stem), self.route == Route::Stems) {
+                    self.visit(Route::Stems);
+                }
+            }
+            let model_labels: Vec<&str> = StemModelKind::ALL.iter().map(|m| m.label()).collect();
+            if let Some(b) = self.setting(ui, "Stem separation model") {
+                let mut idx = StemModelKind::from_index(self.extra.stem_model).index();
+                let picked = ui.in_rect("stem-model-kind", b, |ui| {
+                    ComboBox::new(&mut idx, &model_labels)
+                        .width(b.width())
+                        .max_height(200.)
+                        .show(ui)
+                });
+                if picked {
+                    self.extra.stem_model = idx;
+                    self.save();
+                }
+            }
+            let kind = StemModelKind::from_index(self.extra.stem_model);
+            note(ui, kind.specs_line());
+            let data_dir = stem_model::default_data_dir();
+            let installed = stem_model::is_installed(&data_dir, kind);
+            let prog = stem_model::progress();
+            let downloading = prog.active.load(std::sync::atomic::Ordering::Relaxed);
+            if downloading {
+                ui.ctx.request_repaint();
+            }
+            let done_bytes = prog.downloaded.load(std::sync::atomic::Ordering::Relaxed);
+            let total_bytes = prog.total.load(std::sync::atomic::Ordering::Relaxed);
+            let btn_label = if downloading {
+                if total_bytes > 0 {
+                    let pct = (done_bytes as f64 / total_bytes as f64 * 100.0).min(100.0);
+                    format!("Downloading… {pct:.0}%")
+                } else {
+                    format!("Downloading… {:.1} MB", done_bytes as f64 / (1024.0 * 1024.0))
+                }
+            } else if installed {
+                "Remove model".to_string()
+            } else {
+                "Download model".to_string()
+            };
+            if let Some(a) = self.setting(ui, "Neural model") {
+                if pill(
+                    ui,
+                    "stem-model-dl",
+                    a,
+                    &btn_label,
+                    Some(if installed { Icon::Trash } else { Icon::Download }),
+                    downloading,
+                ) && !downloading
+                {
+                    let path = stem_model::model_path(&data_dir, kind);
+                    if installed {
+                        let _ = std::fs::remove_file(&path);
+                        *prog.error.lock().unwrap() = None;
+                    } else {
+                        stem_model::start_download(kind, path);
+                    }
+                }
+            }
+            if downloading && total_bytes > 0 {
+                let frac = (done_bytes as f32 / total_bytes as f32).clamp(0., 1.);
+                let bar = row(ui, 6.);
+                ui.painter().fill(bar, 3., Color::white(0.12));
+                ui.painter().fill(rect(bar.left(), bar.top(), bar.width() * frac, bar.height()), 3., accent_color());
+            }
+            if let Some(err) = prog.error.lock().unwrap().as_ref() {
+                let a = row(ui, 20.);
+                text(ui, sub(a, 15., 0., a.width() - 30., 20.), &format!("Download failed: {err}"), 12., Weight::Regular, Color::hex(0xff5e57));
+            }
+            let (cached_count, cached_bytes) = oxify_core::stem_infer::cache_stats(&data_dir);
+            let cache_label = if cached_count == 0 {
+                "Delete stems (Empty)".to_string()
+            } else {
+                format!(
+                    "Delete stems ({cached_count} · {:.0} MB)",
+                    cached_bytes as f64 / (1024.0 * 1024.0)
+                )
+            };
+            if let Some(a) = self.setting(ui, "Cached stems") {
+                if pill(ui, "stem-cache-clear", a, &cache_label, Some(Icon::Trash), false) && cached_count > 0 {
+                    let _ = oxify_core::stem_infer::delete_all_cached_stems(&data_dir);
+                }
+            }
+            if self.setting_switch(ui, "Show Stems in navbar", !self.extra.hide_stems_nav) {
+                self.extra.hide_stems_nav ^= true;
+                self.save();
+            }
+            if !self.extra.hide_stems_nav {
+                let place_labels = ["Middle", "Top", "Bottom"];
+                if let Some(b) = self.setting(ui, "Stems navbar placement") {
+                    let mut p_idx = self.extra.stems_nav_place.min(2);
+                    let picked = ui.in_rect("stem-nav-place", b, |ui| {
+                        ComboBox::new(&mut p_idx, &place_labels)
+                            .width(b.width())
+                            .max_height(160.)
+                            .show(ui)
+                    });
+                    if picked {
+                        self.extra.stems_nav_place = p_idx;
+                        self.save();
+                    }
+                }
+            }
+        }
+
         if !searching { group(ui, tr("Downloads")); }
         if let Some(b) = self.setting(ui, tr("Download quality")) {
             let mut quality = self.extra.download_quality.index();
@@ -2169,164 +2299,6 @@ impl Desk {
                 self.extra.export_lyrics ^= true;
                 self.save();
             }
-            ui.space(6.);
-            let a = row(ui, 24.);
-            text(ui, a, tr("Lyrics sources"), 13.5, Weight::Semibold, muted_color());
-            let mut providers = oxify_core::lyrics::normalize_lyrics_providers(&self.extra.lyrics_providers);
-            let mut changed = false;
-            let n = providers.len();
-            for i in 0..n {
-                let id = providers[i].id;
-                let on = providers[i].enabled;
-                let a = row(ui, 38.);
-                let (hit, _) = hit(ui, ("lyrics-provider", i), sub(a, 0., 0., a.width() - 68., a.height()), id.label());
-                if hit.clicked() {
-                    providers[i].enabled = !on;
-                    changed = true;
-                }
-                let box_r = rect(a.left() + 6., a.center().y - 9., 18., 18.);
-                ui.painter().fill(box_r, 4., if providers[i].enabled { accent_color().fade(0.25) } else { Color::white(0.08) });
-                ui.painter().stroke(box_r, 4., 1., if providers[i].enabled { accent_color() } else { Color::white(0.25) });
-                if providers[i].enabled {
-                    ui.painter().icon(vec2(box_r.center().x, box_r.center().y), 12., Icon::Check, WHITE);
-                }
-                text(ui, sub(a, 34., 0., a.width() - 96., a.height()), id.label(), 14., Weight::Regular, text_color());
-                let up = sub(a, a.width() - 62., 4., 28., 28.);
-                let down = sub(a, a.width() - 30., 4., 28., 28.);
-                if icon(ui, ("lyrics-provider-up", i), up, Icon::ChevronUp, tr("Move up"), false) && i > 0 {
-                    providers.swap(i - 1, i);
-                    changed = true;
-                }
-                if icon(ui, ("lyrics-provider-down", i), down, Icon::ChevronDown, tr("Move down"), false) && i + 1 < n {
-                    providers.swap(i, i + 1);
-                    changed = true;
-                }
-            }
-            if changed {
-                *self.jobs.lyrics_providers.lock().unwrap() = providers.clone();
-                self.extra.lyrics_providers = providers;
-                self.save();
-                if let Some(uri) = self.audio.now_playing.as_ref().map(|t| t.uri.clone()) {
-                    let r = Route::Lyrics(uri);
-                    self.pages.remove(&r);
-                    self.reload(r);
-                }
-            }
-        }
-        {
-            use oxify_core::stem_model::{self, StemModelKind};
-            ui.space(6.);
-            let a = row(ui, 24.);
-            text(ui, a, "Oxify Stem", 13.5, Weight::Semibold, muted_color());
-            if let Some(a) = self.setting(ui, "Stem player") {
-                if pill(ui, "stem-open", a, "Open Oxify Stem", Some(Icon::Stem), self.v.stem_open) {
-                    self.v.stem_open = true;
-                }
-            }
-            if let Some(a) = self.setting(ui, "Stems library") {
-                if pill(ui, "stems-page-open", a, "Open Stems", Some(Icon::Stem), self.route == Route::Stems) {
-                    self.visit(Route::Stems);
-                }
-            }
-            let model_labels: Vec<&str> = StemModelKind::ALL.iter().map(|m| m.label()).collect();
-            if let Some(b) = self.setting(ui, "Stem separation model") {
-                let mut idx = StemModelKind::from_index(self.extra.stem_model).index();
-                let picked = ui.in_rect("stem-model-kind", b, |ui| {
-                    ComboBox::new(&mut idx, &model_labels)
-                        .width(b.width())
-                        .max_height(200.)
-                        .show(ui)
-                });
-                if picked {
-                    self.extra.stem_model = idx;
-                    self.save();
-                }
-            }
-            let kind = StemModelKind::from_index(self.extra.stem_model);
-            let data_dir = stem_model::default_data_dir();
-            let installed = stem_model::is_installed(&data_dir, kind);
-            let prog = stem_model::progress();
-            let downloading = prog.active.load(std::sync::atomic::Ordering::Relaxed);
-            if downloading {
-                ui.ctx.request_repaint();
-            }
-            let done_bytes = prog.downloaded.load(std::sync::atomic::Ordering::Relaxed);
-            let total_bytes = prog.total.load(std::sync::atomic::Ordering::Relaxed);
-            let btn_label = if downloading {
-                if total_bytes > 0 {
-                    let pct = (done_bytes as f64 / total_bytes as f64 * 100.0).min(100.0);
-                    format!("Downloading… {pct:.0}%")
-                } else {
-                    format!("Downloading… {:.1} MB", done_bytes as f64 / (1024.0 * 1024.0))
-                }
-            } else if installed {
-                "Remove model".to_string()
-            } else {
-                "Download model".to_string()
-            };
-            if let Some(a) = self.setting(ui, "Neural model") {
-                if pill(
-                    ui,
-                    "stem-model-dl",
-                    a,
-                    &btn_label,
-                    Some(if installed { Icon::Trash } else { Icon::Download }),
-                    downloading,
-                ) && !downloading
-                {
-                    let path = stem_model::model_path(&data_dir, kind);
-                    if installed {
-                        let _ = std::fs::remove_file(&path);
-                        *prog.error.lock().unwrap() = None;
-                    } else {
-                        stem_model::start_download(kind, path);
-                    }
-                }
-            }
-            if downloading && total_bytes > 0 {
-                let frac = (done_bytes as f32 / total_bytes as f32).clamp(0., 1.);
-                let bar = row(ui, 6.);
-                ui.painter().fill(bar, 3., Color::white(0.12));
-                ui.painter().fill(rect(bar.left(), bar.top(), bar.width() * frac, bar.height()), 3., accent_color());
-            }
-            if let Some(err) = prog.error.lock().unwrap().as_ref() {
-                let a = row(ui, 20.);
-                text(ui, a, &format!("Download failed: {err}"), 12., Weight::Regular, Color::hex(0xff5e57));
-            }
-            let (cached_count, cached_bytes) = oxify_core::stem_infer::cache_stats(&data_dir);
-            let cache_label = if cached_count == 0 {
-                "Delete stems (Empty)".to_string()
-            } else {
-                format!(
-                    "Delete stems ({cached_count} · {:.0} MB)",
-                    cached_bytes as f64 / (1024.0 * 1024.0)
-                )
-            };
-            if let Some(a) = self.setting(ui, "Cached stems") {
-                if pill(ui, "stem-cache-clear", a, &cache_label, Some(Icon::Trash), false) && cached_count > 0 {
-                    let _ = oxify_core::stem_infer::delete_all_cached_stems(&data_dir);
-                }
-            }
-            if self.setting_switch(ui, "Show Stems in navbar", !self.extra.hide_stems_nav) {
-                self.extra.hide_stems_nav ^= true;
-                self.save();
-            }
-            if !self.extra.hide_stems_nav {
-                let place_labels = ["Middle", "Top", "Bottom"];
-                if let Some(b) = self.setting(ui, "Stems navbar placement") {
-                    let mut p_idx = self.extra.stems_nav_place.min(2);
-                    let picked = ui.in_rect("stem-nav-place", b, |ui| {
-                        ComboBox::new(&mut p_idx, &place_labels)
-                            .width(b.width())
-                            .max_height(160.)
-                            .show(ui)
-                    });
-                    if picked {
-                        self.extra.stems_nav_place = p_idx;
-                        self.save();
-                    }
-                }
-            }
         }
         if let Some(a) = self.setting(ui, tr("Download folder")) {
             if pill(ui, "download-folder", a, tr("Change…"), Some(Icon::Folder), false) {
@@ -2335,9 +2307,9 @@ impl Desk {
         }
         if !searching {
             let folder = self.download_dir().display().to_string();
-            let a = row(ui, 24.);
-            let l = clamp(ui, &folder, 12.5, Weight::Regular, a.width(), 1);
-            ui.painter().text(vec2(a.left(), a.center().y - l.size.y * 0.5), &l, MUTED);
+            let a = row(ui, 22.);
+            let l = clamp(ui, &folder, 12.5, Weight::Regular, (a.width() - 30.).max(80.), 1);
+            ui.painter().text(vec2(a.left() + 15., a.center().y - l.size.y * 0.5), &l, MUTED);
             if let Some(exp) = self.v.export.as_ref() {
                 let (done, total, current, canceling) =
                     (exp.done, exp.total, exp.current.clone(), exp.canceling);
@@ -2352,23 +2324,17 @@ impl Desk {
                     tr("Downloading…").to_string()
                 };
                 let a = row(ui, 32.);
-                text(ui, sub(a, 0., 0., a.width() - 92., 32.), &label, 13., Weight::Medium, WHITE);
+                text(ui, sub(a, 15., 0., a.width() - 107., 32.), &label, 13., Weight::Medium, WHITE);
                 if outline(ui, "cancel-export", sub(a, a.width() - 84., 0., 84., 30.), tr("Cancel")) {
                     self.cancel_export(ui.ctx);
                 }
                 if !current.is_empty() {
                     let a = row(ui, 20.);
-                    let l = clamp(ui, &current, 12., Weight::Regular, a.width(), 1);
-                    ui.painter().text(vec2(a.left(), a.center().y - l.size.y * 0.5), &l, MUTED);
+                    let l = clamp(ui, &current, 12., Weight::Regular, (a.width() - 30.).max(80.), 1);
+                    ui.painter().text(vec2(a.left() + 15., a.center().y - l.size.y * 0.5), &l, MUTED);
                 }
                 ui.ctx.request_repaint_after(Duration::from_millis(33));
             }
-        }
-        if !searching || settings_hit_any(&q, &["Equalizer", "Bass", "Treble", "Preset", "EQ"]) {
-            if searching {
-                settings_mark();
-            }
-            self.equalizer(ui);
         }
         let enabled = ui.enabled;
         if self.audio.context_uri == oxify_core::dj::URI {
@@ -2665,6 +2631,54 @@ impl Desk {
             ) {
                 self.extra.offset = 0;
                 self.save()
+            }
+        }
+        {
+            ui.space(6.);
+            let a = row(ui, 24.);
+            text(ui, sub(a, 15., 0., a.width() - 30., 24.), tr("Lyrics sources"), 13.5, Weight::Semibold, muted_color());
+            let mut providers = oxify_core::lyrics::normalize_lyrics_providers(&self.extra.lyrics_providers);
+            let mut changed = false;
+            let n = providers.len();
+            for i in 0..n {
+                let id = providers[i].id;
+                let on = providers[i].enabled;
+                let a = row(ui, 40.);
+                let theme = css::active();
+                let bg = theme.surface_bg.unwrap_or_else(|| Color::white(0.044));
+                ui.painter().fill(a, 11., bg.fade(theme.surface_opacity.unwrap_or(1.0)));
+                let (hit, _) = hit(ui, ("lyrics-provider", i), sub(a, 0., 0., a.width() - 72., a.height()), id.label());
+                if hit.clicked() {
+                    providers[i].enabled = !on;
+                    changed = true;
+                }
+                let box_r = rect(a.left() + 15., a.center().y - 9., 18., 18.);
+                ui.painter().fill(box_r, 4., if providers[i].enabled { accent_color().fade(0.25) } else { Color::white(0.08) });
+                ui.painter().stroke(box_r, 4., 1., if providers[i].enabled { accent_color() } else { Color::white(0.25) });
+                if providers[i].enabled {
+                    ui.painter().icon(vec2(box_r.center().x, box_r.center().y), 12., Icon::Check, WHITE);
+                }
+                text(ui, sub(a, 43., 0., a.width() - 115., a.height()), id.label(), 14., Weight::Regular, text_color());
+                let up = sub(a, a.width() - 68., 6., 28., 28.);
+                let down = sub(a, a.width() - 36., 6., 28., 28.);
+                if icon(ui, ("lyrics-provider-up", i), up, Icon::ChevronUp, tr("Move up"), false) && i > 0 {
+                    providers.swap(i - 1, i);
+                    changed = true;
+                }
+                if icon(ui, ("lyrics-provider-down", i), down, Icon::ChevronDown, tr("Move down"), false) && i + 1 < n {
+                    providers.swap(i, i + 1);
+                    changed = true;
+                }
+            }
+            if changed {
+                *self.jobs.lyrics_providers.lock().unwrap() = providers.clone();
+                self.extra.lyrics_providers = providers;
+                self.save();
+                if let Some(uri) = self.audio.now_playing.as_ref().map(|t| t.uri.clone()) {
+                    let r = Route::Lyrics(uri);
+                    self.pages.remove(&r);
+                    self.reload(r);
+                }
             }
         }
         if !searching { group(ui, tr("Discord Rich Presence")); }
@@ -3294,8 +3308,9 @@ fn choice(ui: &mut Ui, key: impl std::hash::Hash, a: Rect, label: &str, on: bool
 }
 
 fn group(ui: &mut Ui, s: &str) {
-    ui.space(14.);
-    section_title(ui, s)
+    ui.space(18.);
+    section_title(ui, s);
+    ui.space(4.);
 }
 #[cfg(test)]
 mod tests {
