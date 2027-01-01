@@ -332,7 +332,7 @@ impl Desk {
         let veil = |t: f32| smoothstep(0., 0.8, t);
         let mut chosen = None;
         let mut places: Vec<(Icon, &str, Route)> = PLACES.into_iter().collect();
-        if !self.extra.hide_stems_nav {
+        if self.extra.enable_stem && !self.extra.hide_stems_nav {
             let idx = match self.extra.stems_nav_place {
                 1 => 0,
                 2 => places.len(),

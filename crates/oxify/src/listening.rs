@@ -410,8 +410,11 @@ impl Desk {
             }
             self.save();
         }
-        para(ui, tr("Keep up to 100,000 plays for your timeline, statistics and shuffle. Turning this off stops new entries and keeps existing ones."));
-        if action(ui, tr("Open listening history"), Icon::Clock, false) { self.go(Route::Listening); }
+        if let Some(b) = self.setting(ui, tr("Listening history")) {
+            if pill(ui, "open-listening-history", b, tr("Open"), Some(Icon::Clock), false) {
+                self.go(Route::Listening);
+            }
+        }
         if self.v.listening.confirm_clear {
             para(ui, tr("Permanently delete this account’s local listening history and statistics?"));
             if action(ui, tr("Delete history"), Icon::Trash, true) {
@@ -425,8 +428,10 @@ impl Desk {
                 self.save();
             }
             if action(ui, tr("Cancel"), Icon::Close, false) { self.v.listening.confirm_clear = false; }
-        } else if action(ui, tr("Clear history"), Icon::Trash, false) {
-            self.v.listening.confirm_clear = true;
+        } else if let Some(b) = self.setting(ui, tr("Clear history")) {
+            if pill(ui, "clear-listening-history", b, tr("Clear"), Some(Icon::Trash), false) {
+                self.v.listening.confirm_clear = true;
+            }
         }
         if let Some(error) = self.v.listening.error { para(ui, tr(error)); }
     }

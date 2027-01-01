@@ -825,6 +825,8 @@ pub struct Extras {
     #[serde(default)]
     pub apple_stats_hint_seen: bool,
     #[serde(default)]
+    pub enable_stem: bool,
+    #[serde(default)]
     pub stem_model: usize,
     #[serde(default)]
     pub stem_body: usize,

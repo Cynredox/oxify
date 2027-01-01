@@ -1018,7 +1018,9 @@ impl Desk {
             if audio.now_playing.as_ref().is_some_and(|t| t.narration.is_none()) && ui.add(MenuItem::new(tr("Song options")).icon(Icon::Music)).clicked() {
                 (close, song) = (true, true)
             }
-            if ui.add(MenuItem::new("Oxify Stem").icon(Icon::Stem).checked(self.v.stem_open)).clicked() {
+            if self.extra.enable_stem
+                && ui.add(MenuItem::new("Oxify Stem").icon(Icon::Stem).checked(self.v.stem_open)).clicked()
+            {
                 self.v.stem_open = !self.v.stem_open;
                 close = true;
             }
