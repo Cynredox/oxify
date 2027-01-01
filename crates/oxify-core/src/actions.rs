@@ -669,11 +669,13 @@ pub async fn move_in_rootlist(
 
 /// Creates a playlist (`POST /playlist/v2/playlist`) and adds it to the
 /// user's rootlist at `position`. Returns the new `spotify:playlist:` URI.
+/// Everybody can open it unless it is `private`.
 pub async fn create_playlist(
     api: &ApiClient,
     username: &str,
     name: &str,
     position: RootlistPosition,
+    private: bool,
 ) -> Result<String, SpotifyError> {
     if name.trim().is_empty() {
         return Err(SpotifyError::Status {
@@ -699,6 +701,9 @@ pub async fn create_playlist(
             body: "create playlist response has no uri".into(),
         })?
         .to_string();
+    if private {
+        sp.set_playlist_open(&uri, false).await?;
+    }
     add_to_rootlist(api, username, std::slice::from_ref(&uri), position).await?;
     Ok(uri)
 }
@@ -764,13 +769,15 @@ pub async fn update_playlist_metadata(
     Ok(())
 }
 
-/// Sets the public/private flag of a playlist via rootlist item attributes.
+/// Sets who can open a playlist, and whether the profile lists it (a rootlist item attribute).
 pub async fn set_playlist_public(
     api: &ApiClient,
     username: &str,
     playlist_uri: &str,
     public: bool,
 ) -> Result<(), SpotifyError> {
+    let sp = SpClient::new(api.clone());
+    sp.set_playlist_open(playlist_uri, public).await?;
     let ops = vec![json!({
         "kind": "UPDATE_ITEM_ATTRIBUTES",
         "updateItemAttributes": {
@@ -778,9 +785,7 @@ pub async fn set_playlist_public(
             "item": { "uri": playlist_uri }
         }
     })];
-    SpClient::new(api.clone())
-        .rootlist_changes_json(username, &list_changes(ops))
-        .await?;
+    sp.rootlist_changes_json(username, &list_changes(ops)).await?;
     Ok(())
 }
 

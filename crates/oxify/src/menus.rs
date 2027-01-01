@@ -1547,6 +1547,7 @@ impl Desk {
     fn dismiss_menu(&mut self, ctx: &mut Context, menu: Menu, entries: Vec<Entry>, confirmed: bool) {
         if matches!(menu, Edit { .. }) {
             self.v.create_add_track = None;
+            self.v.create_private = false;
         }
         ctx.set_focus(None);
         ctx.request_repaint();
@@ -1592,6 +1593,7 @@ impl Desk {
             .sum();
         let h = match m {
             Edit { uri, folder, .. } if !uri.is_empty() && !*folder => 300.,
+            Edit { folder: false, .. } => 236.,
             Edit { .. } => 200.,
             ProfileEdit { .. } => 330.,
             Delete(..) | Block(..) | ConfirmAdd(..) | Clear => 206.,
@@ -1914,12 +1916,15 @@ impl Desk {
                                     .hint(tr("Description")),
                             );
                         }
+                        if create && !*folder {
+                            ui.checkbox(&mut self.v.create_private, tr("Private"));
+                        }
                         let valid = !name.trim().is_empty();
                         if buttons(ui, a, if create { tr("Create") } else { tr("Save") }, Tone::Main, &mut close)
                             && valid
                         {
                             selected = Some(Do::Change(if create {
-                                Change::Create(name.trim().into(), *folder)
+                                Change::Create(name.trim().into(), *folder, std::mem::take(&mut self.v.create_private))
                             } else {
                                 Change::Edit(
                                     uri.clone(),

@@ -7741,6 +7741,36 @@ async fn dialogs_have_buttons_of_their_kind() {
         }
     }
 }
+/// A new playlist is private only when it is asked for, and a folder has no such choice.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_new_playlist_can_be_private() {
+    for skin in [Skin::Glass, Skin::Spotify, Skin::Apple] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        let edit = |folder| Menu::Edit { uri: String::new(), name: "Road trip".into(), desc: String::new(), folder };
+        w.app.0.popup(&mut w.host.ctx, edit(true));
+        w.wait().await;
+        w.save(&format!("new-folder-{skin:?}"));
+        assert!(w.find("Create").is_some() && w.find("Private").is_none());
+        w.tap(Key::Escape);
+        w.wait().await;
+        for give_up in [true, false] {
+            w.app.0.popup(&mut w.host.ctx, edit(false));
+            w.wait().await;
+            assert!(!w.desk().v.create_private);
+            w.click("Private");
+            w.wait().await;
+            w.save(&format!("new-private-{skin:?}"));
+            assert!(w.desk().v.create_private);
+            let [choice, create] = ["Private", "Create"].map(|n| w.node(n).unwrap().rect);
+            assert!(choice.bottom() <= create.top(), "{choice:?} {create:?}");
+            if give_up { w.tap(Key::Escape) } else { w.click("Create") }
+            w.wait().await;
+            assert!(w.desk().v.menu.is_none() && !w.desk().v.create_private);
+        }
+    }
+}
 /// The recent searches end above the player, whose DJ button takes their place with one press.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]

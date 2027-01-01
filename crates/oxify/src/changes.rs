@@ -7,7 +7,8 @@ pub enum Change {
     Save(LibraryItem, bool),
     Follow(String, bool),
     Pin(String, bool),
-    Create(String, bool),
+    /// The name, whether it is a folder, and whether nobody else may open it.
+    Create(String, bool, bool),
     Edit(String, String, String),
     Public(String, bool),
     Delete(String),
@@ -46,8 +47,8 @@ impl Change {
             Follow(_, false) => tr("Unfollowed"),
             Pin(_, true) => tr("Pinned"),
             Pin(_, false) => tr("Unpinned"),
-            Create(_, true) => tr("Folder created"),
-            Create(_, false) => tr("Playlist created"),
+            Create(_, true, _) => tr("Folder created"),
+            Create(_, false, _) => tr("Playlist created"),
             Edit(..) | Lists { .. } => tr("Changes saved"),
             Public(_, true) => tr("Made public"),
             Public(_, false) => tr("Made private"),
@@ -78,12 +79,12 @@ impl Change {
             Follow(u, false) => actions::unfollow_users(a, &[u]).await?,
             Pin(u, true) => actions::pin_library_item(a, &u).await?,
             Pin(u, false) => actions::unpin_library_item(a, &u).await?,
-            Create(name, true) => {
+            Create(name, true, _) => {
                 actions::create_folder(a, user, &name, Root::Top).await?;
             }
-            Create(name, false) => {
+            Create(name, false, private) => {
                 return Ok(Some(
-                    actions::create_playlist(a, user, &name, Root::Top).await?,
+                    actions::create_playlist(a, user, &name, Root::Top, private).await?,
                 ))
             }
             Edit(u, n, _) if u.contains(":folder:") => {
@@ -172,7 +173,7 @@ impl Change {
                     Save(i, true) if root => items.insert(0, LibraryItem { added_at: session::iso(session::now_ms()), ..i.clone() }),
                     Save(i, false) => items.retain(|x| x.uri != i.uri),
                     Delete(u) => items.retain(|x| x.uri != *u),
-                    Create(n, f) if root => items.insert(
+                    Create(n, f, _) if root => items.insert(
                         0,
                         LibraryItem {
                             name: n.clone(),
@@ -226,6 +227,7 @@ impl Change {
                             }
                         }
                     }
+                    Public(_, on) => l.public = Some(*on),
                     Edit(_, n, d) => {
                         l.title = n.clone();
                         l.description = d.clone()
@@ -487,5 +489,15 @@ mod tests {
         let Page::List(l) = p else { panic!() };
         assert_eq!(l.uids, ["b", "a"]);
         assert_eq!(l.total_tracks, 2);
+    }
+
+    #[test]
+    fn a_page_says_at_once_who_can_open_it() {
+        let mut p = Page::List(PlaylistPage { public: Some(true), ..Default::default() });
+        for on in [false, true] {
+            Public("p".into(), on).preview(&mut p, false);
+            let Page::List(l) = &p else { panic!() };
+            assert_eq!(l.public, Some(on));
+        }
     }
 }

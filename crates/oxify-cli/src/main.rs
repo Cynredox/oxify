@@ -648,6 +648,7 @@ async fn main() {
                     &username,
                     name,
                     oxify_core::actions::RootlistPosition::Top,
+                    false,
                 )
                 .await?;
                 println!("created {}", uri);

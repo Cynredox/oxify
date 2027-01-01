@@ -1242,6 +1242,7 @@ pub struct View {
     /// How many of them belong to the page, and so lie under the player.
     pub page_targets: usize,
     pub create_add_track: Option<Arc<[Track]>>,
+    pub create_private: bool,
     pub save_menu: Option<crate::save_menu::SaveMenu>,
     pub save_request: u64,
     pub list_contents: HashMap<String, crate::save_menu::Contents>,
