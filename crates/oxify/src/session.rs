@@ -1940,6 +1940,16 @@ impl Desk {
         }
     }
 
+    /// Asks for the name of the new playlist. Its songs follow as soon as it exists.
+    pub fn import(&mut self, ctx: &mut Context, name: String, songs: Vec<String>) {
+        if songs.is_empty() {
+            ctx.toast(Some(Icon::Warning), tr("No Spotify songs in this file"));
+            return;
+        }
+        self.v.create_add_track = Some(songs.into_iter().map(|uri| Track { uri, ..Default::default() }).collect());
+        self.popup(ctx, menus::Menu::Edit { uri: String::new(), name, desc: String::new(), folder: false })
+    }
+
     /// Says what is missing when there is no file dialog.
     pub fn can_pick(&self, ctx: &mut Context) -> bool {
         let can = native::can_pick();
@@ -2644,6 +2654,7 @@ impl Desk {
                         self.set_playlist_cover(ctx, &playlist, path.as_deref())
                     }
                 }
+                Event::List(name, songs) => self.import(ctx, name, songs),
                 Event::PickedDownloadFolder(path) => {
                     self.picked_download_folder(ctx, path);
                 }

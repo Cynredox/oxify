@@ -5474,6 +5474,47 @@ async fn the_library_sorts_and_searches() {
     w.wait().await;
     assert_eq!(w.shelf().iter().filter(|n| *n == "Rain on the window").count(), 1);
 }
+/// A dropped list asks for a name, and its songs wait for the new playlist.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs OXIFY_FIXTURE and a GPU"]
+async fn a_list_becomes_a_playlist() {
+    let file = std::env::temp_dir().join("Road songs.csv");
+    let links: String = (100..350).map(|n| format!("Song {n},spotify:track:{n:022}\n")).collect();
+    std::fs::write(&file, links).unwrap();
+    let empty = std::env::temp_dir().join("Shopping.txt");
+    std::fs::write(&empty, "milk\nbread\n").unwrap();
+    for skin in [Skin::Glass, Skin::Spotify, Skin::Apple] {
+        let mut w = Walk::playing(NORMAL).await;
+        w.app.0.set_skin(&mut w.host.ctx, skin);
+        w.go(Route::library()).await;
+        w.click(if skin == Skin::Spotify { "Create" } else { "Create playlist or folder" });
+        w.wait().await;
+        w.save(&format!("import-1-menu-{skin:?}"));
+        assert!(w.find("Import playlist").is_some());
+        w.tap(Key::Escape);
+        w.wait().await;
+        w.desk().jobs.read_list(Some(empty.clone()));
+        w.wait().await;
+        assert!(w.desk().v.menu.is_none() && w.desk().v.create_add_track.is_none());
+        w.desk().jobs.read_list(Some(file.clone()));
+        w.wait().await;
+        w.save(&format!("import-2-name-{skin:?}"));
+        assert!(matches!(&w.desk().v.menu, Some(menus::Menu::Edit { name, uri, folder: false, .. }) if name == "Road songs" && uri.is_empty()));
+        assert!(w.find("250 songs").is_some());
+        // Given up, nothing is left for the next new playlist.
+        w.tap(Key::Escape);
+        w.wait().await;
+        assert!(w.desk().v.create_add_track.is_none());
+        w.desk().jobs.read_list(Some(file.clone()));
+        w.wait().await;
+        w.click("Create");
+        let songs = w.desk().v.create_add_track.clone().expect("the songs");
+        assert_eq!((songs.len(), songs[0].uri.as_str()), (250, "spotify:track:0000000000000000000100"));
+        // As soon as Spotify has made the playlist, they are on their way to it.
+        w.app.0.finish_change(&mut w.host.ctx, Ok(Some("spotify:playlist:new".into())));
+        assert!(w.desk().v.create_add_track.is_none() && w.desk().pending.is_some());
+    }
+}
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs OXIFY_FIXTURE and a GPU"]
 async fn zoom_by_keys() {

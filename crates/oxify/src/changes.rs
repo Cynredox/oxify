@@ -59,6 +59,11 @@ impl Change {
             Place(..) => tr("Playlist moved"),
         }
     }
+    /// How long it may take. A long list needs many requests.
+    fn patience(&self) -> Duration {
+        let more = if let Add(_, ts) = self { ts.len() / ADD_AT_ONCE } else { 0 };
+        Duration::from_secs(40 + 5 * more as u64)
+    }
     async fn apply(self, j: &Jobs) -> Result<Option<String>, SpotifyError> {
         let a = &j.api;
         let user = &j.user;
@@ -367,7 +372,7 @@ impl Desk {
         });
         let j = self.jobs.clone();
         tokio::spawn(async move {
-            let result = match tokio::time::timeout(Duration::from_secs(40), c.apply(&j)).await {
+            let result = match tokio::time::timeout(c.patience(), c.apply(&j)).await {
                 Ok(Ok(new)) => Ok(new),
                 _ => Err(tr("Couldn’t save changes. Refreshing from Spotify.")),
             };

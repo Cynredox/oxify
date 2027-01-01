@@ -23,6 +23,7 @@ mod hidden_tracks;
 mod hotkeys;
 mod i18n;
 mod icons;
+mod import;
 mod instance;
 #[cfg(feature = "lab")]
 mod lab;
@@ -795,6 +796,8 @@ impl App for Oxify {
                 d.go_local()
             } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("css")) {
                 d.add_theme(ctx, p)
+            } else if p.extension().is_some_and(|e| ["csv", "txt", "json"].iter().any(|x| e.eq_ignore_ascii_case(x))) {
+                d.jobs.read_list(Some(p.into()))
             } else {
                 ctx.toast(Some(Icon::Warning), tr("This file type can’t be played"))
             }

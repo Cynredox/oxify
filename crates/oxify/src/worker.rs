@@ -100,6 +100,8 @@ pub enum Event {
     IgnoreChanged(String, bool, bool),
     PickedDownloadFolder(Option<String>),
     PickedCover(String, Option<String>),
+    /// The name of a list from a file, and its songs.
+    List(String, Vec<String>),
 }
 #[derive(Clone)]
 pub struct Jobs {
@@ -599,6 +601,16 @@ impl Jobs {
     pub fn pick_cover(&self, playlist: String) {
         let j = self.clone();
         tokio::task::spawn_blocking(move || j.send(Event::PickedCover(playlist, native::pick_image())));
+    }
+    /// Reads the list of songs in `file`, or asks for one.
+    pub fn read_list(&self, file: Option<PathBuf>) {
+        let j = self.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Some(file) = file.or_else(|| native::pick_list().map(PathBuf::from)) {
+                let (name, songs) = import::read(&file);
+                j.send(Event::List(name, songs))
+            }
+        });
     }
     pub fn export_tracks(
         &self,
