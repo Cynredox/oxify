@@ -833,6 +833,11 @@ pub struct Extras {
     #[serde(default)]
     pub stem_model: usize,
     #[serde(default)]
+    pub no_stem_bass_boost: bool,
+    /// Bass boost strength, `0.0..=1.0`. `None` until moved.
+    #[serde(default)]
+    pub stem_bass_boost: Option<f32>,
+    #[serde(default)]
     pub stem_body: usize,
     #[serde(default)]
     pub stem_led: usize,

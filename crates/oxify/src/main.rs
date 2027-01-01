@@ -878,6 +878,10 @@ fn run_app() -> Result<(), String> {
         themes::start(e.custom.as_deref(), e.theme.as_deref())
     }
     ping::start();
+    oxify_player::stem::StemShared::global()
+        .set_bass_boost(stored.as_ref().map_or(0.6, |e| {
+            if e.no_stem_bass_boost { 0.0 } else { e.stem_bass_boost.unwrap_or(0.6) }
+        }));
     let app = Oxify {
         #[cfg(windows)]
         start_minimized: startup == autostart::Mode::Minimized,
