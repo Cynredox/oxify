@@ -294,12 +294,14 @@ pub fn delete_all_cached_stems(base_data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Computes Hann-windowed STFT `[4, 2048, frames]` (L_re, L_im, R_re, R_im) for a stereo chunk.
-fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
+/// Computes Hann-windowed STFT `[4, bins, frames]` (L_re, L_im, R_re, R_im) for a stereo chunk.
+/// `center_offset` is `HOP_LEN / 2` (512) for HTDemucs (`bins == 2048`) to match `HTDemucs._spec`,
+/// and `0` for standard centered STFT (`bins == 2049`, SCNet).
+fn stft_spec(chunk: &[Vec<f32>; 2], bins: usize, center_offset: usize) -> Array3<f32> {
     let len = chunk[0].len();
     let pad = N_FFT / 2;
     let frames = (len / HOP_LEN) + 1;
-    let mut out = Array3::<f32>::zeros((4, FREQ_BINS, frames));
+    let mut out = Array3::<f32>::zeros((4, bins, frames));
     let mut planner = FftPlanner::<f32>::new();
     let fft = planner.plan_fft_forward(N_FFT);
     let hann: Vec<f32> = (0..N_FFT)
@@ -310,7 +312,7 @@ fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
 
     for ch in 0..2 {
         for f in 0..frames {
-            let center = f * HOP_LEN;
+            let center = f * HOP_LEN + center_offset;
             for i in 0..N_FFT {
                 let idx = center + i;
                 let s = if idx >= pad && idx - pad < len {
@@ -321,7 +323,7 @@ fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
                 buf[i] = Complex32::new(s * hann[i], 0.0);
             }
             fft.process(&mut buf);
-            for b in 0..FREQ_BINS {
+            for b in 0..bins {
                 out[[ch * 2, b, f]] = buf[b].re * scale;
                 out[[ch * 2 + 1, b, f]] = buf[b].im * scale;
             }
@@ -330,8 +332,8 @@ fn stft_htdemucs(chunk: &[Vec<f32>; 2]) -> Array3<f32> {
     out
 }
 
-/// Computes inverse STFT (overlap-add) from `[4, 2048, frames]` (L_re, L_im, R_re, R_im) into stereo `[L, R]` of length `len`.
-fn istft_htdemucs(spec: &[f32], frames: usize, len: usize) -> [Vec<f32>; 2] {
+/// Computes inverse STFT (overlap-add) from `[4, bins, frames]` (L_re, L_im, R_re, R_im) into stereo `[L, R]` of length `len`.
+fn istft_spec(spec: &[f32], bins: usize, frames: usize, len: usize, center_offset: usize) -> [Vec<f32>; 2] {
     let pad = N_FFT / 2;
     let mut planner = FftPlanner::<f32>::new();
     let ifft = planner.plan_fft_inverse(N_FFT);
@@ -342,7 +344,7 @@ fn istft_htdemucs(spec: &[f32], frames: usize, len: usize) -> [Vec<f32>; 2] {
     let mut out = [vec![0.0f32; len], vec![0.0f32; len]];
     let mut win_sum = vec![0.0f32; len];
     let mut buf = vec![Complex32::ZERO; N_FFT];
-    let plane_stride = FREQ_BINS * frames;
+    let plane_stride = bins * frames;
 
     for ch in 0..2 {
         win_sum.fill(0.0);
@@ -350,16 +352,21 @@ fn istft_htdemucs(spec: &[f32], frames: usize, len: usize) -> [Vec<f32>; 2] {
             buf.fill(Complex32::ZERO);
             let re_base = (ch * 2) * plane_stride;
             let im_base = (ch * 2 + 1) * plane_stride;
-            for b in 0..FREQ_BINS {
+            for b in 0..bins {
                 let off = b * frames + f;
-                let c = Complex32::new(spec[re_base + off], spec[im_base + off]);
+                let re = spec[re_base + off];
+                let im = if b == 0 || b == N_FFT / 2 { 0.0 } else { spec[im_base + off] };
+                let c = Complex32::new(
+                    if re.is_finite() { re } else { 0.0 },
+                    if im.is_finite() { im } else { 0.0 },
+                );
                 buf[b] = c;
-                if b > 0 && b < FREQ_BINS {
+                if b > 0 && b < N_FFT / 2 {
                     buf[N_FFT - b] = c.conj();
                 }
             }
             ifft.process(&mut buf);
-            let center = f * HOP_LEN;
+            let center = f * HOP_LEN + center_offset;
             for i in 0..N_FFT {
                 let idx = center + i;
                 if idx >= pad && idx - pad < len {
@@ -468,35 +475,62 @@ pub fn separate_pcm(
             vec![0.0; total_frames * 2],
         ];
 
+        let is_scnet = matches!(kind, StemModelKind::ScNet);
+        let chunk_samples = if is_scnet { 337 * HOP_LEN } else { CHUNK_SAMPLES };
         let two_inputs = session.inputs().len() >= 2;
-        let num_chunks = total_frames.div_ceil(CHUNK_SAMPLES).max(1);
+        let num_chunks = total_frames.div_ceil(chunk_samples).max(1);
 
         for c_idx in 0..num_chunks {
-            let start = c_idx * CHUNK_SAMPLES;
-            let end = (start + CHUNK_SAMPLES).min(total_frames);
+            let start = c_idx * chunk_samples;
+            let end = (start + chunk_samples).min(total_frames);
             let valid = end - start;
 
-            let mut seg_l = vec![0.0f32; CHUNK_SAMPLES];
-            let mut seg_r = vec![0.0f32; CHUNK_SAMPLES];
+            let mut seg_l = vec![0.0f32; chunk_samples];
+            let mut seg_r = vec![0.0f32; chunk_samples];
             seg_l[..valid].copy_from_slice(&left[start..end]);
             seg_r[..valid].copy_from_slice(&right[start..end]);
 
-            let mut wav = Array2::<f32>::zeros((2, CHUNK_SAMPLES));
-            wav.row_mut(0).assign(&ndarray::ArrayView1::from(&seg_l));
-            wav.row_mut(1).assign(&ndarray::ArrayView1::from(&seg_r));
-            let wav_3d = wav.insert_axis(ndarray::Axis(0)).into_dyn();
-            let wav_val = ort::value::Tensor::from_array(wav_3d).map_err(|e| e.to_string())?;
-
-            let outputs = if two_inputs {
-                let spec = stft_htdemucs(&[seg_l, seg_r]).insert_axis(ndarray::Axis(0)).into_dyn();
+            // SCNet expects a normalized [1, 4, 2049, 338] complex spectrum input and outputs [1, 4, 4, 2049, 338].
+            let mut gain_scale = 1.0f32;
+            let outputs = if is_scnet {
+                let energy: f32 = seg_l.iter().chain(seg_r.iter()).map(|&x| x * x).sum();
+                let rms = (energy / (chunk_samples * 2) as f32).sqrt();
+                if rms > 1e-5 {
+                    gain_scale = rms;
+                    for x in &mut seg_l {
+                        *x /= rms;
+                    }
+                    for x in &mut seg_r {
+                        *x /= rms;
+                    }
+                }
+                let spec = stft_spec(&[seg_l, seg_r], FREQ_BINS + 1, 0)
+                    .insert_axis(ndarray::Axis(0))
+                    .into_dyn();
                 let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
                 session
-                    .run(ort::inputs![wav_val, spec_val])
+                    .run(ort::inputs![spec_val])
                     .map_err(|e| e.to_string())?
             } else {
-                session
-                    .run(ort::inputs![wav_val])
-                    .map_err(|e| e.to_string())?
+                let mut wav = Array2::<f32>::zeros((2, chunk_samples));
+                wav.row_mut(0).assign(&ndarray::ArrayView1::from(&seg_l));
+                wav.row_mut(1).assign(&ndarray::ArrayView1::from(&seg_r));
+                let wav_3d = wav.insert_axis(ndarray::Axis(0)).into_dyn();
+                let wav_val = ort::value::Tensor::from_array(wav_3d).map_err(|e| e.to_string())?;
+
+                if two_inputs {
+                    let spec = stft_spec(&[seg_l, seg_r], FREQ_BINS, HOP_LEN / 2)
+                        .insert_axis(ndarray::Axis(0))
+                        .into_dyn();
+                    let spec_val = ort::value::Tensor::from_array(spec).map_err(|e| e.to_string())?;
+                    session
+                        .run(ort::inputs![wav_val, spec_val])
+                        .map_err(|e| e.to_string())?
+                } else {
+                    session
+                        .run(ort::inputs![wav_val])
+                        .map_err(|e| e.to_string())?
+                }
             };
 
             let map_stem = |demucs_idx: usize| -> usize {
@@ -509,8 +543,8 @@ pub fn separate_pcm(
                 }
             };
 
-            // HTDemucs ONNX models may output a 4D time-domain tensor [1, S, 2, CHUNK_SAMPLES]
-            // and/or a 5D frequency-domain tensor [1, S, 4, FREQ_BINS, frames] that must be ISTFT'd and summed.
+            // HTDemucs/SCNet ONNX models may output a 4D time-domain tensor [1, S, 2, chunk_samples]
+            // and/or a 5D frequency-domain tensor [1, S, 4, bins, frames] (2048 or 2049) that must be ISTFT'd and summed.
             for out_idx in 0..outputs.len() {
                 let shape = outputs[out_idx].shape().to_vec();
                 let Ok((_, data)) = outputs[out_idx].try_extract_tensor::<f32>() else {
@@ -528,25 +562,36 @@ pub fn separate_pcm(
                         }
                         for i in 0..valid.min(t_len) {
                             let dst = (start + i) * 2;
-                            out_stems[dst_stem][dst] += data[base + i];
-                            out_stems[dst_stem][dst + 1] += data[base + t_len + i];
+                            let sl = data[base + i] * gain_scale;
+                            let sr = data[base + t_len + i] * gain_scale;
+                            if sl.is_finite() {
+                                out_stems[dst_stem][dst] += sl;
+                            }
+                            if sr.is_finite() {
+                                out_stems[dst_stem][dst + 1] += sr;
+                            }
                         }
                     }
-                } else if shape.len() == 5 && shape.get(2).copied() == Some(4) && shape.get(3).copied() == Some(FREQ_BINS as i64) {
+                } else if shape.len() == 5
+                    && shape.get(2).copied() == Some(4)
+                    && matches!(shape.get(3).copied(), Some(b) if b == FREQ_BINS as i64 || b == (FREQ_BINS + 1) as i64)
+                {
                     let s_count = shape[1] as usize;
+                    let bins = shape[3] as usize;
                     let frames = shape[4] as usize;
-                    let stride_s = 4 * FREQ_BINS * frames;
+                    let stride_s = 4 * bins * frames;
                     for s in 0..s_count {
                         let dst_stem = map_stem(s);
                         let base = s * stride_s;
                         if base + stride_s > data.len() {
                             continue;
                         }
-                        let [il, ir] = istft_htdemucs(&data[base..base + stride_s], frames, CHUNK_SAMPLES);
+                        let center_offset = if bins == FREQ_BINS { HOP_LEN / 2 } else { 0 };
+                        let [il, ir] = istft_spec(&data[base..base + stride_s], bins, frames, chunk_samples, center_offset);
                         for i in 0..valid {
                             let dst = (start + i) * 2;
-                            out_stems[dst_stem][dst] += il[i];
-                            out_stems[dst_stem][dst + 1] += ir[i];
+                            out_stems[dst_stem][dst] += il[i] * gain_scale;
+                            out_stems[dst_stem][dst + 1] += ir[i] * gain_scale;
                         }
                     }
                 }
@@ -576,6 +621,23 @@ pub fn separate_pcm(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stft_istft_roundtrip_aligned_for_htdemucs_and_scnet() {
+        let len = 8192usize;
+        let l: Vec<f32> = (0..len).map(|i| (i as f32 * 0.015).sin() * 0.5).collect();
+        let r: Vec<f32> = (0..len).map(|i| (i as f32 * 0.021).cos() * 0.5).collect();
+
+        for (bins, offset) in [(FREQ_BINS, HOP_LEN / 2), (FREQ_BINS + 1, 0)] {
+            let spec = stft_spec(&[l.clone(), r.clone()], bins, offset);
+            let frames = spec.shape()[2];
+            let [ol, or] = istft_spec(spec.as_slice().unwrap(), bins, frames, len, offset);
+            for i in 1024..(len - 1024) {
+                assert!((ol[i] - l[i]).abs() < 1e-3, "L mismatch at {i} (offset={offset})");
+                assert!((or[i] - r[i]).abs() < 1e-3, "R mismatch at {i} (offset={offset})");
+            }
+        }
+    }
 
     #[test]
     fn stem_cache_roundtrip_and_delete() {

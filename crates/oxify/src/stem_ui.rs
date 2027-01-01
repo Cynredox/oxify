@@ -98,9 +98,26 @@ fn inv_rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
 }
 
 /// Raycasts a true 3D oblate spheroid (`x^2 + y^2 + (z/Z_RAD)^2 = 1`) at `lean` tilt (multi-threaded).
+/// Resting (`lean == Vec2::ZERO`) renders are cached on disk per shell finish for instant reopening.
 fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u32) -> ImageId {
-    let body = BODY_FINISHES[body_idx % BODY_FINISHES.len()];
-    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    let body_i = body_idx % BODY_FINISHES.len();
+    let expected_len = (size as usize) * (size as usize) * 4;
+    let is_resting = lean.x.abs() < 0.001 && lean.y.abs() < 0.001;
+    let cache_path = is_resting.then(|| {
+        stem_model::default_data_dir()
+            .join("stems")
+            .join(format!("puck_v1_{body_i}_{size}.rgba"))
+    });
+    if let Some(ref path) = cache_path {
+        if let Ok(bytes) = std::fs::read(path) {
+            if bytes.len() == expected_len {
+                return ctx.add_image(size, size, bytes);
+            }
+        }
+    }
+
+    let body = BODY_FINISHES[body_i];
+    let mut rgba = vec![0u8; expected_len];
     let inv = 2.0 / (size as f32 - 1.0);
     let cam_z = 3.4f32;
     let inv_z2 = 1.0 / (Z_RAD * Z_RAD);
@@ -285,6 +302,16 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
         }
     });
 
+    if let Some(path) = cache_path {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = path.with_extension("rgba.tmp");
+        if std::fs::write(&tmp, &rgba).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
     ctx.add_image(size, size, rgba)
 }
 
@@ -339,8 +366,8 @@ impl Desk {
         let bg = ctx.interact(id.with("backdrop"), s, s, layer, Sense::Click);
         ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.76));
 
-        let card_w = (s.width() - 48.).clamp(480., 640.);
-        let card_h = (s.height() - 48.).clamp(540., 710.);
+        let card_w = (s.width() - 48.).clamp(560., 780.);
+        let card_h = (s.height() - 48.).clamp(620., 840.);
         let card = Rect::from_center_size(s.center(), vec2(card_w, card_h));
         let mut ui = Ui::new(ctx, layer, id, card);
         // Match active theme (Spotify dark, Apple Music frosted veil, or Liquid Glass)
@@ -359,28 +386,6 @@ impl Desk {
             ui.painter().stroke(card, 24., 1., Color::white(0.16));
         }
 
-        // Header bar with unified Style settings button (not on the puck!)
-        let head = rect(card.left() + 22., card.top() + 14., card.width() - 44., 36.);
-        text(&mut ui, head, "Oxify Stem", 18., Weight::Bold, WHITE);
-        let close_r = rect(head.right() - 32., head.top() + 2., 32., 32.);
-        let style_btn_r = rect(close_r.left() - 104., head.top() + 2., 96., 32.);
-        if pill(&mut ui, "stem-style", style_btn_r, "Style", Some(Icon::Gear), self.v.stem_palette_open) {
-            self.v.stem_palette_open = !self.v.stem_palette_open;
-        }
-        let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
-        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
-            self.v.stem_open = false;
-            return;
-        }
-
-        // Now-playing + model status subtitle
-        let sub_r = rect(head.left(), head.bottom() + 2., head.width(), 20.);
-        let track_label = self
-            .audio
-            .now_playing
-            .as_ref()
-            .map(|t| format!("{} — {}", t.title, t.artist_names))
-            .unwrap_or_else(|| tr("No track playing").to_string());
         let model_kind = StemModelKind::from_index(self.extra.stem_model);
         let data_dir = stem_model::default_data_dir();
         let any_model = stem_model::any_installed(&data_dir);
@@ -401,7 +406,43 @@ impl Desk {
             .now_playing
             .as_ref()
             .is_some_and(|t| oxify_core::stem_infer::has_cached_stems(&data_dir, model_kind, &t.uri));
-        if (model_installed || has_cache) && !sep_active && !sep_ready {
+
+        // Header bar with unified Style settings button + optional Separate stems trigger
+        let head = rect(card.left() + 28., card.top() + 22., card.width() - 56., 38.);
+        text(&mut ui, head, "Oxify Stem", 22., Weight::Bold, WHITE);
+        let close_r = rect(head.right() - 34., head.top() + 2., 34., 34.);
+        let style_btn_r = rect(close_r.left() - 108., head.top() + 2., 98., 34.);
+        if pill(&mut ui, "stem-style", style_btn_r, "Style", Some(Icon::Gear), self.v.stem_palette_open) {
+            self.v.stem_palette_open = !self.v.stem_palette_open;
+        }
+        if model_installed && !sep_active && !sep_ready && !has_cache && self.audio.now_playing.is_some() {
+            let sep_btn_r = rect(style_btn_r.left() - 156., head.top() + 2., 146., 34.);
+            if pill(&mut ui, "stem-separate-now", sep_btn_r, "Separate stems", Some(Icon::Stem), false) {
+                if let Some(t) = self.audio.now_playing.as_ref() {
+                    self.v.stem_sep_requested = Some((t.uri.clone(), self.extra.stem_model));
+                    self.player.send(PlayerCommand::SeparateStems {
+                        data_dir: data_dir.clone(),
+                        model_idx: self.extra.stem_model,
+                    });
+                }
+            }
+        }
+        let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
+        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
+            self.v.stem_open = false;
+            return;
+        }
+
+        // Now-playing + model status subtitle
+        let sub_r = rect(head.left(), head.bottom() + 4., head.width(), 22.);
+        let track_label = self
+            .audio
+            .now_playing
+            .as_ref()
+            .map(|t| format!("{} — {}", t.title, t.artist_names))
+            .unwrap_or_else(|| tr("No track playing").to_string());
+        // Only auto-load from disk cache when already separated; fresh AI separation is opt-in via button.
+        if has_cache && !sep_active && !sep_ready {
             if let Some(t) = self.audio.now_playing.as_ref() {
                 let key = (t.uri.clone(), self.extra.stem_model);
                 if self.v.stem_sep_requested.as_ref() != Some(&key) {
@@ -427,20 +468,20 @@ impl Desk {
             "Real-time 4-band (download HTDemucs in Settings)".to_string()
         };
         let sub_text = format!("{track_label}  ·  {model_badge}");
-        let sub_l = clamp(&mut ui, &sub_text, 12., Weight::Regular, sub_r.width(), 1);
+        let sub_l = clamp(&mut ui, &sub_text, 12.5, Weight::Regular, sub_r.width(), 1);
         ui.painter().text(vec2(sub_r.left(), sub_r.center().y - sub_l.size.y * 0.5), &sub_l, muted_color());
 
-        let mut stage_top = sub_r.bottom() + 8.;
+        let mut stage_top = sub_r.bottom() + 14.;
         if sep_active {
-            let pbox = rect(head.left(), stage_top, head.width(), 34.);
-            ui.painter().fill(pbox, 10., Color::white(0.06));
+            let pbox = rect(head.left(), stage_top, head.width(), 42.);
+            ui.painter().fill(pbox, 12., Color::white(0.06));
             let label = if sep_pct > 0 {
                 format!("{sep_phase}  {sep_pct}%")
             } else {
                 sep_phase.clone()
             };
-            text(&mut ui, rect(pbox.left() + 12., pbox.top() + 4., pbox.width() - 24., 16.), &label, 11.5, Weight::Semibold, WHITE);
-            let bar_r = rect(pbox.left() + 12., pbox.top() + 22., pbox.width() - 24., 6.);
+            text(&mut ui, rect(pbox.left() + 14., pbox.top() + 6., pbox.width() - 28., 16.), &label, 12., Weight::Semibold, WHITE);
+            let bar_r = rect(pbox.left() + 14., pbox.top() + 27., pbox.width() - 28., 6.);
             ui.painter().fill(bar_r, 3., Color::white(0.14));
             let frac = if sep_pct > 0 {
                 (sep_pct as f32 / 100.0).clamp(0.04, 1.0)
@@ -448,83 +489,83 @@ impl Desk {
                 0.15
             };
             ui.painter().fill(rect(bar_r.left(), bar_r.top(), bar_r.width() * frac, bar_r.height()), 3., accent_color());
-            stage_top = pbox.bottom() + 8.;
+            stage_top = pbox.bottom() + 14.;
         }
         if self.v.stem_palette_open {
-            let picker = rect(head.left(), stage_top, head.width(), 136.);
-            ui.painter().fill(picker, 12., Color::white(0.06));
+            let picker = rect(head.left(), stage_top, head.width(), 164.);
+            ui.painter().fill(picker, 14., Color::white(0.06));
             // Row 1: Body finishes
-            let mut bx = picker.left() + 10.;
-            text(&mut ui, rect(bx, picker.top() + 8., 44., 22.), "Shell", 11.5, Weight::Semibold, muted_color());
-            bx += 46.;
+            let mut bx = picker.left() + 14.;
+            text(&mut ui, rect(bx, picker.top() + 14., 48., 24.), "Shell", 12., Weight::Semibold, muted_color());
+            bx += 52.;
             for (i, b) in BODY_FINISHES.iter().enumerate() {
-                let w = 68.;
-                if pill(&mut ui, ("stem-body", i), rect(bx, picker.top() + 6., w, 26.), b.name, None, self.extra.stem_body == i) {
+                let w = 74.;
+                if pill(&mut ui, ("stem-body", i), rect(bx, picker.top() + 12., w, 28.), b.name, None, self.extra.stem_body == i) {
                     self.extra.stem_body = i;
                     self.save();
                 }
-                bx += w + 6.;
+                bx += w + 8.;
             }
             // Row 2: LED palettes
-            let mut lx = picker.left() + 10.;
-            text(&mut ui, rect(lx, picker.top() + 40., 44., 22.), "LEDs", 11.5, Weight::Semibold, muted_color());
-            lx += 46.;
+            let mut lx = picker.left() + 14.;
+            text(&mut ui, rect(lx, picker.top() + 50., 48., 24.), "LEDs", 12., Weight::Semibold, muted_color());
+            lx += 52.;
             for (i, p) in LED_PALETTES.iter().enumerate() {
-                let w = 60.;
-                if pill(&mut ui, ("stem-led", i), rect(lx, picker.top() + 38., w, 26.), p.name, None, self.extra.stem_led == i) {
+                let w = 66.;
+                if pill(&mut ui, ("stem-led", i), rect(lx, picker.top() + 48., w, 28.), p.name, None, self.extra.stem_led == i) {
                     self.extra.stem_led = i;
                     self.save();
                 }
-                lx += w + 6.;
+                lx += w + 8.;
             }
             // Row 3: Backdrop colors
-            let mut cx = picker.left() + 10.;
-            text(&mut ui, rect(cx, picker.top() + 72., 44., 22.), "Bg", 11.5, Weight::Semibold, muted_color());
-            cx += 46.;
+            let mut cx = picker.left() + 14.;
+            text(&mut ui, rect(cx, picker.top() + 86., 48., 24.), "Bg", 12., Weight::Semibold, muted_color());
+            cx += 52.;
             for (i, c) in BG_COLORS.iter().enumerate() {
-                let w = 60.;
-                if pill(&mut ui, ("stem-bgc", i), rect(cx, picker.top() + 70., w, 26.), c.name, None, self.extra.stem_bg_color == i) {
+                let w = 66.;
+                if pill(&mut ui, ("stem-bgc", i), rect(cx, picker.top() + 84., w, 28.), c.name, None, self.extra.stem_bg_color == i) {
                     self.extra.stem_bg_color = i;
                     self.save();
                 }
-                cx += w + 6.;
+                cx += w + 8.;
             }
             // Row 4: Backdrop shapes
-            let mut sx = picker.left() + 10.;
-            text(&mut ui, rect(sx, picker.top() + 104., 44., 22.), "Shape", 11.5, Weight::Semibold, muted_color());
-            sx += 46.;
+            let mut sx = picker.left() + 14.;
+            text(&mut ui, rect(sx, picker.top() + 122., 48., 24.), "Shape", 12., Weight::Semibold, muted_color());
+            sx += 52.;
             for (i, name) in BG_SHAPES.iter().enumerate() {
-                let w = 68.;
-                if pill(&mut ui, ("stem-bgs", i), rect(sx, picker.top() + 102., w, 26.), name, None, self.extra.stem_bg_shape == i) {
+                let w = 74.;
+                if pill(&mut ui, ("stem-bgs", i), rect(sx, picker.top() + 120., w, 28.), name, None, self.extra.stem_bg_shape == i) {
                     self.extra.stem_bg_shape = i;
                     self.save();
                 }
-                sx += w + 6.;
+                sx += w + 8.;
             }
-            stage_top = picker.bottom() + 8.;
+            stage_top = picker.bottom() + 14.;
         } else if !any_model {
-            let banner = rect(head.left(), stage_top, head.width(), 24.);
-            ui.painter().fill(banner, 6., Color::hex(0xffb84d).alpha(0.14));
+            let banner = rect(head.left(), stage_top, head.width(), 30.);
+            ui.painter().fill(banner, 8., Color::hex(0xffb84d).alpha(0.14));
             text(
                 &mut ui,
-                rect(banner.left() + 10., banner.top() + 3., banner.width() - 20., 18.),
+                rect(banner.left() + 14., banner.top() + 5., banner.width() - 28., 20.),
                 "Tip: Download a neural model in Settings → Oxify Stem for full AI stem separation.",
-                11.5,
+                12.,
                 Weight::Medium,
                 Color::hex(0xffb84d),
             );
-            stage_top = banner.bottom() + 8.;
+            stage_top = banner.bottom() + 14.;
         }
 
         // 3D Lenticular Pebble Stage
         let stage = rect(
-            card.left() + 20.,
+            card.left() + 28.,
             stage_top,
-            card.width() - 40.,
-            card.bottom() - 78. - stage_top,
+            card.width() - 56.,
+            card.bottom() - 88. - stage_top,
         );
         let center_pt = stage.center();
-        let puck_r = (stage.width().min(stage.height()) * 0.43).clamp(124., 200.);
+        let puck_r = (stage.width().min(stage.height()) * 0.44).clamp(140., 245.);
 
         let bg_idx = self.extra.stem_bg_color % BG_COLORS.len();
         let bg_c = BG_COLORS[bg_idx];
@@ -648,31 +689,33 @@ impl Desk {
         let tex_rect = Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.20));
         ui.painter().image(tex_rect, 0., tex, rect(0., 0., 1., 1.), Color::WHITE);
 
-        // Flush perimeter buttons
-        let perim_btns: [(&str, f32); 5] = [
-            ("vol-minus", -142f32.to_radians()),
-            ("vol-plus", -38f32.to_radians()),
-            ("prev", 142f32.to_radians()),
-            ("next", 38f32.to_radians()),
-            ("power", -90f32.to_radians()),
-        ];
-        for (tag, ang) in perim_btns {
-            let pt = project_3d([ang.cos() * 0.96, ang.sin() * 0.96, 0.0], self.v.stem_tilt, center_pt, puck_r);
-            let b = Rect::from_center_size(pt, vec2(22., 14.));
-            let (r, _) = hit(&mut ui, ("stem-edge", tag), b, tag);
-            if r.clicked() {
-                match tag {
-                    "vol-minus" => self.player.set_volume((self.audio.volume - 0.08).max(0.0)),
-                    "vol-plus" => self.player.set_volume((self.audio.volume + 0.08).min(1.0)),
-                    "prev" => self.skip(-1),
-                    "next" => self.skip(1),
-                    "power" => self.v.stem.reset(),
-                    _ => {}
+        // Flush perimeter buttons (only active once stems are separated)
+        if sep_ready {
+            let perim_btns: [(&str, f32); 5] = [
+                ("vol-minus", -142f32.to_radians()),
+                ("vol-plus", -38f32.to_radians()),
+                ("prev", 142f32.to_radians()),
+                ("next", 38f32.to_radians()),
+                ("power", -90f32.to_radians()),
+            ];
+            for (tag, ang) in perim_btns {
+                let pt = project_3d([ang.cos() * 0.96, ang.sin() * 0.96, 0.0], self.v.stem_tilt, center_pt, puck_r);
+                let b = Rect::from_center_size(pt, vec2(22., 14.));
+                let (r, _) = hit(&mut ui, ("stem-edge", tag), b, tag);
+                if r.clicked() {
+                    match tag {
+                        "vol-minus" => self.player.set_volume((self.audio.volume - 0.08).max(0.0)),
+                        "vol-plus" => self.player.set_volume((self.audio.volume + 0.08).min(1.0)),
+                        "prev" => self.skip(-1),
+                        "next" => self.skip(1),
+                        "power" => self.v.stem.reset(),
+                        _ => {}
+                    }
                 }
             }
         }
 
-        // Four radial touch-sensitive grooves: 4 LEDs per groove matching reference photos
+        // Four radial touch-sensitive grooves: restricted/dimmed until stems are separated
         let palette = LED_PALETTES[self.extra.stem_led % LED_PALETTES.len()];
         let dirs: [(StemKind, [f32; 2]); 4] = [
             (StemKind::Vocals, [0., -1.]),
@@ -692,26 +735,33 @@ impl Desk {
                 min: vec2(p_inner.x.min(p_outer.x) - pad, p_inner.y.min(p_outer.y) - pad),
                 max: vec2(p_inner.x.max(p_outer.x) + pad, p_inner.y.max(p_outer.y) + pad),
             };
-            let r = ui.ctx.interact(id.with(("stem", idx)), groove, stage, layer, Sense::Drag);
-            if r.held {
-                if let Some(ptr) = ui.ctx.input.pointer {
-                    let vx = p_outer.x - p_inner.x;
-                    let vy = p_outer.y - p_inner.y;
-                    let len_sq = (vx * vx + vy * vy).max(1.);
-                    let proj = (((ptr.x - p_inner.x) * vx + (ptr.y - p_inner.y) * vy) / len_sq).clamp(0., 1.);
-                    self.v.stem.levels[idx] = proj;
-                    self.v.stem.muted[idx] = false;
+            if sep_ready {
+                let r = ui.ctx.interact(id.with(("stem", idx)), groove, stage, layer, Sense::Drag);
+                if r.held {
+                    if let Some(ptr) = ui.ctx.input.pointer {
+                        let vx = p_outer.x - p_inner.x;
+                        let vy = p_outer.y - p_inner.y;
+                        let len_sq = (vx * vx + vy * vy).max(1.);
+                        let proj = (((ptr.x - p_inner.x) * vx + (ptr.y - p_inner.y) * vy) / len_sq).clamp(0., 1.);
+                        self.v.stem.levels[idx] = proj;
+                        self.v.stem.muted[idx] = false;
+                    }
+                } else if r.clicked() {
+                    self.v.stem.toggle_solo(kind);
                 }
-            } else if r.clicked() {
-                self.v.stem.toggle_solo(kind);
-            }
-            if r.hovered {
-                let gain = self.v.stem.effective_gain(kind);
-                tooltip(ui.ctx, r.id, groove, &format!("{}: {:.0}%", kind.label(), gain * 100.));
+                if r.hovered {
+                    let gain = self.v.stem.effective_gain(kind);
+                    tooltip(ui.ctx, r.id, groove, &format!("{}: {:.0}%", kind.label(), gain * 100.));
+                }
+            } else {
+                let r = ui.ctx.interact(id.with(("stem-locked", idx)), groove, stage, layer, Sense::Hover);
+                if r.hovered {
+                    tooltip(ui.ctx, r.id, groove, &format!("{}: Separate stems first", kind.label()));
+                }
             }
 
-            // 4 subsurface-scattered LED pips per groove, softly bleeding/intersecting between neighbors
-            let gain = self.v.stem.effective_gain(kind);
+            // 4 subsurface-scattered LED pips per groove (dimmed neutral when unseparated)
+            let gain = if sep_ready { self.v.stem.effective_gain(kind) } else { 1.0 };
             let segments = 4usize;
             let active_count = (gain * segments as f32).round() as usize;
             let pip_r = (puck_r * 0.036).clamp(4.4, 7.0);
@@ -724,6 +774,14 @@ impl Desk {
                 let rad = 0.36 + t * (0.81 - 0.36);
                 let z = Z_RAD * (1.0 - rad * rad).max(0.0).sqrt() * 0.88;
                 let pos = project_3d([dir[0] * rad, dir[1] * rad, z], self.v.stem_tilt, center_pt, puck_r);
+                if !sep_ready {
+                    ui.painter().fill(
+                        Rect::from_center_size(pos, Vec2::splat(pip_r * 1.8)),
+                        pip_r * 0.9,
+                        Color::gray(0.55).alpha(0.18),
+                    );
+                    continue;
+                }
                 let c = if self.v.stem.solo == Some(kind) {
                     Color::hex(0x38a8ff)
                 } else {
@@ -756,41 +814,64 @@ impl Desk {
             self.toggle();
         }
 
-        // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset
-        let bar = rect(card.left() + 20., card.bottom() - 58., card.width() - 40., 40.);
-        let btn_w = (bar.width() - 32.) / 5.;
+        // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset (dimmed & disabled when unseparated)
+        let bar = rect(card.left() + 28., card.bottom() - 68., card.width() - 56., 44.);
+        let btn_w = (bar.width() - 48.) / 5.;
         let mut bx = bar.left();
+        let was_enabled = ui.enabled;
+        let was_opacity = ui.opacity;
+        ui.enabled = was_enabled && sep_ready;
+        if !sep_ready {
+            ui.opacity = was_opacity * 0.38;
+        }
 
         let speed_lbl = format!("{:.2}x", self.v.stem.speed);
-        if pill(&mut ui, "stem-speed", rect(bx, bar.top(), btn_w, 36.), &speed_lbl, None, (self.v.stem.speed - 1.0).abs() > 0.01) {
-            self.v.stem.speed = if self.v.stem.speed < 1.2 { 1.25 } else if self.v.stem.speed < 1.6 { 0.75 } else { 1.0 };
+        if pill(&mut ui, "stem-speed", rect(bx, bar.top(), btn_w, 42.), &speed_lbl, None, (self.v.stem.speed - 1.0).abs() > 0.01) && sep_ready {
+            self.v.stem.speed = if (self.v.stem.speed - 1.0).abs() < 0.05 {
+                1.25
+            } else if (self.v.stem.speed - 1.25).abs() < 0.05 {
+                1.5
+            } else if (self.v.stem.speed - 1.5).abs() < 0.05 {
+                0.75
+            } else {
+                1.0
+            };
         }
-        bx += btn_w + 8.;
+        bx += btn_w + 12.;
 
-        if pill(&mut ui, "stem-rev", rect(bx, bar.top(), btn_w, 36.), "Reverse", None, self.v.stem.reverse) {
+        if pill(&mut ui, "stem-rev", rect(bx, bar.top(), btn_w, 42.), "Reverse", None, self.v.stem.reverse) && sep_ready {
             self.v.stem.reverse = !self.v.stem.reverse;
         }
-        bx += btn_w + 8.;
+        bx += btn_w + 12.;
 
-        if pill(&mut ui, "stem-loop", rect(bx, bar.top(), btn_w, 36.), "Loop", None, self.v.stem.loop_state.active) {
+        if pill(&mut ui, "stem-loop", rect(bx, bar.top(), btn_w, 42.), "Loop", None, self.v.stem.loop_state.active) && sep_ready {
             self.v.stem.loop_state.active = !self.v.stem.loop_state.active;
             if self.v.stem.loop_state.active {
+                let dur = self.audio.duration_ms;
                 let pos = self.audio.position_ms;
-                self.v.stem.loop_state.start_ms = pos;
-                self.v.stem.loop_state.end_ms = pos + 4000;
+                if dur > 4000 {
+                    let start = pos.min(dur - 4000);
+                    self.v.stem.loop_state.start_ms = start;
+                    self.v.stem.loop_state.end_ms = start + 4000;
+                } else {
+                    self.v.stem.loop_state.start_ms = 0;
+                    self.v.stem.loop_state.end_ms = dur.max(1000);
+                }
             }
         }
-        bx += btn_w + 8.;
+        bx += btn_w + 12.;
 
         let fx_lbl = format!("FX: {}", self.v.stem.fx.label());
-        if pill(&mut ui, "stem-fx", rect(bx, bar.top(), btn_w, 36.), &fx_lbl, None, self.v.stem.fx != StemFx::None) {
+        if pill(&mut ui, "stem-fx", rect(bx, bar.top(), btn_w, 42.), &fx_lbl, None, self.v.stem.fx != StemFx::None) && sep_ready {
             self.v.stem.fx = self.v.stem.fx.next();
         }
-        bx += btn_w + 8.;
+        bx += btn_w + 12.;
 
-        if pill(&mut ui, "stem-reset", rect(bx, bar.top(), btn_w, 36.), "Reset", None, false) {
+        if pill(&mut ui, "stem-reset", rect(bx, bar.top(), btn_w, 42.), "Reset", None, false) && sep_ready {
             self.v.stem.reset();
         }
+        ui.enabled = was_enabled;
+        ui.opacity = was_opacity;
         if self.v.stem != before_stem {
             self.player.send(PlayerCommand::SetStem(self.v.stem.clone()));
         }

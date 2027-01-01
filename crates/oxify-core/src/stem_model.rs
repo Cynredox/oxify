@@ -36,10 +36,12 @@ pub enum StemModelKind {
     HtDemucsFt,
     HtDemucs6s,
     HtDemucsDml,
+    ScNet,
 }
 
 impl StemModelKind {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::ScNet,
         Self::HtDemucs,
         Self::HtDemucsFp16,
         Self::HtDemucsFt,
@@ -48,7 +50,7 @@ impl StemModelKind {
     ];
 
     pub fn recommended(self) -> bool {
-        matches!(self, Self::HtDemucs)
+        matches!(self, Self::ScNet)
     }
 
     pub fn size_label(self) -> &'static str {
@@ -58,16 +60,18 @@ impl StemModelKind {
             Self::HtDemucsFt => "773 MB",
             Self::HtDemucs6s => "246 MB",
             Self::HtDemucsDml => "354 MB",
+            Self::ScNet => "50 MB",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::HtDemucs => "HTDemucs v4 (Recommended · 302 MB)",
-            Self::HtDemucsFp16 => "HTDemucs v4 FP16 (Compact · 158 MB)",
-            Self::HtDemucsFt => "HTDemucs v4 Fine-Tuned (773 MB)",
+            Self::ScNet => "SCNet (Recommended · 50 MB)",
+            Self::HtDemucs => "HTDemucs v4 (302 MB)",
+            Self::HtDemucsFp16 => "HTDemucs FP16 (158 MB)",
+            Self::HtDemucsFt => "HTDemucs FT (773 MB)",
             Self::HtDemucs6s => "HTDemucs 6-Stem (246 MB)",
-            Self::HtDemucsDml => "HTDemucs DirectML (Windows GPU · 354 MB)",
+            Self::HtDemucsDml => "HTDemucs DirectML (354 MB)",
         }
     }
 
@@ -78,6 +82,7 @@ impl StemModelKind {
             Self::HtDemucsFt => "htdemucs_ft.onnx",
             Self::HtDemucs6s => "htdemucs_6s.onnx",
             Self::HtDemucsDml => "htdemucs-dml.onnx",
+            Self::ScNet => "scnet_cpu.onnx",
         }
     }
 
@@ -88,11 +93,23 @@ impl StemModelKind {
             Self::HtDemucsFt => "https://huggingface.co/smank/htdemucs-onnx/resolve/main/htdemucs_ft.onnx",
             Self::HtDemucs6s => "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx",
             Self::HtDemucsDml => "https://huggingface.co/ferrite-stems/htdemucs-onnx-dml/resolve/main/htdemucs-dml.onnx",
+            Self::ScNet => "https://huggingface.co/jenila-ai/scnet-onnx/resolve/main/scnet_cpu.onnx",
+        }
+    }
+
+    pub fn specs_line(self) -> &'static str {
+        match self {
+            Self::HtDemucs => "Min: 4-core CPU, 4 GB RAM, 500 MB free · Rec: 6+ core CPU, 8 GB RAM",
+            Self::HtDemucsFp16 => "Min: 2-core CPU, 2 GB RAM, 300 MB free · Rec: 4+ core CPU, 4 GB RAM",
+            Self::HtDemucsFt => "Min: 6-core CPU, 8 GB RAM, 1.2 GB free · Rec: 8+ core CPU, 16 GB RAM",
+            Self::HtDemucs6s => "Min: 4-core CPU, 4 GB RAM, 450 MB free · Rec: 6+ core CPU, 8 GB RAM",
+            Self::HtDemucsDml => "Min: DX12 GPU (2 GB VRAM), 4 GB RAM · Rec: DX12 GPU (4+ GB VRAM), 8 GB RAM",
+            Self::ScNet => "Min: 2-core CPU, 2 GB RAM, 150 MB free · Rec: 4+ core CPU, 4 GB RAM",
         }
     }
 
     pub fn from_index(idx: usize) -> Self {
-        Self::ALL.get(idx).copied().unwrap_or(Self::HtDemucs)
+        Self::ALL.get(idx).copied().unwrap_or(Self::ScNet)
     }
 
     pub fn index(self) -> usize {
