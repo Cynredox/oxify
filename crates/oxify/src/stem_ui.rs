@@ -124,6 +124,33 @@ fn rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
     rotate_sc(v, lean.x.cos(), lean.x.sin(), lean.y.cos(), lean.y.sin())
 }
 
+/// Fast deterministic 2D value noise in `[0.0, 1.0]` for subtle soft-touch silicone grain.
+#[inline(always)]
+fn hash2(ix: i32, iy: i32) -> f32 {
+    let mut n = (ix.wrapping_mul(374761393)).wrapping_add(iy.wrapping_mul(668265263));
+    n = (n ^ (n >> 13)).wrapping_mul(1274126177);
+    ((n ^ (n >> 16)) as u32 as f32) * (1.0 / 4294967295.0)
+}
+
+#[inline(always)]
+fn value_noise2(x: f32, y: f32) -> f32 {
+    let fx = x.floor();
+    let fy = y.floor();
+    let ix = fx as i32;
+    let iy = fy as i32;
+    let ux = x - fx;
+    let uy = y - fy;
+    let sx = ux * ux * (3.0 - 2.0 * ux);
+    let sy = uy * uy * (3.0 - 2.0 * uy);
+    let a = hash2(ix, iy);
+    let b = hash2(ix + 1, iy);
+    let c = hash2(ix, iy + 1);
+    let d = hash2(ix + 1, iy + 1);
+    let ab = a + (b - a) * sx;
+    let cd = c + (d - c) * sx;
+    ab + (cd - ab) * sy
+}
+
 /// Raycasts a true 3D oblate spheroid (`x^2 + y^2 + (z/Z_RAD)^2 = 1`) at `lean` tilt (multi-threaded).
 /// Resting (`lean == Vec2::ZERO`) renders are cached on disk per shell finish for instant reopening.
 fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u32) -> ImageId {
@@ -133,7 +160,7 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
     let cache_path = is_resting.then(|| {
         stem_model::default_data_dir()
             .join("stems")
-            .join(format!("puck_v1_{body_i}_{size}.rgba"))
+            .join(format!("puck_v2_{body_i}_{size}.rgba"))
     });
     if let Some(ref path) = cache_path {
         if let Ok(bytes) = std::fs::read(path) {
@@ -215,7 +242,15 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
                         ny /= nlen;
                         nz /= nlen;
 
-                        let mut ao = 1.0f32;
+                        // Subtle soft-touch silicone micro-grain and shadowy surface mottle
+                        let fine = value_noise2(p[0] * 64.0 + 13.7, p[1] * 64.0 - 9.2) - 0.5;
+                        let mottle = value_noise2(p[0] * 7.5 - 4.1, p[1] * 7.5 + 8.3);
+                        let fine_x = value_noise2(p[0] * 64.0 + 14.1, p[1] * 64.0 - 9.2) - 0.5;
+                        let fine_y = value_noise2(p[0] * 64.0 + 13.7, p[1] * 64.0 - 8.8) - 0.5;
+                        nx += (fine_x - fine) * 0.055;
+                        ny += (fine_y - fine) * 0.055;
+
+                        let mut ao = 1.0f32 - (1.0 - mottle) * 0.055 - fine.abs() * 0.032;
                         let mut dark_hole = 0.0f32;
                         let r2 = p[0] * p[0] + p[1] * p[1];
 
@@ -371,7 +406,7 @@ fn project_3d(p: [f32; 3], lean: Vec2, center: Vec2, radius: f32) -> Vec2 {
     vec2(center.x + pw[0] * radius * scale, center.y + pw[1] * radius * scale)
 }
 
-/// Generates a pair of smooth radial optical textures `(halo_128, core_64)` for zero-banding LEDs.
+/// Generates a pair of high-res optical textures `(halo_256, core_128)` for bright, foggy, zero-banding LEDs.
 fn build_led_textures(ctx: &mut Context) -> (ImageId, ImageId) {
     let make_radial = |size: u32, f: fn(f32) -> f32| -> Vec<u8> {
         let mut rgba = vec![255u8; (size as usize) * (size as usize) * 4];
@@ -384,7 +419,8 @@ fn build_led_textures(ctx: &mut Context) -> (ImageId, ImageId) {
                 let a = if d >= 1.0 {
                     0.0
                 } else {
-                    let edge = (1.0 - d) * (1.0 - d);
+                    let t = ((1.0 - d) / 0.30).clamp(0.0, 1.0);
+                    let edge = t * t * (3.0 - 2.0 * t);
                     (f(d) * edge).clamp(0.0, 1.0)
                 };
                 let idx = ((y as usize) * (size as usize) + (x as usize)) * 4;
@@ -394,21 +430,21 @@ fn build_led_textures(ctx: &mut Context) -> (ImageId, ImageId) {
         rgba
     };
 
-    let halo_rgba = make_radial(128, |d| {
-        let inv_sq = 1.0 / (1.0 + d * d * 24.0);
-        let sss = (-d * d * 6.5).exp();
-        (inv_sq * 0.65 + sss * 0.35).clamp(0.0, 1.0)
+    let halo_rgba = make_radial(256, |d| {
+        let fog = (-d * d * 4.0).exp();
+        let scatter = 1.0 / (1.0 + d * d * 10.0);
+        (fog * 0.72 + scatter * 0.28).clamp(0.0, 1.0)
     });
-    let core_rgba = make_radial(64, |d| {
-        let die = (-d * d * 36.0).exp();
-        let corona = (-d * d * 11.0).exp();
-        (die * 0.72 + corona * 0.28).clamp(0.0, 1.0)
+    let core_rgba = make_radial(128, |d| {
+        let die = (-d * d * 28.0).exp();
+        let corona = (-d * d * 7.5).exp();
+        (die * 0.65 + corona * 0.35).clamp(0.0, 1.0)
     });
 
-    (ctx.add_image(128, 128, halo_rgba), ctx.add_image(64, 64, core_rgba))
+    (ctx.add_image(256, 256, halo_rgba), ctx.add_image(128, 128, core_rgba))
 }
 
-/// Draws a smooth optical subsurface-scattered LED pip with zero banding.
+/// Draws a bright, foggy subsurface-scattered LED pip whose hue blends smoothly with neighbors.
 fn draw_sss_led(ui: &mut Ui, pos: Vec2, r: f32, color: Color, brightness: f32, pulse: f32, led_tex: (ImageId, ImageId)) {
     let b = brightness.clamp(0.0, 1.0);
     if b <= 0.01 {
@@ -416,8 +452,8 @@ fn draw_sss_led(ui: &mut Ui, pos: Vec2, r: f32, color: Color, brightness: f32, p
     }
     let (halo_tex, core_tex) = led_tex;
     let uv = rect(0., 0., 1., 1.);
-    let halo_scale = 8.4 + pulse * 2.2;
-    let halo_alpha = (0.72 + pulse * 0.22).clamp(0.0, 1.0) * b;
+    let halo_scale = 11.5 + pulse * 2.8;
+    let halo_alpha = (0.92 + pulse * 0.08).min(1.0) * b;
     ui.painter().image(
         Rect::from_center_size(pos, Vec2::splat(r * halo_scale)),
         0.,
@@ -425,20 +461,20 @@ fn draw_sss_led(ui: &mut Ui, pos: Vec2, r: f32, color: Color, brightness: f32, p
         uv,
         color.alpha(halo_alpha),
     );
-    let mid_col = color.lerp(Color::hex(LED_CORE), 0.35);
+    let mid_col = color.lerp(Color::hex(LED_CORE), 0.32);
     ui.painter().image(
-        Rect::from_center_size(pos, Vec2::splat(r * (3.6 + pulse * 0.5))),
+        Rect::from_center_size(pos, Vec2::splat(r * (4.6 + pulse * 0.6))),
         0.,
         core_tex,
         uv,
-        mid_col.alpha(0.90 * b),
+        mid_col.alpha((0.95 * b).min(1.0)),
     );
     ui.painter().image(
-        Rect::from_center_size(pos, Vec2::splat(r * 1.95)),
+        Rect::from_center_size(pos, Vec2::splat(r * 2.55)),
         0.,
         core_tex,
         uv,
-        Color::hex(LED_CORE).alpha(0.96 * b),
+        Color::hex(LED_CORE).alpha((0.98 * b).min(1.0)),
     );
 }
 
@@ -1001,11 +1037,11 @@ impl Desk {
                 }
             }
 
-            // 4 smooth optical subsurface-scattered LED pips per groove (recessed socket when unlit/locked)
+            // 4 bright, foggy subsurface-scattered LED pips per groove (recessed socket when unlit/locked)
             let gain = if sep_ready { self.v.stem.effective_gain(kind) } else { 0.0 };
             let segments = 4usize;
             let exact = gain * segments as f32;
-            let pip_r = (puck_r * 0.036).clamp(4.4, 7.0);
+            let pip_r = (puck_r * 0.044).clamp(5.4, 8.6);
             let pulse = if sep_ready && self.audio.is_playing() { live_meters[idx] } else { 0.0 };
             let mut prev: Option<(Vec2, Color, f32)> = None;
             for seg in 0..segments {
@@ -1050,11 +1086,11 @@ impl Desk {
                     let mc = pc.lerp(c, 0.5);
                     let mb = pb.min(brightness);
                     ui.painter().image(
-                        Rect::from_center_size(mid, Vec2::splat(pip_r * 6.2)),
+                        Rect::from_center_size(mid, Vec2::splat(pip_r * 8.6)),
                         0.,
                         led_tex.0,
                         rect(0., 0., 1., 1.),
-                        mc.alpha(0.32 * mb),
+                        mc.alpha(0.48 * mb),
                     );
                 }
                 draw_sss_led(&mut ui, pos, pip_r, c, brightness, pulse, led_tex);
