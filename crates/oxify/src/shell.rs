@@ -278,6 +278,7 @@ impl Desk {
     /// The look of the version, and what the listener's own style changes about it. The first part
     /// takes back what a style no longer says, so the two belong together.
     pub fn apply_look(&mut self, ctx: &mut Context) {
+        ctx.theme.dark = true;
         let skin = self.extra.skin.unwrap_or_default();
         css::set_skin(skin);
         let from = Some((skin, self.extra.glass, css::active().sizes()));

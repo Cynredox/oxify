@@ -1343,8 +1343,12 @@ impl Desk {
         let Some(first) = h.sections.first() else {
             return;
         };
-        let cols = columns(ui);
-        for (i, b) in cells(ui, first.cards.len(), cols, vec2(12., 8.), ENTRY) {
+        let count = first.cards.len();
+        let max_cols = if ui.available_width() >= 1220. && count >= 10 && count % 5 == 0 { 5 } else { 4 };
+        let cols = columns(ui).min(max_cols).max(2);
+        let cols = if count >= 10 && ui.available_width() >= 1220. && count % 5 == 0 { 5 } else { cols };
+        let shown = if count >= cols { (count / cols).min(2) * cols } else { count };
+        for (i, b) in cells(ui, shown, cols, vec2(10., 8.), ENTRY) {
             let c = &first.cards[i];
             self.entry(ui, i, b, c, self.audio.is_context_active(&c.uri))
         }
@@ -2252,19 +2256,19 @@ impl Desk {
             ui.painter().fill(b, if flat { 4. } else { 10. }, Color::white(if flat { 0.1 + 0.1 * h } else { 0.07 + 0.06 * h }));
             // Square for artists too, so a grid of these keeps one left edge.
             d.cover(ui, art, &c.art, false, fallback(c));
-            let w = b.width() - 82. - 44. * h.max(on as u8 as f32);
-            // In the history a song and its album may lie side by side.
-            let line = !flat || matches!(d.route, Route::Recents(_));
+            let sub_text = i18n::subtitle(&strip_html(&c.subtitle));
+            let line = !sub_text.trim().is_empty();
             let (x, y, weight) = match flat {
-                true => (76., if line { 10. } else { 21. }, Weight::Bold),
-                false => (66., 8., Weight::Semibold),
+                true => (68., if line { 10. } else { 19. }, Weight::Bold),
+                false => (64., if line { 9. } else { 19. }, Weight::Semibold),
             };
-            let w = w + 72. - x;
-            text(ui, sub(b, x, y, w, 22.), item_title(&c.uri, &c.title), if flat { 12.5 } else { 14. }, weight, if on { accent_color() } else { WHITE });
+            let right_pad = 12. + 40. * h.max(on as u8 as f32);
+            let w = (b.width() - x - right_pad).max(20.);
+            text(ui, sub(b, x, y, w, 20.), item_title(&c.uri, &c.title), if flat { 12.5 } else { 13.5 }, weight, if on { accent_color() } else { WHITE });
             if line {
-                text(ui, sub(b, x, if flat { 33. } else { 30. }, w, 19.), &i18n::subtitle(&strip_html(&c.subtitle)), if flat { 11.5 } else { 12.5 }, Weight::Regular, MUTED)
+                text(ui, sub(b, x, if flat { 31. } else { 30. }, w, 18.), &sub_text, if flat { 11.5 } else { 12. }, Weight::Regular, MUTED)
             }
-            let a = sub(b, b.width() - 48., (b.height() - 36.) * 0.5, 36., 36.);
+            let a = sub(b, b.width() - 46., (b.height() - 36.) * 0.5, 36., 36.);
             if on && h < 0.99 {
                 let old = ui.opacity;
                 ui.opacity *= 1. - h;

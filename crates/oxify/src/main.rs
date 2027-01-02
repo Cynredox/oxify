@@ -633,6 +633,7 @@ impl App for Oxify {
     fn setup(&mut self, ctx: &mut Context) {
         tray::set_waker(ctx.waker());
         ctx.theme.dark = true;
+        ctx.clear_color = Color::hex(0x090911);
         ctx.theme.accent = ACCENT;
         ctx.theme.body_size = 15.;
         ctx.theme.scroll_bars = true;
@@ -667,7 +668,11 @@ impl App for Oxify {
             .set_enabled(self.desk.as_ref().is_some_and(|d| d.extra.custom_css));
         self.css.poll();
         css::apply_to_context(ctx, ACCENT);
-        ctx.clear_color = ctx.clear_color.alpha(1.);
+        if !css::apple() {
+            ctx.clear_color = css::active().bg_bottom.unwrap_or(Color::hex(0x090911)).alpha(1.);
+        } else {
+            ctx.clear_color = ctx.clear_color.alpha(1.);
+        }
         ctx.set(Id::new("apple-sheet-right"), 0.0f32);
         if let Some(w) = self.window.as_deref() {
             icons::follow(w);

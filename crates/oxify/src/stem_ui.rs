@@ -57,13 +57,17 @@ struct LedPalette {
     stops: [u32; 4],
 }
 
-const LED_PALETTES: [LedPalette; 6] = [
+const LED_PALETTES: [LedPalette; 10] = [
     LedPalette { name: "Donda", stops: [0xff5a00, 0xff6a00, 0xff7e1a, 0x38a8ff] },
     LedPalette { name: "Prism", stops: [0x00f5a0, 0xdfffe8, 0xffb8d9, 0xff2e88] },
     LedPalette { name: "Ice", stops: [0x4ce0ff, 0xc8f4ff, 0xf2e4ff, 0xff3dff] },
     LedPalette { name: "Warm", stops: [0xffe7a8, 0xffefb8, 0xfff3c8, 0xfff6d6] },
     LedPalette { name: "Solar", stops: [0xff1e38, 0xff4b2b, 0xff8a1e, 0xffc400] },
     LedPalette { name: "Ultra", stops: [0x9d4edd, 0xc77dff, 0x72efdd, 0x00e5ff] },
+    LedPalette { name: "Mint", stops: [0x00e5a3, 0x52f2c8, 0xb8fff0, 0xffffff] },
+    LedPalette { name: "Amber", stops: [0xff3d00, 0xff7b00, 0xffb703, 0xffe599] },
+    LedPalette { name: "Cobalt", stops: [0x2563eb, 0x3b82f6, 0x60a5fa, 0xe0f2fe] },
+    LedPalette { name: "Neon", stops: [0xff007f, 0xff4ecd, 0x70d6ff, 0x00f5d4] },
 ];
 
 #[derive(Clone, Copy)]
@@ -74,16 +78,38 @@ struct BgColor {
     accent: u32,
 }
 
-const BG_COLORS: [BgColor; 6] = [
-    BgColor { name: "Theme", top: 0x000000, bottom: 0x000000, accent: 0xffffff },
-    BgColor { name: "Taupe", top: 0x2d2926, bottom: 0x1d1a19, accent: 0x4b433d },
-    BgColor { name: "Slate", top: 0x262e3a, bottom: 0x171c24, accent: 0x3f4e63 },
-    BgColor { name: "Obsidian", top: 0x1c1c1f, bottom: 0x111113, accent: 0x34343b },
-    BgColor { name: "Forest", top: 0x1f2b25, bottom: 0x131b17, accent: 0x344a3f },
-    BgColor { name: "Plum", top: 0x2d232c, bottom: 0x1b151a, accent: 0x4d3a4b },
+const BG_COLORS: [BgColor; 11] = [
+    BgColor { name: "Theme", top: 0x26262a, bottom: 0x131316, accent: 0x52525b },
+    BgColor { name: "Taupe", top: 0x4b423c, bottom: 0x2b2522, accent: 0x7a6c63 },
+    BgColor { name: "Slate", top: 0x3b4859, bottom: 0x202731, accent: 0x677f9e },
+    BgColor { name: "Obsidian", top: 0x28282d, bottom: 0x141417, accent: 0x484852 },
+    BgColor { name: "Forest", top: 0x2e4138, bottom: 0x19241e, accent: 0x547867 },
+    BgColor { name: "Plum", top: 0x453443, bottom: 0x241a23, accent: 0x785974 },
+    BgColor { name: "Chalk", top: 0xe6e3de, bottom: 0xc2bdb6, accent: 0x8a837a },
+    BgColor { name: "Linen", top: 0xdccbb8, bottom: 0xb59f88, accent: 0x8c735a },
+    BgColor { name: "Sky", top: 0xbcd0e2, bottom: 0x89a3bd, accent: 0x5c7b99 },
+    BgColor { name: "Sage", top: 0xc5d1c0, bottom: 0x95a68e, accent: 0x687a61 },
+    BgColor { name: "Blush", top: 0xdfc4c8, bottom: 0xb59398, accent: 0x8a656b },
 ];
 
-const BG_SHAPES: [&str; 5] = ["None", "Glow", "Rings", "Grid", "Halo"];
+const BG_SHAPES: [&str; 5] = ["Cyc", "Plinth", "Desk", "Alcove", "Slab"];
+
+#[derive(Clone, Copy)]
+struct StylePreset {
+    name: &'static str,
+    body: usize,
+    led: usize,
+    bg_color: usize,
+    bg_shape: usize,
+}
+
+const STYLE_PRESETS: [StylePreset; 5] = [
+    StylePreset { name: "Kanye", body: 0, led: 0, bg_color: 6, bg_shape: 0 },
+    StylePreset { name: "Frost", body: 1, led: 2, bg_color: 8, bg_shape: 1 },
+    StylePreset { name: "Studio", body: 3, led: 3, bg_color: 7, bg_shape: 2 },
+    StylePreset { name: "Midnight", body: 2, led: 5, bg_color: 3, bg_shape: 3 },
+    StylePreset { name: "Sunset", body: 4, led: 4, bg_color: 1, bg_shape: 4 },
+];
 
 /// Signed distance to a capsule/segment from `(ax, ay)` to `(bx, by)` with radius `r`.
 #[inline]
@@ -406,6 +432,181 @@ fn project_3d(p: [f32; 3], lean: Vec2, center: Vec2, radius: f32) -> Vec2 {
     vec2(center.x + pw[0] * radius * scale, center.y + pw[1] * radius * scale)
 }
 
+/// Renders a 3D-lit procedural studio stage (`768x512`) with real depth, key lighting, and cast shadows.
+fn build_stage_texture(ctx: &mut Context, shape_idx: usize, bg_idx: usize) -> ImageId {
+    let w = 768u32;
+    let h = 512u32;
+    let bg = BG_COLORS[bg_idx % BG_COLORS.len()];
+    let unpack = |hex: u32| -> [f32; 3] {
+        [((hex >> 16) & 0xff) as f32, ((hex >> 8) & 0xff) as f32, (hex & 0xff) as f32]
+    };
+    let top_c = unpack(bg.top);
+    let bot_c = unpack(bg.bottom);
+    let luma = (top_c[0] * 0.299 + top_c[1] * 0.587 + top_c[2] * 0.114) / 255.0;
+    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    let inv_w = 1.0 / (w as f32 - 1.0);
+    let inv_h = 1.0 / (h as f32 - 1.0);
+    let shape = shape_idx % BG_SHAPES.len();
+
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
+    let rows_per = (h as usize).div_ceil(threads).max(1);
+    let row_bytes = (w as usize) * 4;
+
+    std::thread::scope(|scope| {
+        for (chunk_idx, chunk) in rgba.chunks_mut(rows_per * row_bytes).enumerate() {
+            let y_start = chunk_idx * rows_per;
+            scope.spawn(move || {
+                for (local_y, row) in chunk.chunks_exact_mut(row_bytes).enumerate() {
+                    let py = y_start + local_y;
+                    let v = py as f32 * inv_h;
+                    let dy = (v - 0.50) * 1.15;
+                    for px in 0..w as usize {
+                        let u = px as f32 * inv_w;
+                        let dx = (u - 0.5) * 1.5;
+                        let dist2 = dx * dx + dy * dy;
+                        let spot = (-dist2 * 1.75).exp();
+                        let vig = (1.0 - (dist2 * 0.28).min(0.45)).max(0.55);
+
+                        let mut r = bot_c[0] + (top_c[0] - bot_c[0]) * (1.0 - v * 0.78);
+                        let mut g = bot_c[1] + (top_c[1] - bot_c[1]) * (1.0 - v * 0.78);
+                        let mut b = bot_c[2] + (top_c[2] - bot_c[2]) * (1.0 - v * 0.78);
+
+                        // Overhead key-light pool (stronger on dark stages, gentle highlight on bright stages)
+                        let key_boost = (1.0 - luma * 0.55) * 42.0 * spot;
+                        r += key_boost;
+                        g += key_boost;
+                        b += key_boost;
+
+                        match shape {
+                            0 => {
+                                // Cyc: 3D curved studio cyclorama cove with softbox floor reflection
+                                let cove = (-(v - 0.34).powi(2) * 24.0).exp();
+                                let curve_shade = (v - 0.34).clamp(-0.34, 0.66);
+                                let bounce = if v > 0.34 { 1.0 + 0.14 * spot } else { 0.84 + 0.16 * (1.0 - (0.34 - v) * 1.5).max(0.0) };
+                                r = r * bounce + cove * 18.0 * spot + curve_shade * 12.0;
+                                g = g * bounce + cove * 18.0 * spot + curve_shade * 12.0;
+                                b = b * bounce + cove * 18.0 * spot + curve_shade * 12.0;
+                                let grain = (hash2(px as i32, py as i32) - 0.5) * 3.5;
+                                r += grain;
+                                g += grain;
+                                b += grain;
+                            }
+                            1 => {
+                                // Plinth: 3D perspective circular pedestal rising from a deeper studio floor
+                                let cx = u - 0.5;
+                                let cy_top = (v - 0.48) * 1.48;
+                                let cy_bot = (v - 0.545) * 1.48;
+                                let r_plinth = 0.34;
+                                let d_top = (cx * cx + cy_top * cy_top).sqrt();
+                                let d_bot = (cx * cx + cy_bot * cy_bot).sqrt();
+                                let sh_d = ((cx - 0.015).powi(2) + (cy_bot - 0.025).powi(2)).sqrt();
+
+                                if d_top <= r_plinth {
+                                    // Top face of 3D pedestal with crisp beveled rim
+                                    let rim = ((r_plinth - d_top) / 0.018).clamp(0.0, 1.0);
+                                    let bevel = (1.0 - rim) * (1.0 - cx * 1.4 - cy_top * 1.2) * 24.0;
+                                    r = r * 1.16 + bevel + 12.0 * spot;
+                                    g = g * 1.16 + bevel + 12.0 * spot;
+                                    b = b * 1.16 + bevel + 12.0 * spot;
+                                } else if v > 0.48 && cx.abs() <= r_plinth && d_bot <= r_plinth {
+                                    // Vertical cylindrical side wall of pedestal with directional shading
+                                    let shade = 0.64 - cx * 0.65;
+                                    r *= shade;
+                                    g *= shade;
+                                    b *= shade;
+                                } else {
+                                    // Studio floor with cast shadow beneath the pedestal
+                                    let cast = if sh_d < r_plinth * 1.18 {
+                                        let s = ((sh_d - r_plinth * 0.88) / (r_plinth * 0.30)).clamp(0.0, 1.0);
+                                        0.48 + 0.52 * s * s * (3.0 - 2.0 * s)
+                                    } else {
+                                        1.0
+                                    };
+                                    r *= 0.78 * cast;
+                                    g *= 0.78 * cast;
+                                    b *= 0.78 * cast;
+                                }
+                            }
+                            2 => {
+                                // Desk: 3D perspective studio tabletop receding to a lit architectural wall
+                                let horiz = 0.30;
+                                if v < horiz {
+                                    let wall_grad = 0.72 + 0.16 * (1.0 - (horiz - v) / horiz);
+                                    r *= wall_grad;
+                                    g *= wall_grad;
+                                    b *= wall_grad;
+                                } else {
+                                    let depth = (v - horiz) / (1.0 - horiz);
+                                    let persp_x = (u - 0.5) / (0.28 + depth * 0.72);
+                                    let plank = (persp_x * 6.0).fract();
+                                    let seam = (-(plank.min(1.0 - plank) * 42.0).powi(2)).exp();
+                                    let grain = (value_noise2(persp_x * 14.0, depth * 5.0) - 0.5) * 14.0;
+                                    let lift = 1.08 + depth * 0.10;
+                                    r = r * lift + grain * 1.1 - seam * 18.0;
+                                    g = g * lift + grain * 0.9 - seam * 18.0;
+                                    b = b * lift + grain * 0.7 - seam * 18.0;
+                                }
+                            }
+                            3 => {
+                                // Alcove: 3D recessed architectural arch niche with directional side lighting
+                                let ax = (u - 0.5) * 1.45;
+                                let ay = ((v - 0.44) * 1.15).max(0.0);
+                                let arch_d = if v < 0.44 {
+                                    (ax * ax + ((v - 0.44) * 1.35).powi(2)).sqrt()
+                                } else {
+                                    ax.abs()
+                                };
+                                let niche_r = 0.50;
+                                if arch_d < niche_r {
+                                    let depth_ao = 0.84 + 0.16 * (1.0 - ((niche_r - arch_d) / 0.16).clamp(0.0, 1.0));
+                                    let side_lit = (-ax * 0.14 + ay * 0.05) * 38.0;
+                                    r = r * depth_ao + side_lit + 14.0 * spot;
+                                    g = g * depth_ao + side_lit + 14.0 * spot;
+                                    b = b * depth_ao + side_lit + 14.0 * spot;
+                                } else {
+                                    let wall_edge = ((arch_d - niche_r) / 0.025).clamp(0.0, 1.0);
+                                    let rim = (1.0 - wall_edge) * (1.0 - ax * 1.2) * 26.0;
+                                    r = r * 0.76 + rim;
+                                    g = g * 0.76 + rim;
+                                    b = b * 0.76 + rim;
+                                }
+                            }
+                            _ => {
+                                // Slab: 3D beveled travertine studio block with recessed border & mineral pores
+                                let bx = (u - 0.5).abs();
+                                let by = (v - 0.5).abs();
+                                let edge = bx.max(by);
+                                let mineral = (value_noise2(u * 22.0, v * 16.0) - 0.5) * 12.0;
+                                let pit = if hash2(px as i32 / 2, py as i32 / 2) > 0.965 { -12.0 } else { 0.0 };
+                                if edge > 0.42 {
+                                    let bevel = ((0.5 - edge) / 0.08).clamp(0.0, 1.0);
+                                    let dir_light = if u + v < 1.0 { 1.12 } else { 0.68 };
+                                    let k = 0.72 + 0.28 * bevel;
+                                    r = r * k * dir_light + mineral;
+                                    g = g * k * dir_light + mineral;
+                                    b = b * k * dir_light + mineral;
+                                } else {
+                                    r = r * 1.12 + mineral + pit;
+                                    g = g * 1.12 + mineral + pit;
+                                    b = b * 1.12 + mineral + pit;
+                                }
+                            }
+                        }
+
+                        let idx = px * 4;
+                        row[idx] = (r * vig).clamp(0.0, 255.0) as u8;
+                        row[idx + 1] = (g * vig).clamp(0.0, 255.0) as u8;
+                        row[idx + 2] = (b * vig).clamp(0.0, 255.0) as u8;
+                        row[idx + 3] = 255;
+                    }
+                }
+            });
+        }
+    });
+
+    ctx.add_image(w, h, rgba)
+}
+
 /// Generates a pair of high-res optical textures `(halo_256, core_128)` for bright, foggy, zero-banding LEDs.
 fn build_led_textures(ctx: &mut Context) -> (ImageId, ImageId) {
     let make_radial = |size: u32, f: fn(f32) -> f32| -> Vec<u8> {
@@ -539,13 +740,39 @@ impl Desk {
             .as_ref()
             .is_some_and(|t| oxify_core::stem_infer::has_cached_stems(&data_dir, model_kind, &t.uri));
 
-        // Header bar with unified Style settings button + Save Remix / Separate stems trigger + Close
+        // Header bar with aesthetic Style button + Save Remix + Close
         let head = rect(card.left() + 28., card.top() + 22., card.width() - 56., 38.);
         text(&mut ui, head, "Oxify Stem", 22., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 34., head.top() + 2., 34., 34.);
-        let style_btn_r = rect(close_r.left() - 108., head.top() + 2., 98., 34.);
-        if pill(&mut ui, "stem-style", style_btn_r, tr("Style"), Some(Icon::Gear), self.v.stem_palette_open) {
-            self.v.stem_palette_open = !self.v.stem_palette_open;
+        let style_btn_r = rect(close_r.left() - 102., head.top() + 3., 92., 32.);
+        {
+            let st_hit = ui.ctx.interact(id.with("stem-style"), style_btn_r, card, layer, Sense::Click);
+            let st_hov = ui.ctx.animate_bool(id.with("stem-style-hov"), st_hit.hovered, Tuning::SNAP).clamp(0., 1.);
+            let st_on = self.v.stem_palette_open;
+            let fill = if st_on {
+                accent_color().alpha(0.22)
+            } else {
+                Color::white(0.06 + st_hov * 0.06)
+            };
+            let stroke = if st_on {
+                accent_color().alpha(0.70)
+            } else {
+                Color::white(0.12 + st_hov * 0.14)
+            };
+            ui.painter().fill(style_btn_r, 16., fill);
+            ui.painter().stroke(style_btn_r, 16., 1., stroke);
+            let sw_r = rect(style_btn_r.left() + 10., style_btn_r.center().y - 6., 12., 12.);
+            let cur_pal = LED_PALETTES[self.extra.stem_led % LED_PALETTES.len()];
+            ui.painter().gradient(sw_r, 6., Color::hex(cur_pal.stops[0]), Color::hex(cur_pal.stops[3]), vec2(1., 1.));
+            ui.painter().stroke(sw_r, 6., 1., Color::white(0.35));
+            let lbl_col = if st_on { WHITE } else { text_color() };
+            text(&mut ui, rect(sw_r.right() + 7., style_btn_r.top() + 7., style_btn_r.right() - sw_r.right() - 13., 18.), tr("Style"), 12.5, Weight::Semibold, lbl_col);
+            if st_hit.hovered {
+                ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+            }
+            if st_hit.clicked() {
+                self.v.stem_palette_open = !self.v.stem_palette_open;
+            }
         }
         let mut action_left = style_btn_r.left();
         if sep_ready {
@@ -620,18 +847,6 @@ impl Desk {
                     }
                 }
             }
-        } else if model_installed && !sep_active && !has_cache && self.audio.now_playing.is_some() {
-            let sep_btn_r = rect(style_btn_r.left() - 156., head.top() + 2., 146., 34.);
-            action_left = sep_btn_r.left();
-            if pill(&mut ui, "stem-separate-now", sep_btn_r, tr("Separate stems"), Some(Icon::Stem), false) {
-                if let Some(t) = self.audio.now_playing.as_ref() {
-                    self.v.stem_sep_requested = Some((t.uri.clone(), self.extra.stem_model));
-                    self.player.send(PlayerCommand::SeparateStems {
-                        data_dir: data_dir.clone(),
-                        model_idx: self.extra.stem_model,
-                    });
-                }
-            }
         }
         if let Some((status_msg, done)) = current_remix_status() {
             ui.ctx.request_repaint_after(Duration::from_millis(200));
@@ -653,11 +868,14 @@ impl Desk {
                 self.v.stem_palette_open = false;
             } else {
                 self.v.stem_open = false;
+                self.v.stem_groove_drag = None;
                 return;
             }
         }
         if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
             self.v.stem_open = false;
+            self.v.stem_palette_open = false;
+            self.v.stem_groove_drag = None;
             return;
         }
 
@@ -822,34 +1040,31 @@ impl Desk {
 
         // 3D Lenticular Pebble Stage
         let stage = rect(content_x, stage_top, content_w, (stage_bottom - stage_top).max(160.));
-        let center_pt = stage.center();
-        let puck_r = (stage.width().min(stage.height()) * 0.40).clamp(120., 210.);
+        let cta_reserve = if !sep_ready && !sep_active { 52. } else { 0. };
+        let puck_area = rect(stage.left(), stage.top(), stage.width(), (stage.height() - cta_reserve).max(140.));
+        let center_pt = puck_area.center();
+        let puck_r = (puck_area.width().min(puck_area.height() - 78.) * 0.44).clamp(108., 204.);
 
         let bg_idx = self.extra.stem_bg_color % BG_COLORS.len();
+        let shape_idx = self.extra.stem_bg_shape % BG_SHAPES.len();
         let bg_c = BG_COLORS[bg_idx];
+        let light_stage = (((bg_c.top >> 16) & 0xff) * 3 + ((bg_c.top >> 8) & 0xff) * 6 + (bg_c.top & 0xff)) > 1500;
         let accent = if bg_idx == 0 {
             accent_color()
         } else {
             Color::hex(bg_c.accent)
         };
-        if bg_idx == 0 {
-            let (top, bot) = if css::spotify() {
-                (Color::hex(0x1f1f1f), Color::hex(0x121212))
-            } else if css::apple() {
-                (Color::white(0.06), Color::black(0.18))
-            } else {
-                (Color::white(0.05), Color::black(0.16))
-            };
-            ui.painter().gradient(stage, 18., top, bot, vec2(0., 1.));
-        } else {
-            ui.painter().gradient(
-                stage,
-                18.,
-                Color::hex(bg_c.top),
-                Color::hex(bg_c.bottom),
-                vec2(0., 1.),
-            );
-        }
+        let stage_tex = match self.v.stem_stage_tex {
+            Some((k, id)) if k == (shape_idx, bg_idx) => id,
+            old => {
+                if let Some((_, old_id)) = old {
+                    ui.ctx.remove_image(old_id);
+                }
+                let id = build_stage_texture(ui.ctx, shape_idx, bg_idx);
+                self.v.stem_stage_tex = Some(((shape_idx, bg_idx), id));
+                id
+            }
+        };
         let live_meters = oxify_player::stem::StemShared::global().stem_meters();
         let avg_energy = if sep_ready && self.audio.is_playing() {
             (live_meters.iter().sum::<f32>() * 0.25).clamp(0.0, 1.0)
@@ -857,61 +1072,28 @@ impl Desk {
             0.0
         };
         let palette = LED_PALETTES[self.extra.stem_led % LED_PALETTES.len()];
-        let stage_glow = if let Some(solo) = self.v.stem.solo {
-            let _ = solo;
+        let stage_glow = if self.v.stem.solo.is_some() {
             Color::hex(0x38a8ff)
         } else if sep_ready {
-            Color::hex(palette.stops[0]).lerp(accent, 0.35)
+            Color::hex(palette.stops[0]).lerp(accent, 0.30)
         } else {
             accent
         };
+        let led_tex = *self.v.stem_led_tex.get_or_insert_with(|| build_led_textures(ui.ctx));
         ui.in_rect("stem-bg-shape", stage, |ui| {
             ui.clip = ui.clip.intersect(stage);
-            match self.extra.stem_bg_shape % BG_SHAPES.len() {
-                1 => {
-                    // Centered soft radial glow behind the puck, subtly pulsing with stem energy
-                    let pulse_scale = 2.45 + avg_energy * 0.28;
-                    ui.painter().fill(
-                        Rect::from_center_size(center_pt, Vec2::splat(puck_r * pulse_scale)),
-                        puck_r * pulse_scale * 0.5,
-                        stage_glow.alpha(0.24 + avg_energy * 0.16),
-                    );
-                }
-                2 => {
-                    // Concentric sonic rings centered on the puck (clamped inside stage)
-                    let max_d = stage.width().min(stage.height()) - 12.;
-                    for (ri, mult) in [2.15, 2.45, 2.75].iter().enumerate() {
-                        let d = (puck_r * (mult + avg_energy * 0.08 * (ri as f32 + 1.0))).min(max_d);
-                        ui.painter().stroke(
-                            Rect::from_center_size(center_pt, Vec2::splat(d)),
-                            d * 0.5,
-                            1.2,
-                            stage_glow.alpha(0.32 + avg_energy * 0.18),
-                        );
-                    }
-                }
-                3 => {
-                    // Subtle studio grid centered on the puck
-                    let step = 28.0;
-                    let mut x = center_pt.x - (center_pt.x - stage.left()).div_euclid(step) * step;
-                    while x < stage.right() {
-                        ui.painter().line(vec2(x, stage.top()), vec2(x, stage.bottom()), 1.0, stage_glow.alpha(0.20 + avg_energy * 0.08));
-                        x += step;
-                    }
-                    let mut y = center_pt.y - (center_pt.y - stage.top()).div_euclid(step) * step;
-                    while y < stage.bottom() {
-                        ui.painter().line(vec2(stage.left(), y), vec2(stage.right(), y), 1.0, stage_glow.alpha(0.20 + avg_energy * 0.08));
-                        y += step;
-                    }
-                }
-                4 => {
-                    // Soft rounded halo frame
-                    let halo = Rect::from_center_size(center_pt, Vec2::splat(puck_r * (2.38 + avg_energy * 0.10)));
-                    ui.painter().fill(halo, 38., stage_glow.alpha(0.22 + avg_energy * 0.12));
-                    ui.painter().stroke(halo, 38., 1.2, Color::white(0.08 + avg_energy * 0.08));
-                }
-                _ => {}
+            ui.painter().image(stage, 18., stage_tex, rect(0., 0., 1., 1.), Color::WHITE);
+            if sep_ready && avg_energy > 0.01 {
+                let bounce_r = puck_r * (2.5 + avg_energy * 0.45);
+                ui.painter().image(
+                    Rect::from_center_size(center_pt, Vec2::splat(bounce_r)),
+                    0.,
+                    led_tex.0,
+                    rect(0., 0., 1., 1.),
+                    stage_glow.alpha(0.14 + avg_energy * 0.16),
+                );
             }
+            ui.painter().stroke(stage, 18., 1., Color::white(0.08));
         });
 
         let orbit = ui.ctx.interact(id.with("orbit"), stage, stage, layer, Sense::Drag);
@@ -962,19 +1144,25 @@ impl Desk {
         }
         let tex = self.v.stem_tex.expect("just rendered");
 
-        // Dynamic GPU drop shadow
-        let shadow_shift = vec2(self.v.stem_tilt.y * -24., 18. + self.v.stem_tilt.x * 20.);
+        // Dynamic GPU drop shadow (crisp contact shadow + soft ambient shadow for strong 3D lift)
+        let contact_shift = vec2(self.v.stem_tilt.y * -10., 8. + self.v.stem_tilt.x * 8.);
+        let contact_rect = Rect::from_center_size(
+            center_pt + contact_shift,
+            vec2(puck_r * 1.94 * self.v.stem_tilt.y.cos().max(0.75), puck_r * 1.94 * self.v.stem_tilt.x.cos().max(0.75)),
+        );
+        ui.painter().shadow(contact_rect, puck_r, 14., Color::BLACK.alpha(0.72));
+
+        let shadow_shift = vec2(self.v.stem_tilt.y * -28., 22. + self.v.stem_tilt.x * 22.);
         let shadow_rect = Rect::from_center_size(
             center_pt + shadow_shift,
-            vec2(puck_r * 2.0 * self.v.stem_tilt.y.cos().max(0.75), puck_r * 2.0 * self.v.stem_tilt.x.cos().max(0.75)),
+            vec2(puck_r * 2.02 * self.v.stem_tilt.y.cos().max(0.75), puck_r * 2.02 * self.v.stem_tilt.x.cos().max(0.75)),
         );
-        ui.painter().shadow(shadow_rect, puck_r, 34., Color::BLACK.alpha(0.65));
+        ui.painter().shadow(shadow_rect, puck_r, 42., Color::BLACK.alpha(0.68));
 
         let tex_rect = Rect::from_center_size(center_pt, Vec2::splat(puck_r * 2.20));
         ui.painter().image(tex_rect, 0., tex, rect(0., 0., 1., 1.), Color::WHITE);
 
         // Four radial touch-sensitive grooves: restricted/dimmed until stems are separated
-        let led_tex = *self.v.stem_led_tex.get_or_insert_with(|| build_led_textures(ui.ctx));
         if sep_ready && self.audio.is_playing() {
             ui.ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
@@ -1163,13 +1351,16 @@ impl Desk {
             let mute_t = ui.ctx.animate_bool(id.with(("stem-mute-anim", idx)), muted, Tuning::SNAP).clamp(0., 1.);
 
             let bg_col = if soloed {
-                Color::hex(0x38a8ff).alpha(0.16)
+                Color::hex(0x38a8ff).alpha(if light_stage { 0.24 } else { 0.16 })
+            } else if light_stage {
+                Color::black(if muted { 0.08 } else { 0.18 })
             } else if muted {
                 Color::white(0.03)
             } else {
                 Color::white(0.06)
             };
-            let border_col = Color::white(0.10).lerp(Color::hex(0x38a8ff).alpha(0.65), solo_t);
+            let base_border = if light_stage { Color::black(0.16) } else { Color::white(0.10) };
+            let border_col = base_border.lerp(Color::hex(0x38a8ff).alpha(0.70), solo_t);
             ui.painter().fill(badge_r, 10., bg_col);
             ui.painter().stroke(badge_r, 10., 1., border_col);
 
@@ -1186,9 +1377,10 @@ impl Desk {
             }
 
             let col = if soloed {
-                Color::hex(0x38a8ff)
+                if light_stage { Color::hex(0x0b63ce) } else { Color::hex(0x38a8ff) }
             } else {
-                text_color().alpha(1.0 - mute_t * 0.58)
+                let base_txt = if light_stage { Color::hex(0x161618) } else { text_color() };
+                base_txt.alpha(1.0 - mute_t * 0.58)
             };
             let status_txt = if !sep_ready {
                 kind.label().to_string()
@@ -1232,7 +1424,7 @@ impl Desk {
         // Clear inline CTA when stems are not yet separated
         if !sep_ready && !sep_active {
             let cta_w = 248.;
-            let cta_r = rect(center_pt.x - cta_w * 0.5, stage.bottom() - 40., cta_w, 30.);
+            let cta_r = rect(center_pt.x - cta_w * 0.5, stage.bottom() - 42., cta_w, 32.);
             if !has_track {
                 ui.painter().fill(cta_r, 15., Color::white(0.05));
                 center(&mut ui, cta_r, tr("Play a track to mix stems"), 11.5, Weight::Medium, muted_color());
@@ -1248,6 +1440,8 @@ impl Desk {
                 }
             } else if pill(&mut ui, "stem-stage-settings", cta_r, tr("Download AI model in Settings"), Some(Icon::Download), false) {
                 self.v.stem_open = false;
+                self.v.stem_palette_open = false;
+                self.v.stem_groove_drag = None;
                 self.go(Route::Settings);
                 return;
             }
@@ -1314,12 +1508,14 @@ impl Desk {
         let bars = 80usize;
         let step = inner.width() / bars as f32;
         let bw = (step * 0.58).max(1.5);
+        let cur_uri = self.audio.now_playing.as_ref().map(|t| t.uri.as_str());
         for i in 0..bars {
             let frac = (i as f32 + 0.5) / bars as f32;
             let amp = self
                 .v
                 .stem_wave
                 .as_ref()
+                .filter(|(uri, _)| cur_uri == Some(uri.as_str()))
                 .and_then(|(_, p)| p.get(i).copied())
                 .unwrap_or(0.32);
             let bh = (inner.height() * amp).max(3.);
@@ -1362,56 +1558,83 @@ impl Desk {
             }
         }
 
-        // Row 1: Master Volume (left) + Bass Boost with strength readout (right)
+        // Row 1: Master Volume (left) + Bass Boost locked behind stem separation (right)
         let row1_split = (row1.width() * 0.44).clamp(180., 280.);
         self.volume(&mut ui, rect(row1.left(), row1.top(), row1_split, row1.height()));
 
         let bass_x = row1.left() + row1_split + 18.;
-        let mut on = !self.extra.no_stem_bass_boost;
+        let bass_area = rect(bass_x, row1.top(), (row1.right() - bass_x).max(120.), row1.height());
+        let mut on = sep_ready && !self.extra.no_stem_bass_boost;
         let mut strength = self.extra.stem_bass_boost.unwrap_or(0.6);
         let toggle_r = rect(bass_x, row1.top() + 1., 108., 30.);
-        let label = if on { "Bass: On" } else { "Bass: Off" };
+        let label = if !sep_ready {
+            "Bass: Locked"
+        } else if on {
+            "Bass: On"
+        } else {
+            "Bass: Off"
+        };
         let mut changed = false;
-        if pill(&mut ui, "stem-bass-boost", toggle_r, label, None, on) {
+        let prev_en = ui.enabled;
+        let prev_op = ui.opacity;
+        ui.enabled = prev_en && sep_ready;
+        if !sep_ready {
+            ui.opacity = prev_op * 0.40;
+        }
+        if pill(&mut ui, "stem-bass-boost", toggle_r, label, None, on) && sep_ready {
             on = !on;
             changed = true;
         }
         let bass_pct_r = rect(row1.right() - 40., row1.top() + 4., 40., 24.);
-        let bass_pct_txt = if on { format!("{:.0}%", strength * 100.) } else { "Off".to_string() };
+        let bass_pct_txt = if !sep_ready {
+            "—".to_string()
+        } else if on {
+            format!("{:.0}%", strength * 100.)
+        } else {
+            "Off".to_string()
+        };
         text(&mut ui, bass_pct_r, &bass_pct_txt, 11.5, Weight::Semibold, if on { accent } else { muted_color().alpha(0.55) });
-        let bass_tip_hit = ui.ctx.interact(id.with("stem-bass-tip"), bass_pct_r, row1, layer, Sense::Hover);
-        if bass_tip_hit.hovered {
-            tooltip(
-                ui.ctx,
-                bass_tip_hit.id,
-                bass_pct_r,
-                "Don't worry if the bass sounds quiet — many songs have very little bass. Try Queen's \"Another One Bites the Dust\" to hear it clearly!",
-            );
-        }
         let slider_r = rect(toggle_r.right() + 10., row1.top() + 5., (bass_pct_r.left() - toggle_r.right() - 18.).max(50.), 22.);
         let slid = {
-            let prev_en = ui.enabled;
-            let prev_op = ui.opacity;
-            ui.enabled = prev_en && on;
-            if !on {
-                ui.opacity = prev_op * 0.40;
+            let b_en = ui.enabled;
+            let b_op = ui.opacity;
+            ui.enabled = b_en && on;
+            if sep_ready && !on {
+                ui.opacity = b_op * 0.45;
             }
             let r = ui.in_rect("stem-bass-strength", slider_r, |ui| {
                 ui.add(Slider::new(&mut strength, 0.0..=1.0).scale(0.55).width(slider_r.width()).tint(accent).track_color(Color::white(0.18)))
             });
-            ui.enabled = prev_en;
-            ui.opacity = prev_op;
+            ui.enabled = b_en;
+            ui.opacity = b_op;
             r
         };
-        ui.ctx.access_label(slid.id, "Bass boost strength");
-        changed |= slid.changed();
-        if changed {
-            self.extra.no_stem_bass_boost = !on;
-            self.extra.stem_bass_boost = Some(strength);
-            shared.set_bass_boost(if on { strength } else { 0.0 });
+        ui.enabled = prev_en;
+        ui.opacity = prev_op;
+        if !sep_ready && ui.ctx.input.pointer.is_some_and(|p| bass_area.contains(p)) {
+            tooltip(ui.ctx, id.with("stem-bass-locked-tip"), bass_area, tr("Separate stems first"));
+        } else {
+            let bass_tip_hit = ui.ctx.interact(id.with("stem-bass-tip"), bass_pct_r, row1, layer, Sense::Hover);
+            if bass_tip_hit.hovered {
+                tooltip(
+                    ui.ctx,
+                    bass_tip_hit.id,
+                    bass_pct_r,
+                    "Don't worry if the bass sounds quiet — many songs have very little bass. Try Queen's \"Another One Bites the Dust\" to hear it clearly!",
+                );
+            }
         }
-        if slid.released || (changed && !slid.held) {
-            self.save();
+        ui.ctx.access_label(slid.id, "Bass boost strength");
+        if sep_ready {
+            changed |= slid.changed();
+            if changed {
+                self.extra.no_stem_bass_boost = !on;
+                self.extra.stem_bass_boost = Some(strength);
+                shared.set_bass_boost(if on { strength } else { 0.0 });
+            }
+            if slid.released || (changed && !slid.held) {
+                self.save();
+            }
         }
 
         // Row 2: Playful controls (work on any playing track without AI stem separation)
@@ -1542,10 +1765,10 @@ impl Desk {
             self.player.send(PlayerCommand::SetStem(self.v.stem.clone()));
         }
 
-        // Floating Style Popover with real color swatches, matching the active Oxify theme
+        // Floating Style Popover with presets + swatches + 3D stage selector
         if self.v.stem_palette_open {
-            let pop_w = 368.;
-            let pop_h = 220.;
+            let pop_w = 436.;
+            let pop_h = 266.;
             let pop_r = if css::spotify() { 10. } else { 16. };
             let pop = rect((style_btn_r.right() - pop_w).max(card.left() + 20.), style_btn_r.bottom() + 8., pop_w, pop_h);
             if bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !pop.contains(p) && !style_btn_r.contains(p)) {
@@ -1568,11 +1791,33 @@ impl Desk {
             }
 
             let px = pop.left() + 16.;
+            let row_x = px + 62.;
+            let row_w = pop.right() - 16. - row_x;
+
+            // Row 0: 1-Tap Style Presets
+            text(&mut ui, rect(px, pop.top() + 18., 58., 22.), "Presets", 12., Weight::Semibold, muted_color());
+            let pr_gap = 6.;
+            let pr_w = (row_w - pr_gap * (STYLE_PRESETS.len() as f32 - 1.)) / STYLE_PRESETS.len() as f32;
+            for (i, pr) in STYLE_PRESETS.iter().enumerate() {
+                let sr = rect(row_x + i as f32 * (pr_w + pr_gap), pop.top() + 15., pr_w, 26.);
+                let on = self.extra.stem_body == pr.body
+                    && self.extra.stem_led == pr.led
+                    && self.extra.stem_bg_color == pr.bg_color
+                    && self.extra.stem_bg_shape == pr.bg_shape;
+                if pill(&mut ui, ("stem-style-preset", i), sr, pr.name, None, on) {
+                    self.extra.stem_body = pr.body;
+                    self.extra.stem_led = pr.led;
+                    self.extra.stem_bg_color = pr.bg_color;
+                    self.extra.stem_bg_shape = pr.bg_shape;
+                    self.save();
+                }
+            }
+
             // Row 1: Shell finish swatches
-            text(&mut ui, rect(px, pop.top() + 18., 54., 22.), "Shell", 12., Weight::Semibold, muted_color());
+            text(&mut ui, rect(px, pop.top() + 62., 58., 22.), "Shell", 12., Weight::Semibold, muted_color());
             for (i, b) in BODY_FINISHES.iter().enumerate() {
                 let c = Color::rgb((b.rgb[0] / 255.).clamp(0., 1.), (b.rgb[1] / 255.).clamp(0., 1.), (b.rgb[2] / 255.).clamp(0., 1.));
-                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 15., 26., 26.);
+                let sr = rect(row_x + i as f32 * 34., pop.top() + 59., 26., 26.);
                 let hit_r = ui.ctx.interact(id.with(("stem-body-sw", i)), sr, pop, layer, Sense::Click);
                 ui.painter().fill(sr, 13., c);
                 if self.extra.stem_body == i {
@@ -1592,17 +1837,18 @@ impl Desk {
                 }
             }
 
-            // Row 2: LED palette swatches
-            text(&mut ui, rect(px, pop.top() + 62., 54., 22.), "LEDs", 12., Weight::Semibold, muted_color());
+            // Row 2: LED palette swatches (10 curated palettes)
+            text(&mut ui, rect(px, pop.top() + 106., 58., 22.), "LEDs", 12., Weight::Semibold, muted_color());
+            let led_step = (row_w - 24.) / (LED_PALETTES.len() - 1) as f32;
             for (i, p) in LED_PALETTES.iter().enumerate() {
-                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 59., 26., 26.);
+                let sr = rect(row_x + i as f32 * led_step, pop.top() + 104., 24., 24.);
                 let hit_r = ui.ctx.interact(id.with(("stem-led-sw", i)), sr, pop, layer, Sense::Click);
-                ui.painter().gradient(sr, 13., Color::hex(p.stops[0]), Color::hex(p.stops[3]), vec2(1., 1.));
+                ui.painter().gradient(sr, 12., Color::hex(p.stops[0]), Color::hex(p.stops[3]), vec2(1., 1.));
                 if self.extra.stem_led == i {
-                    ui.painter().stroke(sr.expand(2.5), 15.5, 2., accent);
-                    ui.painter().icon(sr.center(), 12., Icon::Check, Color::hex(0x141416));
+                    ui.painter().stroke(sr.expand(2.5), 14.5, 2., accent);
+                    ui.painter().icon(sr.center(), 11., Icon::Check, Color::hex(0x141416));
                 } else {
-                    ui.painter().stroke(sr, 13., 1., Color::white(0.22));
+                    ui.painter().stroke(sr, 12., 1., Color::white(0.22));
                 }
                 if hit_r.hovered {
                     ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
@@ -1614,21 +1860,23 @@ impl Desk {
                 }
             }
 
-            // Row 3: Backdrop color swatches
-            text(&mut ui, rect(px, pop.top() + 106., 54., 22.), "Backdrop", 12., Weight::Semibold, muted_color());
+            // Row 3: Backdrop color swatches (existing dark + brighter studio tones)
+            text(&mut ui, rect(px, pop.top() + 150., 58., 22.), "Backdrop", 12., Weight::Semibold, muted_color());
+            let bg_step = (row_w - 24.) / (BG_COLORS.len() - 1) as f32;
             for (i, c) in BG_COLORS.iter().enumerate() {
-                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 103., 26., 26.);
+                let sr = rect(row_x + i as f32 * bg_step, pop.top() + 148., 24., 24.);
                 let hit_r = ui.ctx.interact(id.with(("stem-bg-sw", i)), sr, pop, layer, Sense::Click);
                 if i == 0 {
-                    ui.painter().fill(sr, 13., accent_color());
+                    ui.painter().fill(sr, 12., accent_color());
                 } else {
-                    ui.painter().gradient(sr, 13., Color::hex(c.top), Color::hex(c.bottom), vec2(0., 1.));
+                    ui.painter().gradient(sr, 12., Color::hex(c.top), Color::hex(c.bottom), vec2(0., 1.));
                 }
+                let dark_sw = i > 0 && ((c.top >> 16) & 0xff) < 160;
                 if self.extra.stem_bg_color == i {
-                    ui.painter().stroke(sr.expand(2.5), 15.5, 2., WHITE);
-                    ui.painter().icon(sr.center(), 12., Icon::Check, WHITE);
+                    ui.painter().stroke(sr.expand(2.5), 14.5, 2., WHITE);
+                    ui.painter().icon(sr.center(), 11., Icon::Check, if dark_sw || i == 0 { WHITE } else { Color::hex(0x141416) });
                 } else {
-                    ui.painter().stroke(sr, 13., 1., Color::white(0.22));
+                    ui.painter().stroke(sr, 12., 1., Color::white(0.22));
                 }
                 if hit_r.hovered {
                     ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
@@ -1640,11 +1888,12 @@ impl Desk {
                 }
             }
 
-            // Row 4: Backdrop shape pills
-            text(&mut ui, rect(px, pop.top() + 150., 54., 22.), "Shape", 12., Weight::Semibold, muted_color());
-            let sh_w = (pop_w - 32. - 58. - 24.) / BG_SHAPES.len() as f32;
+            // Row 4: 3D Stage presets (complete names, no ellipsis)
+            text(&mut ui, rect(px, pop.top() + 194., 58., 22.), "Stage", 12., Weight::Semibold, muted_color());
+            let sh_gap = 6.;
+            let sh_w = (row_w - sh_gap * (BG_SHAPES.len() as f32 - 1.)) / BG_SHAPES.len() as f32;
             for (i, name) in BG_SHAPES.iter().enumerate() {
-                let sr = rect(px + 58. + i as f32 * (sh_w + 6.), pop.top() + 148., sh_w, 26.);
+                let sr = rect(row_x + i as f32 * (sh_w + sh_gap), pop.top() + 192., sh_w, 26.);
                 if pill(&mut ui, ("stem-bgs", i), sr, name, None, self.extra.stem_bg_shape == i) {
                     self.extra.stem_bg_shape = i;
                     self.save();

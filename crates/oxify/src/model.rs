@@ -1257,6 +1257,7 @@ pub struct View {
     pub stem_sep_requested: Option<(String, usize)>,
     pub stem_tex: Option<ImageId>,
     pub stem_led_tex: Option<(ImageId, ImageId)>,
+    pub stem_stage_tex: Option<((usize, usize), ImageId)>,
     pub stem_wave: Option<(String, Vec<f32>)>,
     pub stems_tab: u8,
     pub stems_filter: String,

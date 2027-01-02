@@ -18,9 +18,9 @@ pub const SIDE: f32 = 24.;
 const BLACK: Color = Color::hex(0);
 /// The buttons next to the search: how large they are, the space between them, their pictures, and where
 /// a name begins.
-const PLACE: f32 = 48.;
-const APART: f32 = 10.;
-const PICTURE: f32 = 24.;
+const PLACE: f32 = 44.;
+const APART: f32 = 8.;
+const PICTURE: f32 = 22.;
 const LEAD: f32 = (PLACE + PICTURE) * 0.5 + 8.;
 const PLACES: [(Icon, &str, Route); 5] = [
     (Icon::Palette, "Themes", Route::Themes),
@@ -297,41 +297,38 @@ impl Desk {
             ui.opacity = shown;
             let w = a.width();
             self.history_buttons(ui, sub(a, 12., 16., 72., 32.));
-            let field = (w * 0.36).clamp(220., 474.).round();
-            // In the middle, unless that leaves no room for the names on its other side.
-            let names = [0, 1, 2].map(|n| n as f32 * (PLACE + APART) + Self::named_place(ui, PLACES[n].1)).into_iter().fold(0., f32::max);
-            let x = ((w - field - 56.) * 0.5).min(w - 92. - names - 8. - field - 56.).max(96.).round();
-            let b = sub(a, x, 8., 48., 48.);
+            let places = self.top_place_list();
+            let places_w = places.len() as f32 * PLACE + places.len().saturating_sub(1) as f32 * APART;
+            let right_edge = (w - 96. - places_w - 14.).max(96.);
+            let field = (w * 0.42).clamp(220., 540.).min((right_edge - 96. - 56.).max(180.)).round();
+            let mid_x = 96. + ((right_edge - 96. - (field + 56.)) * 0.5).max(0.);
+            let x = mid_x.min(right_edge - field - 56.).max(96.).round();
+            let b = sub(a, x, 10., 44., 44.);
             let (r, h) = hit(ui, "Home", b, tr("Home"));
             let on = matches!(self.route, Route::Home(_));
             ui.painter().fill(b.expand(h), button_corner(b.height()), card_color().lerp(WHITE, 0.05 * h));
-            ui.painter().icon(b.center(), 24., Icon::Home, if on { text_color() } else { muted_color().lerp(text_color(), h) });
+            ui.painter().icon(b.center(), 22., Icon::Home, if on { text_color() } else { muted_color().lerp(text_color(), h) });
             if r.clicked() {
                 self.visit(Route::home())
             }
-            ui.in_rect("find", sub(a, x + 56., 8., field, 48.), |ui| {
-                let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 48.);
+            ui.in_rect("find", sub(a, x + 52., 10., field, 44.), |ui| {
+                let usual = std::mem::replace(&mut ui.ctx.theme.control_height, 44.);
                 self.search_box(ui, field, tr("What do you want to play?"));
                 ui.ctx.theme.control_height = usual
             });
             self.me(ui, sub(a, w - 44., 16., 32., 32.));
             // Listening activity sits left of the picture, and the places stop before it.
             self.friends_button(ui, sub(a, w - 84., 14., 36., 36.));
-            let x = x + 56. + field + 8.;
-            self.top_places(ui, sub(a, x, 8., (w - 92. - x).max(PLACE), PLACE))
+            let px = (w - 96. - places_w).max(x + 52. + field + 14.);
+            self.top_places(ui, sub(a, px, 10., (w - 92. - px).max(PLACE), PLACE), places)
         })
     }
     /// Width of the button with `label`.
     fn named_place(ui: &mut Ui, label: &str) -> f32 {
         LEAD + ui.ctx.measure(tr(label), 15., Weight::Semibold).x.ceil() + 19.
     }
-    /// The places next to the search. The name of the one that is pointed at slides out over those
-    /// behind it. They stay where they are, and the pointer still finds them below the name.
-    fn top_places(&mut self, ui: &mut Ui, a: Rect) {
-        // Fades over most of the way, so that nothing is left to vanish at its end.
-        let veil = |t: f32| smoothstep(0., 0.8, t);
-        let mut chosen = None;
-        let mut places: Vec<(Icon, &str, Route)> = PLACES.into_iter().collect();
+    fn top_place_list(&self) -> Vec<(Icon, &'static str, Route)> {
+        let mut places: Vec<(Icon, &'static str, Route)> = PLACES.into_iter().collect();
         if self.extra.enable_stem && !self.extra.hide_stems_nav {
             let idx = match self.extra.stems_nav_place {
                 1 => 0,
@@ -340,6 +337,14 @@ impl Desk {
             };
             places.insert(idx, (Icon::Stem, "Stems", Route::Stems));
         }
+        places
+    }
+    /// The places next to the search. The name of the one that is pointed at slides out over those
+    /// behind it. They stay where they are, and the pointer still finds them below the name.
+    fn top_places(&mut self, ui: &mut Ui, a: Rect, places: Vec<(Icon, &'static str, Route)>) {
+        // Fades over most of the way, so that nothing is left to vanish at its end.
+        let veil = |t: f32| smoothstep(0., 0.8, t);
+        let mut chosen = None;
         let mut all: Vec<_> = places
             .into_iter()
             .enumerate()
