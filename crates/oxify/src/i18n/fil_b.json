@@ -1145,5 +1145,10 @@
   "Something went wrong.": "May nagkamali.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Ang mga tema ay para sa lahat. Magmungkahi ng isa sa GitHub, at kapag tinanggap na ito ay lalabas dito kasama ang pangalan mo. Kayang gawin lahat ng AI assistant: kopyahin ang gabay at i-paste ito roon, at tatanungin ka nito kung ano ang gusto mo. Maaari ring i-drop ang isang tapos na file sa window.",
   "You're offline. Reconnect to refresh recommendations.": "Offline ka. Kumonekta muli para ma-refresh ang mga rekomendasyon.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Format ng lokal na file",
+  "Local file bitrate": "Bitrate ng lokal na file",
+  "Local file sample rate": "Sample rate ng lokal na file",
+  "Local file bit depth": "Bit depth ng lokal na file",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Hindi opisyal na client: Ang Oxify ay hindi kaakibat o ineendorso ng Spotify AB. Gamitin sa sariling panganib."
 }

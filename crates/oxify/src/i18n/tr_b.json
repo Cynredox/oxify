@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Bir şeyler yanlış gitti.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temalar herkes içindir. GitHub'da bir tane önerin; kabul edildiğinde adınızla birlikte burada görünür. Bir yapay zeka asistanı her şeyi yapabilir: kılavuzu kopyalayıp oraya yapıştırın, size ne istediğinizi soracaktır. Hazır bir dosyayı pencereye de bırakabilirsiniz.",
   "You're offline. Reconnect to refresh recommendations.": "Çevrimdışısınız. Önerileri yenilemek için yeniden bağlanın.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Yerel dosya biçimi",
+  "Local file bitrate": "Yerel dosya bit hızı",
+  "Local file sample rate": "Yerel dosya örnekleme hızı",
+  "Local file bit depth": "Yerel dosya bit derinliği",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Resmî olmayan istemci: Oxify, Spotify AB ile bağlantılı değildir veya onun tarafından onaylanmamıştır. Sorumluluk size aittir."
 }

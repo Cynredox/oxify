@@ -1145,5 +1145,10 @@
   "Something went wrong.": "問題が発生しました。",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "テーマは誰でも使えます。GitHub で提案すると、承認後にあなたの名前付きでここに表示されます。AI アシスタントに任せることもできます。ガイドをコピーして貼り付けると、どんなテーマが欲しいか聞いてくれます。完成したファイルをウィンドウにドロップすることもできます。",
   "You're offline. Reconnect to refresh recommendations.": "オフラインです。おすすめを更新するには再接続してください。",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "ローカルファイル形式",
+  "Local file bitrate": "ローカルファイルのビットレート",
+  "Local file sample rate": "ローカルファイルのサンプルレート",
+  "Local file bit depth": "ローカルファイルのビット深度",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "非公式クライアント: Oxify は Spotify AB と提携・承認されていません。自己責任でご利用ください。"
 }

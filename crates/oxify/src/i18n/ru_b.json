@@ -1144,5 +1144,10 @@
   "Something went wrong.": "Что-то пошло не так.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Темы доступны всем. Предложите тему на GitHub, и после принятия она появится здесь с вашим именем. ИИ-ассистент может сделать всё: скопируйте руководство и вставьте его туда, и он спросит, чего вы хотите. Готовый файл можно просто перетащить в окно.",
   "You're offline. Reconnect to refresh recommendations.": "Вы не в сети. Подключитесь снова, чтобы обновить рекомендации.",
-  "{n} ms": "{n} мс"
+  "{n} ms": "{n} мс",
+  "Local file format": "Формат локального файла",
+  "Local file bitrate": "Битрейт локального файла",
+  "Local file sample rate": "Частота дискретизации локального файла",
+  "Local file bit depth": "Разрядность локального файла",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Неофициальный клиент: Oxify не связан со Spotify AB и не одобрен ею. Используйте на свой страх и риск."
 }

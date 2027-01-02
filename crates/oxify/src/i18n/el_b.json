@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Κάτι πήγε στραβά.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Τα θέματα είναι για όλους. Προτείνετε ένα στο GitHub και μόλις γίνει αποδεκτό θα εμφανιστεί εδώ με το όνομά σας. Ένας βοηθός AI μπορεί να τα κάνει όλα: αντιγράψτε τον οδηγό και επικολλήστε τον εκεί και θα σας ρωτήσει τι θέλετε. Μπορείτε επίσης να σύρετε ένα έτοιμο αρχείο στο παράθυρο.",
   "You're offline. Reconnect to refresh recommendations.": "Είστε εκτός σύνδεσης. Συνδεθείτε ξανά για να ανανεώσετε τις προτάσεις.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Μορφή τοπικού αρχείου",
+  "Local file bitrate": "Ρυθμός bit τοπικού αρχείου",
+  "Local file sample rate": "Συχνότητα δειγματοληψίας τοπικού αρχείου",
+  "Local file bit depth": "Βάθος bit τοπικού αρχείου",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Ανεπίσημος πελάτης: Το Oxify δεν συνδέεται με, ούτε εγκρίνεται από τη Spotify AB. Χρήση με δική σας ευθύνη."
 }

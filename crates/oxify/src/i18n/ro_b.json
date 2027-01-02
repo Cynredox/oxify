@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Ceva nu a mers bine.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temele sunt pentru toată lumea. Propune una pe GitHub, iar după ce este acceptată va apărea aici cu numele tău. Un asistent AI poate face totul: copiază ghidul și lipește-l acolo, iar el te va întreba ce îți dorești. Poți și să tragi un fișier gata în fereastră.",
   "You're offline. Reconnect to refresh recommendations.": "Ești offline. Reconectează-te pentru a reîmprospăta recomandările.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Format fișier local",
+  "Local file bitrate": "Rată de biți fișier local",
+  "Local file sample rate": "Frecvență de eșantionare locală",
+  "Local file bit depth": "Adâncime de biți locală",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Client neoficial: Oxify nu este afiliat sau aprobat de Spotify AB. Utilizați pe propria răspundere."
 }

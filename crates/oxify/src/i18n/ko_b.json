@@ -1145,5 +1145,10 @@
   "Something went wrong.": "문제가 발생했습니다.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "테마는 누구나 사용할 수 있습니다. GitHub에 제안하면 승인 후 여기에 내 이름과 함께 표시됩니다. AI 도우미가 모든 것을 도와줄 수 있습니다. 가이드를 복사해 붙여넣으면 원하는 것을 물어봅니다. 완성된 파일을 창에 끌어다 놓을 수도 있습니다.",
   "You're offline. Reconnect to refresh recommendations.": "오프라인 상태입니다. 추천을 새로 고치려면 다시 연결하세요.",
-  "{n} ms": "{n}ms"
+  "{n} ms": "{n}ms",
+  "Local file format": "로컬 파일 형식",
+  "Local file bitrate": "로컬 파일 비트레이트",
+  "Local file sample rate": "로컬 파일 샘플레이트",
+  "Local file bit depth": "로컬 파일 비트 깊이",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "비공식 클라이언트: Oxify는 Spotify AB와 제휴하거나 승인받은 앱이 아닙니다. 사용 책임은 본인에게 있습니다."
 }

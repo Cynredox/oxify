@@ -1906,7 +1906,7 @@ impl Desk {
         {
             use oxify_core::export_audio::{ExportBitDepth, ExportBitrate, ExportFormat, ExportSampleRate};
             let format_labels: Vec<&str> = ExportFormat::ALL.iter().map(|f| tr(f.label())).collect();
-            if let Some(b) = self.setting(ui, tr("Export format")) {
+            if let Some(b) = self.setting(ui, tr("Local file format")) {
                 let mut fmt_idx = self.extra.export_format.index();
                 let picked = ui.in_rect("export-format", b, |ui| {
                     ComboBox::new(&mut fmt_idx, &format_labels)
@@ -1922,7 +1922,7 @@ impl Desk {
             note(ui, tr(self.extra.export_format.detail()));
             if matches!(self.extra.export_format, ExportFormat::Mp3 | ExportFormat::Aac | ExportFormat::Opus) {
                 let bitrate_labels: Vec<&str> = ExportBitrate::ALL.iter().map(|r| tr(r.label())).collect();
-                if let Some(b) = self.setting(ui, tr("Export bitrate")) {
+                if let Some(b) = self.setting(ui, tr("Local file bitrate")) {
                     let mut br_idx = self.extra.export_bitrate.index();
                     let picked = ui.in_rect("export-bitrate", b, |ui| {
                         ComboBox::new(&mut br_idx, &bitrate_labels)
@@ -1938,7 +1938,7 @@ impl Desk {
             }
             if !matches!(self.extra.export_format, ExportFormat::Ogg | ExportFormat::Opus) {
                 let rate_labels: Vec<&str> = ExportSampleRate::ALL.iter().map(|r| tr(r.label())).collect();
-                if let Some(b) = self.setting(ui, tr("Export sample rate")) {
+                if let Some(b) = self.setting(ui, tr("Local file sample rate")) {
                     let mut rate_idx = self.extra.export_sample_rate.index();
                     let picked = ui.in_rect("export-sample-rate", b, |ui| {
                         ComboBox::new(&mut rate_idx, &rate_labels)
@@ -1957,7 +1957,7 @@ impl Desk {
                 ExportFormat::Flac | ExportFormat::Wav | ExportFormat::Alac | ExportFormat::Aiff | ExportFormat::Caf | ExportFormat::Au
             ) {
                 let depth_labels: Vec<&str> = ExportBitDepth::ALL.iter().map(|d| tr(d.label())).collect();
-                if let Some(b) = self.setting(ui, tr("Export bit depth")) {
+                if let Some(b) = self.setting(ui, tr("Local file bit depth")) {
                     let mut depth_idx = self.extra.export_bit_depth.index();
                     let picked = ui.in_rect("export-bit-depth", b, |ui| {
                         ComboBox::new(&mut depth_idx, &depth_labels)
@@ -2451,7 +2451,7 @@ impl Desk {
         if !searching { group(ui, tr("Keyboard")); }
         self.shortcut_settings(ui, &q);
         if !searching { group(ui, tr("About Oxify")); }
-        if !searching || settings_hit_any(&q, &["About Oxify", "debug", "update", "license", "version", "bug", "whats new", "what’s new", "what's new", "new in"]) {
+        if !searching || settings_hit_any(&q, &["About Oxify", "unofficial", "debug", "update", "license", "version", "bug", "whats new", "what’s new", "what's new", "new in"]) {
             if searching {
                 settings_mark();
             }
@@ -2460,6 +2460,20 @@ impl Desk {
                 &[("version", updater::CURRENT_VERSION)],
             );
             note(ui, &about);
+            {
+                let warn = tr("Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.");
+                let w_style = TextStyle::new(13.).weight(Weight::Medium).wrap(460.);
+                let w_layout = ui.layout_text(warn, &w_style);
+                let box_h = (w_layout.size.y + 20.).max(42.);
+                let u = row(ui, box_h);
+                surface(ui, u, 13., 0.);
+                ui.painter().stroke(u, 13., 1., Color::rgba(1.0, 0.72, 0.24, 0.45));
+                ui.painter().icon(vec2(u.left() + 24., u.center().y), 16., Icon::Warning, Color::rgba(1.0, 0.76, 0.28, 0.95));
+                let tx = u.left() + 44.;
+                let tw = (u.right() - 16. - tx).max(100.);
+                let w_layout = ui.layout_text(warn, &TextStyle::new(13.).weight(Weight::Medium).wrap(tw));
+                ui.painter().text(vec2(tx, u.center().y - w_layout.size.y * 0.5), &w_layout, WHITE);
+            }
             note(ui, tr("PlayPlay resources by SpotiRip-Lossless, CC BY-NC-SA 4.0."));
             let u = row(ui, 42.);
             text(ui, sub(u, 0., 0., u.width() - 200., 42.), &debug_info::build(), 14., Weight::Medium, MUTED);

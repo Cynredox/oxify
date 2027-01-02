@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Đã xảy ra lỗi.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Chủ đề dành cho mọi người. Hãy đề xuất một chủ đề trên GitHub, và khi được chấp nhận, nó sẽ xuất hiện ở đây với tên của bạn. Trợ lý AI có thể làm tất cả: sao chép hướng dẫn và dán vào đó, rồi nó sẽ hỏi bạn muốn gì. Bạn cũng có thể kéo thả tệp đã hoàn thành vào cửa sổ.",
   "You're offline. Reconnect to refresh recommendations.": "Bạn đang ngoại tuyến. Kết nối lại để làm mới đề xuất.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Định dạng tệp cục bộ",
+  "Local file bitrate": "Tốc độ bit tệp cục bộ",
+  "Local file sample rate": "Tần số lấy mẫu tệp cục bộ",
+  "Local file bit depth": "Độ sâu bit tệp cục bộ",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Ứng dụng không chính thức: Oxify không liên kết hoặc được Spotify AB chứng thực. Tự chịu rủi ro khi sử dụng."
 }

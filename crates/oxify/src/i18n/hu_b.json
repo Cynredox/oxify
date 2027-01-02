@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Valami hiba történt.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "A témák mindenkié. Javasolj egyet a GitHubon, és ha elfogadják, itt jelenik meg a neveddel. Egy AI asszisztens mindent elintéz: másold be az útmutatót oda, és megkérdezi, mit szeretnél. Egy kész fájlt az ablakra is húzhatsz.",
   "You're offline. Reconnect to refresh recommendations.": "Offline vagy. Csatlakozz újra az ajánlások frissítéséhez.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Helyi fájlformátum",
+  "Local file bitrate": "Helyi fájl bitrátája",
+  "Local file sample rate": "Helyi fájl mintavételi frekvenciája",
+  "Local file bit depth": "Helyi fájl bitmélysége",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Nem hivatalos kliens: Az Oxify nem áll kapcsolatban a Spotify AB-val és nem támogatott általa. Saját felelősségre használható."
 }

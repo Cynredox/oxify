@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Kažkas nepavyko.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Temos skirtos visiems. Pasiūlykite temą GitHub ir, kai ji bus priimta, ji pasirodys čia su jūsų vardu. DI asistentas gali padaryti viską: nukopijuokite gidą ir įklijuokite jį ten, o jis paklaus, ko norite. Paruoštą failą taip pat galite nutempti į langą.",
   "You're offline. Reconnect to refresh recommendations.": "Esate neprisijungę. Prisijunkite iš naujo, kad atnaujintumėte rekomendacijas.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Vietinio failo formatas",
+  "Local file bitrate": "Vietinio failo bitų sparta",
+  "Local file sample rate": "Vietinio failo diskretizavimo dažnis",
+  "Local file bit depth": "Vietinio failo bitų gylis",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Neoficialus klientas: Oxify nėra susijęs su Spotify AB ar jos patvirtintas. Naudokite savo rizika."
 }

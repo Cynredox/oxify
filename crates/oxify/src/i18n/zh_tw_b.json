@@ -1145,5 +1145,10 @@
   "Something went wrong.": "發生錯誤。",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "主題人人都能參與。你可以在 GitHub 上提出一個主題，通過後就會以你的名字顯示在這裡。AI 助理可以幫你完成全部流程：複製指南並貼上，它會詢問你想要什麼樣的主題。你也可以把完成的檔案直接拖曳到視窗中。",
   "You're offline. Reconnect to refresh recommendations.": "你目前處於離線狀態。重新連線以重新整理推薦內容。",
-  "{n} ms": "{n} 毫秒"
+  "{n} ms": "{n} 毫秒",
+  "Local file format": "本機檔案格式",
+  "Local file bitrate": "本機檔案位元率",
+  "Local file sample rate": "本機檔案取樣率",
+  "Local file bit depth": "本機檔案位元深度",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "非官方用戶端：Oxify 與 Spotify AB 無關，亦未獲其認可。請自行承擔使用風險。"
 }

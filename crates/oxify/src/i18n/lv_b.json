@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Kaut kas nogāja greizi.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Motīvi ir paredzēti ikvienam. Iesakiet motīvu GitHub, un, kad tas tiks pieņemts, tas parādīsies šeit ar jūsu vārdu. MI palīgs var visu izdarīt: nokopējiet ceļvedi un ielīmējiet to tur, un tas jautās, ko vēlaties. Gatavu failu var arī ievilkt logā.",
   "You're offline. Reconnect to refresh recommendations.": "Jūs esat bezsaistē. Izveidojiet savienojumu no jauna, lai atsvaidzinātu ieteikumus.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Vietējā faila formāts",
+  "Local file bitrate": "Vietējā faila bitu ātrums",
+  "Local file sample rate": "Vietējā faila diskretizācijas frekvence",
+  "Local file bit depth": "Vietējā faila bitu dziļums",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Neoficiāls klients: Oxify nav saistīts ar Spotify AB un nav tās apstiprināts. Lietojiet uz savu risku."
 }

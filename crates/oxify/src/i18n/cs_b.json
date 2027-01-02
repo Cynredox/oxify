@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Něco se pokazilo.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Motivy jsou pro všechny. Navrhněte motiv na GitHubu a po přijetí se zde objeví s vaším jménem. AI asistent to zvládne celé: zkopírujte návod, vložte ho tam a zeptá se vás, co chcete. Hotový soubor můžete také přetáhnout do okna.",
   "You're offline. Reconnect to refresh recommendations.": "Jste offline. Připojte se znovu pro obnovení doporučení.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Formát místního souboru",
+  "Local file bitrate": "Datový tok místního souboru",
+  "Local file sample rate": "Vzorkovací frekvence místního souboru",
+  "Local file bit depth": "Bitová hloubka místního souboru",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Neoficiální klient: Oxify není spojen se společností Spotify AB ani jí podporován. Používejte na vlastní nebezpečí."
 }

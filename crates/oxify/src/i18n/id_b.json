@@ -1152,5 +1152,10 @@
   "Something went wrong.": "Terjadi kesalahan.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Tema untuk semua orang. Ajukan satu di GitHub, dan setelah diterima tema itu akan muncul di sini dengan namamu. Asisten AI bisa melakukan semuanya: salin panduan dan tempelkan di sana, lalu ia akan bertanya apa yang kamu inginkan. File yang sudah jadi juga bisa dijatuhkan ke jendela.",
   "You're offline. Reconnect to refresh recommendations.": "Kamu sedang offline. Sambungkan kembali untuk menyegarkan rekomendasi.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Format file lokal",
+  "Local file bitrate": "Bitrate file lokal",
+  "Local file sample rate": "Laju sampel file lokal",
+  "Local file bit depth": "Kedalaman bit file lokal",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Klien tidak resmi: Oxify tidak berafiliasi dengan atau didukung oleh Spotify AB. Gunakan dengan risiko sendiri."
 }

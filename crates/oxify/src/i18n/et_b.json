@@ -1145,5 +1145,10 @@
   "Something went wrong.": "Midagi läks valesti.",
   "Themes are for everyone. You suggest one on GitHub, and once it is accepted it appears here with your name. An AI assistant can do all of it: copy the guide and paste it there, and it asks what you would like. A finished file can be dropped on the window.": "Teemad on kõigile. Soovita üks GitHubis ja kui see vastu võetakse, ilmub see siia sinu nimega. AI-assistent saab kõike teha: kopeeri juhend ja kleebi see sinna ning see küsib, mida soovid. Valmis faili saab ka aknasse lohistada.",
   "You're offline. Reconnect to refresh recommendations.": "Oled võrguühenduseta. Soovituste värskendamiseks loo uuesti ühendus.",
-  "{n} ms": "{n} ms"
+  "{n} ms": "{n} ms",
+  "Local file format": "Kohaliku faili vorming",
+  "Local file bitrate": "Kohaliku faili bitikiirus",
+  "Local file sample rate": "Kohaliku faili diskreetimissagedus",
+  "Local file bit depth": "Kohaliku faili bitisügavus",
+  "Unofficial client: Oxify is not affiliated with, endorsed by, or connected to Spotify AB. Use at your own risk.": "Mitteametlik klient: Oxify ei ole seotud Spotify AB-ga ega selle poolt heaks kiidetud. Kasutage omal vastutusel."
 }

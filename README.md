@@ -6,7 +6,7 @@
 
 **A fast, native desktop Spotify client written in Rust.**
 
-Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format audio export
+Custom glass UI · Pure-Rust audio pipeline · Offline playback
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.2.4-purple.svg)](Cargo.toml)
@@ -29,15 +29,7 @@ Custom glass UI · Pure-Rust audio pipeline · Offline playback · Multi-format 
 - **Native Rust Performance** — Zero Electron or browser runtime. Audio decoding, playback, UI rendering, and disk caching all run natively on Windows, Linux, and macOS.
 - **Two Interface Styles** — Switch between the custom **Liquid Glass** interface (with accent-aware controls and translucent panels) and the classic **Spotify** layout, plus shareable **Themes** and custom CSS hot-reload.
 - **Instant Startup & Navigation** — A stale-while-revalidate disk page cache loads your sidebar, Home feed, Liked Songs, profile, and previously visited pages immediately while refreshing silently in the background.
-- **Offline Listening** — Download tracks, albums, and playlists for offline playback with live per-track download spinners, theme-colored progress badges, and a downloaded album indicator in the sidebar.
-- **Pure-Rust Audio Export (10 Formats)** — Export songs, albums, and playlists directly to your folder with **zero external tools (no ffmpeg/ffprobe)**:
-  - **Lossy**: Ogg Vorbis (original stream copy), MP3 (`shine-rs`), AAC ADTS (`rusty_aac`), Ogg Opus (`rusty-opus`)
-  - **Lossless / Uncompressed**: FLAC, WAV, M4A / ALAC, AIFF, CAF, AU
-  - Configurable **bitrate** (`128 / 192 / 256 / 320 kbps`), **sample rate** (`Original / 44.1 / 48 / 96 kHz`), and **bit depth** (`16 / 24-bit`)
-  - Complete embedded metadata (`TITLE`, multi-value `ARTIST`, `ALBUM`, `ALBUMARTIST`, track/disc numbers & totals, `DATE`, `YEAR`, `LABEL`, `COPYRIGHT`)
-  - High-resolution cover art embedded in supported containers plus `cover.jpg` / `cover.png` saved inside per-album/playlist subfolders
-  - Zero-padded filenames matching Spotify order (`01 - Artist - Title.<ext>`, `1-01 - ...` for multi-disc releases)
-  - Optional synced **`.lrc` lyrics** sidecar files
+- **Offline Listening** — Download tracks, albums, and playlists for offline playback with live per-track download spinners, theme-colored progress badges, a downloaded album indicator in the sidebar, and optional local file storage with embedded metadata and `.lrc` lyrics.
 - **Lyrics & Readings** — Word- and line-synced lyrics from Spotify, LyricsPlus, lrc.red, AMLL, and LRCLIB, with animated sweep, offset controls, backing vocals, and romanization/reading support for Japanese, Korean, and Chinese.
 - **Listening Tools** — Built-in equalizer, transition/mix editor with waveform view, mini player, Spotify Connect receiver, Discord Rich Presence (with activity choice), DJ X support, local file library, and global hotkeys.
 - **Multi-Language UI** — Localized in English, Russian, Polish, German, Spanish, Indonesian, and French.
@@ -125,7 +117,7 @@ cargo test --locked --workspace
 | Crate | Responsibility |
 |---|---|
 | `crates/oxify-proto` | GraphQL and protobuf protocol definitions and endpoints |
-| `crates/oxify-core` | Auth/session, Spotify clients, catalog, lyrics, canvas, DJ, downloads, tagging, and export converters |
+| `crates/oxify-core` | Auth/session, Spotify clients, catalog, lyrics, canvas, DJ, offline cache, and audio utilities |
 | `crates/oxify-audio` | Audio decoding (Ogg/FLAC/local formats), `cpal` output, equalizer, and effects |
 | `crates/oxify-player` | Background player service, queue, autoplay, prefetch, and playback decryption |
 | `crates/oxify-cli` | CLI diagnostics and live checks |
