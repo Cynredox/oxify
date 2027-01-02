@@ -583,12 +583,26 @@ impl Desk {
             stage_top = banner.bottom() + 14.;
         }
 
+        // Bottom stack layout (measured bottom-up so spacing stays even at every window size)
+        let content_x = card.left() + 28.;
+        let content_w = card.width() - 56.;
+        let tip_text = "Tip: Don't worry if the bass sounds quiet — many songs have very little bass. Try Queen's \"Another One Bites the Dust\" to hear it clearly!";
+        let tip_layout = clamp(&mut ui, tip_text, 11.5, Weight::Regular, content_w, 2);
+        let tip_h = tip_layout.size.y;
+
+        let bar_h = 42.;
+        let bar = rect(content_x, card.bottom() - 22. - bar_h, content_w, bar_h);
+        let tip_r = rect(content_x, bar.top() - 14. - tip_h, content_w, tip_h);
+        let row = rect(content_x, tip_r.top() - 6. - 30., content_w, 30.);
+        let vol_r = rect(content_x, row.top() - 12. - 34., content_w, 34.);
+        let stage_bottom = vol_r.top() - 14.;
+
         // 3D Lenticular Pebble Stage
         let stage = rect(
-            card.left() + 28.,
+            content_x,
             stage_top,
-            card.width() - 56.,
-            card.bottom() - 160. - stage_top,
+            content_w,
+            (stage_bottom - stage_top).max(120.),
         );
         let center_pt = stage.center();
         let puck_r = (stage.width().min(stage.height()) * 0.44).clamp(140., 245.);
@@ -868,10 +882,9 @@ impl Desk {
         }
 
         // The same volume control as the player bar, so the level can be set from here.
-        self.volume(&mut ui, rect(card.left() + 28., card.bottom() - 148., card.width() - 56., 34.));
+        self.volume(&mut ui, vol_r);
 
         // Bass boost: on or off, and how strong. It only acts while the bass is left too exposed.
-        let row = rect(card.left() + 28., card.bottom() - 110., card.width() - 56., 30.);
         let shared = oxify_player::stem::StemShared::global();
         let mut on = !self.extra.no_stem_bass_boost;
         let mut strength = self.extra.stem_bass_boost.unwrap_or(0.6);
@@ -911,8 +924,10 @@ impl Desk {
             ui.ctx.request_repaint_after(std::time::Duration::from_millis(200));
         }
 
+        // Friendly bass tip tucked cleanly under the bass boost row
+        ui.painter().text(tip_r.min, &tip_layout, muted_color());
+
         // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset (dimmed & disabled when unseparated)
-        let bar = rect(card.left() + 28., card.bottom() - 68., card.width() - 56., 44.);
         let btn_w = (bar.width() - 48.) / 5.;
         let mut bx = bar.left();
         let was_enabled = ui.enabled;
