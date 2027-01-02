@@ -1512,7 +1512,7 @@ impl Desk {
             at(Icon::GridOutline, "New", Place::New),
             at(Icon::Broadcast, "Radio", Place::Radio),
         ];
-        if !self.extra.hide_stems_nav && self.extra.stems_nav_place == 1 {
+        if self.extra.enable_stem && !self.extra.hide_stems_nav && self.extra.stems_nav_place == 1 {
             top.insert(2, entry(Icon::Stem, "Stems", Route::Stems, here == Route::Stems));
         }
         open(1, self.side_group(ui, "top", top, false));
@@ -1538,7 +1538,7 @@ impl Desk {
         }
         // It keeps the place that it has had under its first name.
         mine.push(SideEntry { key: "Local files".into(), ..entry(Icon::Folder, "Downloads", Route::Files, here == Route::Files) });
-        if !self.extra.hide_stems_nav {
+        if self.extra.enable_stem && !self.extra.hide_stems_nav {
             let stem_entry = entry(Icon::Stem, "Stems", Route::Stems, here == Route::Stems);
             match self.extra.stems_nav_place {
                 0 => mine.insert(2.min(mine.len()), stem_entry),

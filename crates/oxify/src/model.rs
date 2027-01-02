@@ -829,6 +829,8 @@ pub struct Extras {
     #[serde(default)]
     pub lyric_card_ratio: u8,
     #[serde(default)]
+    pub enable_stem: bool,
+    #[serde(default)]
     pub stem_model: usize,
     #[serde(default)]
     pub stem_body: usize,

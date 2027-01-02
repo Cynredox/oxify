@@ -333,7 +333,7 @@ impl Desk {
     /// Sidebar navigation items for Liquid Glass, respecting the Stems navbar toggle and placement.
     fn nav_places(&self) -> Vec<(Icon, &'static str, Route)> {
         let mut rows: Vec<(Icon, &'static str, Route)> = self.places().into_iter().take(6).skip(1).collect();
-        if !self.extra.hide_stems_nav {
+        if self.extra.enable_stem && !self.extra.hide_stems_nav {
             let idx = match self.extra.stems_nav_place {
                 1 => 0,
                 2 => rows.len(),
@@ -468,7 +468,7 @@ impl Desk {
             }
         } else {
             let mut places: Vec<(Icon, &'static str, Route)> = [1, 3, 4, 5].map(|n| self.places()[n].clone()).into();
-            if !self.extra.hide_stems_nav {
+            if self.extra.enable_stem && !self.extra.hide_stems_nav {
                 let idx = match self.extra.stems_nav_place {
                     1 => 0,
                     2 => places.len(),
@@ -897,7 +897,7 @@ impl Desk {
         }
         y += 38.;
         let mut rail_places: Vec<(Icon, &'static str, Route)> = self.places().into_iter().skip(1).collect();
-        if !self.extra.hide_stems_nav {
+        if self.extra.enable_stem && !self.extra.hide_stems_nav {
             let idx = match self.extra.stems_nav_place {
                 1 => 0,
                 2 => 5.min(rail_places.len()),
@@ -1867,6 +1867,7 @@ impl Desk {
         });
     }
     pub fn settings(&mut self, ui: &mut Ui) {
+        ui.spacing = 6.;
         page_title(ui, tr("Settings"));
         let search = row(ui, 44.);
         let r = ui.in_rect("settings-search", sub(search, 0., 2., search.width(), 38.), |ui| {
@@ -1949,7 +1950,7 @@ impl Desk {
             }
         }
 
-        ui.space(6.);
+        if !searching { group(ui, tr("General")); }
         if let Some(b) = self.setting(ui, tr("Language")) {
             let current = self.extra.language.unwrap_or_else(i18n::current);
             let mut selected = current.index();
@@ -1977,6 +1978,7 @@ impl Desk {
                 }
             }
         }
+        if !searching { group(ui, tr("Listening & History")); }
         self.listening_settings(ui);
         if !searching { group(ui, tr("Playback")); }
         if let Some(a) = self.setting(ui, tr("Volume")) {
@@ -2098,7 +2100,23 @@ impl Desk {
         self.tempo_settings(ui);
 
         if !searching { group(ui, "Oxify Stem"); }
-        {
+        if self.setting_switch(ui, "Enable Oxify Stem", self.extra.enable_stem) {
+            self.extra.enable_stem ^= true;
+            if !self.extra.enable_stem {
+                self.v.stem_open = false;
+                self.v.stem_palette_open = false;
+                self.v.stem_sep_requested = None;
+                if let Some(old) = self.v.stem_tex.take() {
+                    ui.ctx.remove_image(old);
+                }
+                self.v.stem.reset();
+                self.player.send(PlayerCommand::SetStem(Default::default()));
+            }
+            self.save();
+        }
+        if !self.extra.enable_stem {
+            note(ui, "Turn on to use AI stem separation, the 3D stem player, and the Stems navbar page.");
+        } else {
             use oxify_core::stem_model::{self, StemModelKind};
             if let Some(a) = self.setting(ui, "Stem player") {
                 if pill(ui, "stem-open", a, "Open Oxify Stem", Some(Icon::Stem), self.v.stem_open) {
@@ -2738,18 +2756,12 @@ impl Desk {
             if searching {
                 settings_mark();
             }
-            ui.horizontal(|ui| {
-                let size = (self.v.cache_bytes.unwrap_or(0) / 1048576).to_string();
-                if action(
-                    ui,
-                    &tf("Clear cache, {size} MB", &[("size", &size)]),
-                    Icon::Trash,
-                    false,
-                ) {
-                    self.popup(ui.ctx, Menu::Clear)
-                }
-            });
-            para(
+            let size = (self.v.cache_bytes.unwrap_or(0) / 1048576).to_string();
+            let b = setting_row(ui, &tf("Audio cache ({size} MB)", &[("size", &size)]), control_width(ui));
+            if pill(ui, "clear-cache", b, tr("Clear cache"), Some(Icon::Trash), false) {
+                self.popup(ui.ctx, Menu::Clear)
+            }
+            note(
                 ui,
                 &tf(
                     "Offline downloads, {size} MB",
@@ -2804,16 +2816,17 @@ impl Desk {
             }
             note(ui, tr("For bug reports: this build, your system and how playback does. No account, file or song names."));
             if user_data::OWN_NAME.is_none() {
-                let u = row(ui, 42.);
+                let u = row(ui, 48.);
+                surface(ui, u, 13., 0.);
                 let checking = self.updater.checking();
                 let spinning = checking && !self.extra.reduce;
                 if spinning {
-                    sized_spinner(ui, u.min + vec2(10., 21.), 0.9, 8.);
+                    sized_spinner(ui, u.min + vec2(23., 24.), 0.9, 8.);
                 }
-                let x = if spinning { 26. } else { 0. };
+                let x = if spinning { 39. } else { 15. };
                 text(
                     ui,
-                    sub(u, x, 0., u.width() - 180. - x, 42.),
+                    sub(u, x, 0., u.width() - 195. - x, 48.),
                     &self.updater.summary(),
                     14.,
                     Weight::Medium,
@@ -2822,7 +2835,7 @@ impl Desk {
                 if pill(
                     ui,
                     "check-update",
-                    sub(u, u.width() - 176., 2., 176., 38.),
+                    sub(u, u.width() - 190., 7., 176., 34.),
                     tr("Check for updates"),
                     Some(Icon::Download),
                     false,
@@ -2831,16 +2844,16 @@ impl Desk {
                     self.updater.check_now();
                 }
                 {
-                    let u = row(ui, 42.);
                     let label = tf(
                         "What’s new in {version}",
                         &[("version", updater::CURRENT_VERSION)],
                     );
+                    let b = setting_row(ui, &label, control_width(ui));
                     if pill(
                         ui,
                         "whats-new",
-                        sub(u, 0., 0., u.width(), 42.),
-                        &label,
+                        b,
+                        tr("View"),
                         Some(Icon::Info),
                         false,
                     ) {
@@ -2850,10 +2863,14 @@ impl Desk {
             }
             #[cfg(windows)]
             crate::setup::portable_action(ui, &mut self.setup_child);
-            ui.hyperlink(
-                tr("View license"),
-                "https://creativecommons.org/licenses/by-nc-sa/4.0/",
-            );
+            ui.space(2.);
+            let link_r = row(ui, 24.);
+            ui.in_rect("license-link", sub(link_r, 15., 0., link_r.width() - 30., 24.), |ui| {
+                ui.hyperlink(
+                    tr("View license"),
+                    "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+                );
+            });
         }
         if searching && SETTINGS_FOUND.get() == 0 {
             let a = row(ui, 132.);

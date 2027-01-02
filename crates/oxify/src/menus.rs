@@ -1006,10 +1006,12 @@ impl Desk {
                         },
                     ));
                 }
-                if oxify_core::stem_infer::has_any_cached_stems_for_uri(
-                    &oxify_core::stem_model::default_data_dir(),
-                    &track.uri,
-                ) {
+                if self.extra.enable_stem
+                    && oxify_core::stem_infer::has_any_cached_stems_for_uri(
+                        &oxify_core::stem_model::default_data_dir(),
+                        &track.uri,
+                    )
+                {
                     list.push(
                         Entry::new(
                             Icon::Trash,
@@ -1494,7 +1496,9 @@ impl Desk {
                         list.push(Entry::new(Icon::Lyrics, tr("Share lyrics"), Do::ShareLyrics(Box::new(t.clone()))));
                     }
                 }
-                list.push(Entry::switch(Icon::Stem, "Oxify Stem", self.v.stem_open, Do::Stem));
+                if self.extra.enable_stem {
+                    list.push(Entry::switch(Icon::Stem, "Oxify Stem", self.v.stem_open, Do::Stem));
+                }
                 if let Some(t) = self.movable() {
                     let shift = self.extra.transpose.of(&t.uri);
                     let entry = Entry::new(Icon::Piano, tr("Key"), Do::Key);

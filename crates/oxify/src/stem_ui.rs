@@ -73,11 +73,9 @@ fn sd_capsule(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, r: f32) -> f
     (dx * dx + dy * dy).sqrt() - r
 }
 
-/// Rotates a 3D vector by `(lean.x, lean.y)` (pitch around X, yaw around Y).
-#[inline]
-fn rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
-    let (cx, sx) = (lean.x.cos(), lean.x.sin());
-    let (cy, sy) = (lean.y.cos(), lean.y.sin());
+/// Rotates a 3D vector using precomputed `(cx, sx, cy, sy)` for `(lean.x, lean.y)`.
+#[inline(always)]
+fn rotate_sc(v: [f32; 3], cx: f32, sx: f32, cy: f32, sy: f32) -> [f32; 3] {
     let y1 = v[1] * cx - v[2] * sx;
     let z1 = v[1] * sx + v[2] * cx;
     let x2 = v[0] * cy + z1 * sy;
@@ -85,16 +83,20 @@ fn rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
     [x2, y1, z2]
 }
 
-/// Inverse-rotates a 3D vector from view space into local puck space.
-#[inline]
-fn inv_rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
-    let (cx, sx) = (lean.x.cos(), lean.x.sin());
-    let (cy, sy) = (lean.y.cos(), lean.y.sin());
+/// Inverse-rotates a 3D vector using precomputed `(cx, sx, cy, sy)`.
+#[inline(always)]
+fn inv_rotate_sc(v: [f32; 3], cx: f32, sx: f32, cy: f32, sy: f32) -> [f32; 3] {
     let x1 = v[0] * cy - v[2] * sy;
     let z1 = v[0] * sy + v[2] * cy;
     let y2 = v[1] * cx + z1 * sx;
     let z2 = -v[1] * sx + z1 * cx;
     [x1, y2, z2]
+}
+
+/// Rotates a 3D vector by `(lean.x, lean.y)` (pitch around X, yaw around Y).
+#[inline]
+fn rotate_vec(v: [f32; 3], lean: Vec2) -> [f32; 3] {
+    rotate_sc(v, lean.x.cos(), lean.x.sin(), lean.y.cos(), lean.y.sin())
 }
 
 /// Raycasts a true 3D oblate spheroid (`x^2 + y^2 + (z/Z_RAD)^2 = 1`) at `lean` tilt (multi-threaded).
@@ -120,7 +122,11 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
     let mut rgba = vec![0u8; expected_len];
     let inv = 2.0 / (size as f32 - 1.0);
     let cam_z = 3.4f32;
+    let inv_cam_z = 1.0 / cam_z;
     let inv_z2 = 1.0 / (Z_RAD * Z_RAD);
+
+    let (cx, sx) = (lean.x.cos(), lean.x.sin());
+    let (cy, sy_r) = (lean.y.cos(), lean.y.sin());
 
     let (lx, ly, lz) = (-0.42f32, -0.50f32, 0.76f32);
     let l_len = (lx * lx + ly * ly + lz * lz).sqrt();
@@ -133,10 +139,12 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
     let [base_r, base_g, base_b] = body.rgb;
     let [sss_r, sss_g, sss_b] = body.sss;
 
-    let ro = inv_rotate_vec([0.0f32, 0.0f32, cam_z], lean);
+    let ro = inv_rotate_sc([0.0f32, 0.0f32, cam_z], cx, sx, cy, sy_r);
+    let c_const = ro[0] * ro[0] + ro[1] * ro[1] + ro[2] * ro[2] * inv_z2 - 1.0;
     let dirs = [(0.0f32, -1.0f32), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)];
+    let (spk_cos, spk_sin) = ((-2.38f32).cos(), (-2.38f32).sin());
 
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(16);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).min(8);
     let rows_per = (size as usize).div_ceil(threads).max(1);
     let row_bytes = (size as usize) * 4;
 
@@ -147,28 +155,32 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
                 for (local_y, row) in chunk.chunks_exact_mut(row_bytes).enumerate() {
                     let py = (y_start + local_y) as u32;
                     let sy = (py as f32 * inv - 1.0) * 1.10;
-                    for px in 0..size {
-                        let sx = (px as f32 * inv - 1.0) * 1.10;
+                    if sy * sy > 1.12 {
+                        continue;
+                    }
+                    let sy_z = sy * inv_cam_z;
+                    let x_lim = (1.12 - sy * sy).sqrt();
+                    let px_min = (((x_lim * -1.0 / 1.10 + 1.0) / inv).floor() as i32).clamp(0, size as i32) as u32;
+                    let px_max = (((x_lim / 1.10 + 1.0) / inv).ceil() as i32).clamp(0, size as i32) as u32;
+                    for px in px_min..px_max {
+                        let sx_v = (px as f32 * inv - 1.0) * 1.10;
                         let idx = (px as usize) * 4;
 
-                        let rd_world = [sx / cam_z, sy / cam_z, -1.0];
-                        let rd_len = (rd_world[0] * rd_world[0] + rd_world[1] * rd_world[1] + 1.0).sqrt();
-                        let rd_world = [rd_world[0] / rd_len, rd_world[1] / rd_len, rd_world[2] / rd_len];
-                        let rd = inv_rotate_vec(rd_world, lean);
+                        let sx_z = sx_v * inv_cam_z;
+                        let rd_inv_len = 1.0 / (sx_z * sx_z + sy_z * sy_z + 1.0).sqrt();
+                        let rd = inv_rotate_sc([sx_z * rd_inv_len, sy_z * rd_inv_len, -rd_inv_len], cx, sx, cy, sy_r);
 
                         let a = rd[0] * rd[0] + rd[1] * rd[1] + rd[2] * rd[2] * inv_z2;
                         let b = 2.0 * (ro[0] * rd[0] + ro[1] * rd[1] + ro[2] * rd[2] * inv_z2);
-                        let c = ro[0] * ro[0] + ro[1] * ro[1] + ro[2] * ro[2] * inv_z2 - 1.0;
-                        let disc = b * b - 4.0 * a * c;
+                        let disc = b * b - 4.0 * a * c_const;
 
                         if disc <= 0.0 {
-                            row[idx..idx + 4].fill(0);
                             continue;
                         }
 
                         let t = (-b - disc.sqrt()) / (2.0 * a);
                         let p = [ro[0] + t * rd[0], ro[1] + t * rd[1], ro[2] + t * rd[2]];
-                        let alpha = (disc / 0.012).clamp(0.0, 1.0);
+                        let alpha = (disc * 83.333336).clamp(0.0, 1.0);
 
                         let mut nx = p[0];
                         let mut ny = p[1];
@@ -180,9 +192,10 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
 
                         let mut ao = 1.0f32;
                         let mut dark_hole = 0.0f32;
+                        let r2 = p[0] * p[0] + p[1] * p[1];
 
                         if p[2] > 0.05 {
-                            let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
+                            let r = r2.sqrt();
 
                             // 1. Smaller central concave button dish (0.124R) + crisp debossed dome seam
                             let dish_r = 0.124;
@@ -201,75 +214,81 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
                             }
 
                             // 2. Four deep concave touch grooves (0.32R -> 0.87R) fading smoothly into the center
-                            let half_w = 0.076;
-                            let lip_w = 0.036;
-                            let eps = 0.004;
-                            for (dx, dy) in dirs {
-                                let d = sd_capsule(p[0], p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
-                                // Smooth radial fade at the inner end (0.30R -> 0.44R) so grooves melt softly toward the play button
+                            if r > 0.20 {
+                                let half_w = 0.076;
+                                let lip_w = 0.036;
+                                let eps = 0.004;
                                 let inner_fade = ((r - 0.27) / 0.17).clamp(0.0, 1.0);
                                 let fade = inner_fade * inner_fade * (3.0 - 2.0 * inner_fade);
-                                if d < lip_w && fade > 0.005 {
-                                    let d_x = sd_capsule(p[0] + eps, p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
-                                    let d_y = sd_capsule(p[0], p[1] + eps, dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
-                                    let gx = (d_x - d) / eps;
-                                    let gy = (d_y - d) / eps;
+                                for (dx, dy) in dirs {
+                                    let along = p[0] * dx + p[1] * dy;
+                                    let perp = (p[0] * dy - p[1] * dx).abs();
+                                    if along < 0.20 || perp > 0.13 {
+                                        continue;
+                                    }
+                                    let d = sd_capsule(p[0], p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
+                                    if d < lip_w && fade > 0.005 {
+                                        let d_x = sd_capsule(p[0] + eps, p[1], dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
+                                        let d_y = sd_capsule(p[0], p[1] + eps, dx * 0.32, dy * 0.32, dx * 0.87, dy * 0.87, half_w);
+                                        let gx = (d_x - d) / eps;
+                                        let gy = (d_y - d) / eps;
 
-                                    if d < 0.0 {
-                                        let wall = ((d + half_w) / half_w).clamp(0.0, 1.0);
-                                        let wall_slope = wall * wall * 1.10 * fade;
-                                        nx -= gx * wall_slope;
-                                        ny -= gy * wall_slope;
-                                        ao -= 0.25 * fade * (1.0 - (-d / half_w).clamp(0.0, 1.0) * 0.45);
-                                    } else {
-                                        let lip = (1.0 - d / lip_w).clamp(0.0, 1.0);
-                                        let smooth_lip = lip * lip * (3.0 - 2.0 * lip) * fade;
-                                        nx += gx * smooth_lip * 0.22;
-                                        ny += gy * smooth_lip * 0.22;
+                                        if d < 0.0 {
+                                            let wall = ((d + half_w) / half_w).clamp(0.0, 1.0);
+                                            let wall_slope = wall * wall * 1.10 * fade;
+                                            nx -= gx * wall_slope;
+                                            ny -= gy * wall_slope;
+                                            ao -= 0.25 * fade * (1.0 - (-d / half_w).clamp(0.0, 1.0) * 0.45);
+                                        } else {
+                                            let lip = (1.0 - d / lip_w).clamp(0.0, 1.0);
+                                            let smooth_lip = lip * lip * (3.0 - 2.0 * lip) * fade;
+                                            nx += gx * smooth_lip * 0.22;
+                                            ny += gy * smooth_lip * 0.22;
+                                        }
+                                    }
+                                    if body.frosted && d < 0.085 && d > 0.065 && fade > 0.15 {
+                                        ao -= 0.08 * fade;
                                     }
                                 }
-                                if body.frosted && d < 0.085 && d > 0.065 && fade > 0.15 {
-                                    ao -= 0.08 * fade;
-                                }
                             }
                         }
 
-                        let ang = p[1].atan2(p[0]);
-                        let spk_da = (ang - (-2.38)).sin().atan2((ang - (-2.38)).cos());
-                        let spk_dz = p[2] - 0.04;
-                        if spk_da.abs() < 0.24 && spk_dz.abs() < 0.14 {
-                            let u = spk_da / 0.24;
-                            let v = spk_dz / 0.14;
-                            if u * u + v * v < 1.0 {
-                                if u * u + v * v > 0.85 {
-                                    ao -= 0.16;
+                        if p[2].abs() < 0.19 && r2 > 0.60 {
+                            let spk_dot = p[0] * spk_cos + p[1] * spk_sin;
+                            let spk_da = p[1] * spk_cos - p[0] * spk_sin;
+                            let spk_dz = p[2] - 0.04;
+                            if spk_dot > 0.5 && spk_da.abs() < 0.24 && spk_dz.abs() < 0.14 {
+                                let u = spk_da / 0.24;
+                                let v = spk_dz / 0.14;
+                                let uv2 = u * u + v * v;
+                                if uv2 < 1.0 {
+                                    if uv2 > 0.85 {
+                                        ao -= 0.16;
+                                    }
+                                    let gu = (u * 2.2 + 2.0).fract() - 0.5;
+                                    let gv = (v * 1.8 + 1.5).fract() - 0.5;
+                                    if gu * gu + gv * gv < 0.095 && uv2 < 0.72 {
+                                        dark_hole = 0.86;
+                                    }
                                 }
-                                let gu = (u * 2.2 + 2.0).fract() - 0.5;
-                                let gv = (v * 1.8 + 1.5).fract() - 0.5;
-                                if gu * gu + gv * gv < 0.095 && u * u + v * v < 0.72 {
-                                    dark_hole = 0.86;
+                            }
+
+                            if p[0] > 0.65 && p[1].abs() < 0.30 && p[2].abs() < 0.08 {
+                                let edge = ((p[1] / 0.30).powi(2) + (p[2] / 0.08).powi(2)).sqrt();
+                                if (edge - 0.90).abs() < 0.09 {
+                                    ao -= 0.22;
                                 }
                             }
-                        }
 
-                        let vol_da = ang.sin().atan2(ang.cos());
-                        if vol_da.abs() < 0.30 && p[2].abs() < 0.08 {
-                            let edge = ((vol_da / 0.30).powi(2) + (p[2] / 0.08).powi(2)).sqrt();
-                            if (edge - 0.90).abs() < 0.09 {
-                                ao -= 0.22;
+                            if p[1] < -0.65 && p[0].abs() < 0.16 && p[2].abs() < 0.07 {
+                                let edge = ((p[0] / 0.16).powi(2) + (p[2] / 0.07).powi(2)).sqrt();
+                                if (edge - 0.88).abs() < 0.10 {
+                                    ao -= 0.22;
+                                }
                             }
-                        }
-
-                        let top_da = (ang + std::f32::consts::FRAC_PI_2).sin().atan2((ang + std::f32::consts::FRAC_PI_2).cos());
-                        if top_da.abs() < 0.16 && p[2].abs() < 0.07 {
-                            let edge = ((top_da / 0.16).powi(2) + (p[2] / 0.07).powi(2)).sqrt();
-                            if (edge - 0.88).abs() < 0.10 {
-                                ao -= 0.22;
+                            if p[1] > 0.65 && p[0].abs() < 0.14 && p[2].abs() < 0.055 {
+                                dark_hole = dark_hole.max(0.88);
                             }
-                        }
-                        let bot_da = (ang - std::f32::consts::FRAC_PI_2).sin().atan2((ang - std::f32::consts::FRAC_PI_2).cos());
-                        if bot_da.abs() < 0.14 && p[2].abs() < 0.055 {
-                            dark_hole = dark_hole.max(0.88);
                         }
 
                         let nlen = (nx * nx + ny * ny + nz * nz).sqrt().max(1e-5);
@@ -277,14 +296,18 @@ fn raycast_stem_texture(ctx: &mut Context, lean: Vec2, body_idx: usize, size: u3
                         ny /= nlen;
                         nz /= nlen;
 
-                        let nw = rotate_vec([nx, ny, nz], lean);
+                        let nw = rotate_sc([nx, ny, nz], cx, sx, cy, sy_r);
                         let ndotl = nw[0] * lx + nw[1] * ly + nw[2] * lz;
                         let wrap = ((ndotl + 0.38) / 1.38).clamp(0.0, 1.0);
                         let sss = ((1.0 - ndotl.abs()) * 0.36).clamp(0.0, 0.36);
 
                         let ndoth = (nw[0] * hx + nw[1] * hy + nw[2] * hz).clamp(0.0, 1.0);
-                        let spec = ndoth.powf(18.0) * if body.frosted { 0.22 } else { 0.14 };
-                        let fresnel = (1.0 - nw[2].clamp(0.0, 1.0)).powf(2.2) * if body.frosted { 0.26 } else { 0.18 };
+                        let p2 = ndoth * ndoth;
+                        let p4 = p2 * p2;
+                        let p8 = p4 * p4;
+                        let spec = (p8 * p8 * p2) * if body.frosted { 0.22 } else { 0.14 };
+                        let omz = 1.0 - nw[2].clamp(0.0, 1.0);
+                        let fresnel = (omz * omz) * if body.frosted { 0.26 } else { 0.18 };
 
                         let shade = (0.30 + 0.72 * wrap) * ao * (1.0 - dark_hole);
                         let r_col = (base_r * shade + sss_r * sss * 0.28 * (1.0 - dark_hole) + 255.0 * (spec + fresnel * 0.85) * (1.0 - dark_hole)).clamp(0.0, 255.0);
@@ -355,7 +378,7 @@ fn draw_sss_led(ui: &mut Ui, pos: Vec2, r: f32, color: Color) {
 impl Desk {
     /// Renders the 1:1 Oxify Stem modal when `self.v.stem_open` is true.
     pub(crate) fn stem_modal(&mut self, ctx: &mut Context) {
-        if !self.v.stem_open {
+        if !self.extra.enable_stem || !self.v.stem_open {
             return;
         }
         let before_stem = self.v.stem.clone();
@@ -642,17 +665,23 @@ impl Desk {
 
         let orbit = ui.ctx.interact(id.with("orbit"), stage, stage, layer, Sense::Drag);
         if orbit.held && !orbit.pressed {
-            self.v.stem_tilt.x = (self.v.stem_tilt.x - orbit.delta.y * 0.009).clamp(-0.78, 0.78);
-            self.v.stem_tilt.y = (self.v.stem_tilt.y + orbit.delta.x * 0.009).clamp(-0.78, 0.78);
-            self.v.stem_tilt_vel = vec2(-orbit.delta.y * 0.04, orbit.delta.x * 0.04);
+            let dx = orbit.delta.x.clamp(-40., 40.);
+            let dy = orbit.delta.y.clamp(-40., 40.);
+            self.v.stem_tilt.x = (self.v.stem_tilt.x - dy * 0.006).clamp(-0.58, 0.58);
+            self.v.stem_tilt.y = (self.v.stem_tilt.y + dx * 0.006).clamp(-0.58, 0.58);
+            let target_vel = vec2(-dy * 0.004, dx * 0.004);
+            self.v.stem_tilt_vel = self.v.stem_tilt_vel.lerp(target_vel, 0.45);
+            self.v.stem_tilt_vel.x = self.v.stem_tilt_vel.x.clamp(-0.08, 0.08);
+            self.v.stem_tilt_vel.y = self.v.stem_tilt_vel.y.clamp(-0.08, 0.08);
         } else if !orbit.held {
-            let k = 0.14;
-            let damp = 0.80;
+            let k = 0.16;
+            let damp = 0.72;
             let ax = -k * self.v.stem_tilt.x;
             let ay = -k * self.v.stem_tilt.y;
-            self.v.stem_tilt_vel.x = (self.v.stem_tilt_vel.x + ax) * damp;
-            self.v.stem_tilt_vel.y = (self.v.stem_tilt_vel.y + ay) * damp;
-            self.v.stem_tilt += self.v.stem_tilt_vel;
+            self.v.stem_tilt_vel.x = ((self.v.stem_tilt_vel.x + ax) * damp).clamp(-0.10, 0.10);
+            self.v.stem_tilt_vel.y = ((self.v.stem_tilt_vel.y + ay) * damp).clamp(-0.10, 0.10);
+            self.v.stem_tilt.x = (self.v.stem_tilt.x + self.v.stem_tilt_vel.x).clamp(-0.68, 0.68);
+            self.v.stem_tilt.y = (self.v.stem_tilt.y + self.v.stem_tilt_vel.y).clamp(-0.68, 0.68);
             if self.v.stem_tilt.length() > 0.001 || self.v.stem_tilt_vel.length() > 0.001 {
                 ui.ctx.request_repaint();
             } else {
@@ -661,12 +690,16 @@ impl Desk {
             }
         }
 
-        // Ultra-sharp 1080x1080 render on both resting and tilting (parallelized across CPU cores)
+        // Crisp 1080x1080 on both resting (disk-cached) and tilting (optimized multi-core raycaster)
         let style_key = (self.extra.stem_body, self.extra.stem_led);
-        let target_res = 1080;
+        let target_res: u32 = 1080;
+        let is_resting = self.v.stem_tilt.x.abs() < 0.001 && self.v.stem_tilt.y.abs() < 0.001;
+        let was_resting = self.v.stem_last_tilt.x.abs() < 0.001 && self.v.stem_last_tilt.y.abs() < 0.001;
+        let tilt_delta = (self.v.stem_tilt - self.v.stem_last_tilt).length();
         let needs_render = self.v.stem_tex.is_none()
             || self.v.stem_last_style != style_key
-            || (self.v.stem_tilt - self.v.stem_last_tilt).length() > 0.002;
+            || (is_resting && !was_resting)
+            || (!is_resting && tilt_delta > 0.012);
         if needs_render {
             if let Some(old) = self.v.stem_tex.take() {
                 ui.ctx.remove_image(old);
