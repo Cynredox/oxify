@@ -28,34 +28,66 @@ pub fn progress() -> &'static DownloadProgress {
     PROGRESS.get_or_init(DownloadProgress::new)
 }
 
-/// Available stem separation model presets hosted on Hugging Face.
+/// Available stem separation model presets hosted on Hugging Face (all verified HTTP 200).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StemModelKind {
     HtDemucs,
+    HtDemucsFp16,
     HtDemucsFt,
+    HtDemucs6s,
+    HtDemucsDml,
 }
 
 impl StemModelKind {
-    pub const ALL: [Self; 2] = [Self::HtDemucs, Self::HtDemucsFt];
+    pub const ALL: [Self; 5] = [
+        Self::HtDemucs,
+        Self::HtDemucsFp16,
+        Self::HtDemucsFt,
+        Self::HtDemucs6s,
+        Self::HtDemucsDml,
+    ];
+
+    pub fn recommended(self) -> bool {
+        matches!(self, Self::HtDemucs)
+    }
+
+    pub fn size_label(self) -> &'static str {
+        match self {
+            Self::HtDemucs => "302 MB",
+            Self::HtDemucsFp16 => "158 MB",
+            Self::HtDemucsFt => "773 MB",
+            Self::HtDemucs6s => "246 MB",
+            Self::HtDemucsDml => "354 MB",
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::HtDemucs => "HTDemucs v4 (Fast)",
-            Self::HtDemucsFt => "HTDemucs v4 Fine-Tuned",
+            Self::HtDemucs => "HTDemucs v4 (Recommended · 302 MB)",
+            Self::HtDemucsFp16 => "HTDemucs v4 FP16 (Compact · 158 MB)",
+            Self::HtDemucsFt => "HTDemucs v4 Fine-Tuned (773 MB)",
+            Self::HtDemucs6s => "HTDemucs 6-Stem (246 MB)",
+            Self::HtDemucsDml => "HTDemucs DirectML (Windows GPU · 354 MB)",
         }
     }
 
     pub fn filename(self) -> &'static str {
         match self {
             Self::HtDemucs => "htdemucs.onnx",
+            Self::HtDemucsFp16 => "htdemucs_fp16weights.onnx",
             Self::HtDemucsFt => "htdemucs_ft.onnx",
+            Self::HtDemucs6s => "htdemucs_6s.onnx",
+            Self::HtDemucsDml => "htdemucs-dml.onnx",
         }
     }
 
     pub fn url(self) -> &'static str {
         match self {
             Self::HtDemucs => "https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs.onnx",
-            Self::HtDemucsFt => "https://huggingface.co/StemSplitio/htdemucs-ft-onnx/resolve/main/htdemucs_ft.onnx",
+            Self::HtDemucsFp16 => "https://huggingface.co/StemSplitio/htdemucs-onnx/resolve/main/htdemucs_fp16weights.onnx",
+            Self::HtDemucsFt => "https://huggingface.co/smank/htdemucs-onnx/resolve/main/htdemucs_ft.onnx",
+            Self::HtDemucs6s => "https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s.onnx",
+            Self::HtDemucsDml => "https://huggingface.co/ferrite-stems/htdemucs-onnx-dml/resolve/main/htdemucs-dml.onnx",
         }
     }
 
@@ -93,4 +125,9 @@ pub fn is_installed(base_data_dir: &Path, kind: StemModelKind) -> bool {
     std::fs::metadata(model_path(base_data_dir, kind))
         .map(|m| m.is_file() && m.len() > 1024)
         .unwrap_or(false)
+}
+
+/// Whether any stem separation model is installed on disk.
+pub fn any_installed(base_data_dir: &Path) -> bool {
+    StemModelKind::ALL.iter().any(|&k| is_installed(base_data_dir, k))
 }

@@ -1031,6 +1031,10 @@ impl Desk {
                     close = true;
                 }
             }
+            if ui.add(MenuItem::new("Oxify Stem").icon(Icon::Wave).checked(self.v.stem_open)).clicked() {
+                self.v.stem_open = !self.v.stem_open;
+                close = true;
+            }
             if let Some(t) = self.movable() {
                 let shift = self.extra.transpose.of(&t.uri);
                 let shown = if shift == 0 { String::new() } else { transpose::signed(shift) };

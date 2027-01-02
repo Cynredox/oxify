@@ -45,7 +45,8 @@ impl Desk {
         let head = rect(card.left() + 20., card.top() + 14., card.width() - 40., 36.);
         text(&mut ui, head, "Oxify Stem", 18., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 32., head.top() + 2., 32., 32.);
-        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || bg.clicked() {
+        let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
+        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
             self.v.stem_open = false;
             return;
         }
@@ -60,6 +61,19 @@ impl Desk {
             .unwrap_or_else(|| tr("No track playing").to_string());
         let model_kind = StemModelKind::from_index(self.extra.stem_model);
         let data_dir = stem_model::default_data_dir();
+        let any_model = stem_model::any_installed(&data_dir);
+        if !any_model {
+            let banner = rect(head.left(), sub_r.bottom() + 6., head.width(), 24.);
+            ui.painter().fill(banner, 6., Color::hex(0xffb84d).alpha(0.16));
+            text(
+                &mut ui,
+                rect(banner.left() + 10., banner.top() + 3., banner.width() - 20., 18.),
+                "Tip: Download a neural model in Settings → Oxify Stem for full AI stem separation.",
+                11.5,
+                Weight::Medium,
+                Color::hex(0xffb84d),
+            );
+        }
         let model_badge = if stem_model::is_installed(&data_dir, model_kind) {
             model_kind.label()
         } else {
