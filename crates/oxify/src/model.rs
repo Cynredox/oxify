@@ -1256,6 +1256,7 @@ pub struct View {
     pub stem_groove_drag: Option<(usize, f32)>,
     pub stem_sep_requested: Option<(String, usize)>,
     pub stem_tex: Option<ImageId>,
+    pub stem_led_tex: Option<(ImageId, ImageId)>,
     pub stem_wave: Option<(String, Vec<f32>)>,
     pub stem_downloading: bool,
     pub stem_status: Option<String>,
