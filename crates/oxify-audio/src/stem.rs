@@ -256,7 +256,7 @@ impl Biquad {
         let (sin, cos) = w.sin_cos();
         let alpha = sin * std::f32::consts::FRAC_1_SQRT_2;
         let a0 = 1.0 + alpha;
-        let edge = if highpass { 1.0 + cos } else { 1.0 - cos } / 2.0;
+        let edge = (if highpass { 1.0 + cos } else { 1.0 - cos }) / 2.0;
         let middle = if highpass { -(1.0 + cos) } else { 1.0 - cos };
         Self {
             b0: edge / a0,
@@ -532,6 +532,21 @@ mod tests {
             let peak = (0..96_000).fold(0.0f32, |m, i| m.max(full.run(sine(level, 55.0, i), 0.0, 1.0).0.abs()));
             assert!(peak <= 1.0, "clips at {level}: {peak}");
         }
+    }
+
+    #[test]
+    fn highpass_has_unity_gain_in_its_passband() {
+        let sr = 48_000.0f32;
+        let mut high = Biquad::new(sr, 100.0, true);
+        let signal: Vec<f32> = (0..8192)
+            .map(|i| {
+                let x = (2.0 * std::f32::consts::PI * 10_000.0 * i as f32 / sr).sin();
+                high.run(x)
+            })
+            .collect();
+
+        let gain = tone(&signal[4096..], sr, 10_000.0);
+        assert!((gain - 1.0).abs() < 0.01, "passband gain was {gain}");
     }
 
     #[test]
