@@ -244,9 +244,9 @@ impl Desk {
             self.extra.export_lyrics,
         );
         let msg = if title.is_empty() {
-            tr("Downloading…").to_string()
+            tr("Saving…").to_string()
         } else {
-            tf("Downloading {name}", &[("name", &title)])
+            tf("Saving {name}", &[("name", &title)])
         };
         ctx.toast(Some(Icon::Download), &msg);
         ctx.request_repaint();
@@ -300,17 +300,17 @@ impl Desk {
                 self.save();
                 let msg = if summary.failed > 0 {
                     tf(
-                        "Downloaded {saved} of {total} tracks",
+                        "Saved {saved} of {total} tracks",
                         &[
                             ("saved", &summary.saved.to_string()),
                             ("total", &(summary.saved + summary.failed).to_string()),
                         ],
                     )
                 } else if summary.saved == 1 && !summary.last.is_empty() {
-                    tf("Downloaded {name}", &[("name", &summary.last)])
+                    tf("Saved {name}", &[("name", &summary.last)])
                 } else {
                     tf(
-                        "Downloaded {count} tracks",
+                        "Saved {count} tracks",
                         &[("count", &summary.saved.to_string())],
                     )
                 };
@@ -322,7 +322,7 @@ impl Desk {
                 ctx.toast(Some(icon), &msg);
             }
             worker::ExportOutcome::Cancelled => {
-                ctx.toast(Some(Icon::Info), tr("Download canceled"));
+                ctx.toast(Some(Icon::Info), tr("Save canceled"));
             }
             worker::ExportOutcome::Failed(message) => {
                 ctx.toast(Some(Icon::Warning), &message);
@@ -530,7 +530,7 @@ impl Desk {
         });
         self.jobs
             .download_playlist(uri, Some(snapshot), cancel, self.extra.download_quality);
-        let msg = tf("Downloading {name}", &[("name", &title)]);
+        let msg = tf("Saving {name}", &[("name", &title)]);
         ctx.toast(Some(Icon::Download), &msg);
         ctx.request_repaint();
     }
@@ -573,9 +573,9 @@ impl Desk {
         self.jobs
             .download_playlist(uri, snapshot, cancel, self.extra.download_quality);
         let msg = if title.is_empty() {
-            tr("Downloading…").to_string()
+            tr("Saving…").to_string()
         } else {
-            tf("Downloading {name}", &[("name", &title)])
+            tf("Saving {name}", &[("name", &title)])
         };
         ctx.toast(Some(Icon::Download), &msg);
         ctx.request_repaint();
@@ -601,9 +601,9 @@ impl Desk {
         let cache = AudioCache::default_dir();
         let uri = canonical_uri(uri);
         match self.downloads.remove_and_save(&uri, &cache, &OfflineManifest::default_path()) {
-            Ok(true) => { ctx.toast(Some(Icon::Trash), tr("Download removed")); }
+            Ok(true) => { ctx.toast(Some(Icon::Trash), tr("Saved copy removed")); }
             Ok(false) => return,
-            Err(_) => { ctx.toast(Some(Icon::Warning), tr("Couldn't save the download.")); }
+            Err(_) => { ctx.toast(Some(Icon::Warning), tr("Couldn't save offline copy.")); }
         }
         ctx.request_repaint();
     }
@@ -654,18 +654,18 @@ impl Desk {
                 match next.save_default() {
                     Ok(()) => {
                         self.downloads = next;
-                        let msg = tf("Downloaded {name}", &[("name", &name)]);
+                        let msg = tf("Saved {name}", &[("name", &name)]);
                         ctx.toast(Some(Icon::Check), &msg);
                     }
                     Err(_) => {
                         let cache = AudioCache::default_dir();
                         OfflineManifest::cleanup_unsaved(&OfflineManifest::default_path(), &cache);
-                        ctx.toast(Some(Icon::Warning), tr("Couldn't save the download."));
+                        ctx.toast(Some(Icon::Warning), tr("Couldn't save offline copy."));
                     }
                 }
             }
             DownloadOutcome::Cancelled => {
-                ctx.toast(Some(Icon::Info), tr("Download canceled"));
+                ctx.toast(Some(Icon::Info), tr("Save canceled"));
             }
             DownloadOutcome::Failed(message) => {
                 ctx.toast(Some(Icon::Warning), &message);
@@ -702,7 +702,7 @@ impl Desk {
         };
         let bar = ui.ctx.animate(Id::new("library-download-bar"), target, Tuning::SMOOTH).clamp(0., 1.);
         ui.ctx.request_repaint_after(Duration::from_millis(33));
-        let title = tr("Downloading");
+        let title = tr("Saving");
         let count = if total > 0 {
             tf("{done} of {total}", &[("done", &done.to_string()), ("total", &total.to_string())])
         } else {

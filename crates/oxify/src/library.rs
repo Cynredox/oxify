@@ -1063,7 +1063,7 @@ impl Desk {
         let cancel = rect(x - cancel_w, a.top() + 6., cancel_w, 32.);
         let clear = icon(ui, "select-cancel", cancel, Icon::Close, tr("Cancel"), false);
         x -= cancel_w + 8.;
-        let dl = tr("Download");
+        let dl = tr("Save offline");
         let dl_w = (ui.ctx.measure(dl, 13.5, Weight::Semibold).x + 44.).max(94.);
         let dl_rect = rect(x - dl_w, a.top() + 6., dl_w, 32.);
         let old = ui.enabled;
@@ -1071,7 +1071,7 @@ impl Desk {
         let download = pill(ui, "select-download", dl_rect, dl, Some(Icon::Download), false);
         ui.enabled = old;
         x -= dl_w + 8.;
-        let to_label = tr("Download to…");
+        let to_label = tr("Save copy to folder…");
         let to_w = (ui.ctx.measure(to_label, 13.5, Weight::Semibold).x + 44.).max(112.);
         let mut to_folder = false;
         if x - to_w > a.left() + 90. {
@@ -1596,15 +1596,15 @@ impl Desk {
             }
         }
         if lists == 0 && songs == 0 {
-            state(ui, Icon::Download, tr("No downloaded music yet"), tr("Download tracks, playlists or albums to listen offline"), None);
+            state(ui, Icon::Download, tr("No saved offline music yet"), tr("Save tracks, playlists, or albums to listen offline"), None);
             return;
         }
         let a = row(ui, 72.);
         let gap = 10.;
         let w = ((a.width() - gap) * 0.5).max(100.);
         for (n, (count, label, icon)) in [
-            (songs, tr("Downloaded songs"), Icon::Download),
-            (lists, tr("Downloaded playlists"), Icon::MusicQueue),
+            (songs, tr("Saved songs"), Icon::Download),
+            (lists, tr("Saved playlists"), Icon::MusicQueue),
         ]
         .into_iter()
         .enumerate()
@@ -1636,7 +1636,7 @@ impl Desk {
                 let count = i18n::tn("{count} song", "{count} songs", p.tracks.len() as u64);
                 text(ui, sub(b, 60., 29., b.width() - 120., 18.), &format!("{kind} · {count}"), 12.5, Weight::Regular, MUTED);
                 let remove = sub(b, b.width() - 42., (b.height() - 34.) * 0.5, 34., 34.);
-                if icon(ui, ("dl-remove-list", n, &p.uri), remove, Icon::Trash, tr("Remove download"), false) {
+                if icon(ui, ("dl-remove-list", n, &p.uri), remove, Icon::Trash, tr("Remove saved copy"), false) {
                     self.remove_download(ui.ctx, &p.uri);
                 } else if r.clicked() {
                     if let Some(route) = Route::link(&p.uri) {
@@ -1889,7 +1889,7 @@ impl Desk {
         self.transpose_settings(ui);
         self.tempo_settings(ui);
         if !searching { group(ui, tr("Downloads")); }
-        if let Some(b) = self.setting(ui, tr("Download quality")) {
+        if let Some(b) = self.setting(ui, tr("Offline save quality")) {
             let mut quality = self.extra.download_quality.index();
             let picked = ui.in_rect("download-quality", b, |ui| {
                 ComboBox::new(&mut quality, &labels)
@@ -2019,7 +2019,7 @@ impl Desk {
                 }
             }
         }
-        if let Some(a) = self.setting(ui, tr("Download folder")) {
+        if let Some(a) = self.setting(ui, tr("Save location")) {
             if pill(ui, "download-folder", a, tr("Change…"), Some(Icon::Folder), false) {
                 self.pick_download_folder(ui.ctx, None);
             }
@@ -2036,11 +2036,11 @@ impl Desk {
                     tr("Canceling…").to_string()
                 } else if total > 0 {
                     tf(
-                        "Downloading {done} of {total}",
+                        "Saving {done} of {total}",
                         &[("done", &done.to_string()), ("total", &total.to_string())],
                     )
                 } else {
-                    tr("Downloading…").to_string()
+                    tr("Saving…").to_string()
                 };
                 let a = row(ui, 32.);
                 text(ui, sub(a, 0., 0., a.width() - 92., 32.), &label, 13., Weight::Medium, WHITE);
@@ -2474,7 +2474,6 @@ impl Desk {
                 let w_layout = ui.layout_text(warn, &TextStyle::new(13.).weight(Weight::Medium).wrap(tw));
                 ui.painter().text(vec2(tx, u.center().y - w_layout.size.y * 0.5), &w_layout, WHITE);
             }
-            note(ui, tr("PlayPlay resources by SpotiRip-Lossless, CC BY-NC-SA 4.0."));
             let u = row(ui, 42.);
             text(ui, sub(u, 0., 0., u.width() - 200., 42.), &debug_info::build(), 14., Weight::Medium, MUTED);
             if pill(ui, "copy-debug-info", sub(u, u.width() - 176., 2., 176., 38.), tr("Copy debug info"), Some(Icon::Copy), false) {

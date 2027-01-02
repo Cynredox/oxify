@@ -916,11 +916,11 @@ impl Desk {
                 list.push(Entry { action: artist.map(Do::Radio), ..Entry::new(Icon::Broadcast, tr("Go to artist radio"), Do::Shuffle) });
                 list.push(Entry { submenu: songs.map(SubKind::Pick), ..Entry::submenu(Icon::ListPlus, tr("Add to playlist"), SubKind::Sleep) }.divider());
                 list.push(if self.download.as_ref().is_some_and(|d| canonical_uri(&d.uri) == canonical_uri(u)) {
-                    Entry::new(Icon::Close, tr("Cancel download"), Do::DownloadCancel(u.clone()))
+                    Entry::new(Icon::Close, tr("Cancel saving"), Do::DownloadCancel(u.clone()))
                 } else if self.is_downloaded(u) {
-                    Entry::new(Icon::Trash, tr("Remove download"), Do::DownloadRemove(u.clone()))
+                    Entry::new(Icon::Trash, tr("Remove saved copy"), Do::DownloadRemove(u.clone()))
                 } else {
-                    Entry::new(Icon::DownloadCircle, tr("Download"), Do::Download(u.clone()))
+                    Entry::new(Icon::DownloadCircle, tr("Save offline"), Do::Download(u.clone()))
                 });
                 let share = if ctx.input.modifiers.shift { Entry::new(Icon::Link, tr("Copy link"), Do::Copy(u.clone())) } else { Entry::submenu(Icon::Share, tr("Share"), SubKind::Share(u.clone())) };
                 list.push(share.divider())
@@ -975,14 +975,14 @@ impl Desk {
                     {
                         list.push(Entry::new(
                             Icon::Close,
-                            tr("Cancel download"),
+                            tr("Cancel saving"),
                             Do::DownloadCancel(track.uri.clone()),
                         ));
                     } else if self.downloads.has_track(&track.uri) {
                         list.push(
                             Entry::new(
                                 Icon::Trash,
-                                tr("Remove download"),
+                                tr("Remove saved copy"),
                                 Do::DownloadRemove(track.uri.clone()),
                             )
                             .danger(),
@@ -990,13 +990,13 @@ impl Desk {
                     } else {
                         list.push(Entry::new(
                             Icon::DownloadCircle,
-                            tr("Download"),
+                            tr("Save offline"),
                             Do::DownloadTrack(Box::new(track.clone())),
                         ));
                     }
                     list.push(Entry::new(
                         Icon::FolderDown,
-                        tr("Download to…"),
+                        tr("Save copy to folder…"),
                         Do::Export {
                             tracks: vec![track.clone()],
                             source: String::new(),
@@ -1304,19 +1304,19 @@ impl Desk {
                     {
                         list.push(Entry::new(
                             Icon::Close,
-                            tr("Cancel download"),
+                            tr("Cancel saving"),
                             Do::DownloadCancel(u.clone()),
                         ));
                     } else if self.is_downloaded(&u) {
                         list.push(Entry::new(
                             Icon::Trash,
-                            tr("Remove download"),
+                            tr("Remove saved copy"),
                             Do::DownloadRemove(u.clone()),
                         ));
                     } else {
                         list.push(Entry::new(
                             Icon::DownloadCircle,
-                            tr("Download for offline listening"),
+                            tr("Save for offline listening"),
                             Do::Download(u.clone()),
                         ));
                     }
@@ -1331,13 +1331,13 @@ impl Desk {
                         if !exported.is_empty() {
                             list.push(Entry::new(
                                 Icon::Trash,
-                                tr("Remove download"),
+                                tr("Remove saved copies"),
                                 Do::ExportRemove(exported),
                             ));
                         }
                         list.push(Entry::new(
                             Icon::Download,
-                            tr("Download all tracks"),
+                            tr("Save all tracks as files"),
                             Do::Export {
                                 tracks: tracks.clone(),
                                 source: u.clone(),
@@ -1346,7 +1346,7 @@ impl Desk {
                         ));
                         list.push(Entry::new(
                             Icon::FolderDown,
-                            tr("Download all to…"),
+                            tr("Save all tracks to folder…"),
                             Do::Export {
                                 tracks: tracks.clone(),
                                 source: u.clone(),
@@ -1987,7 +1987,7 @@ impl Desk {
                             ),
                             _ => (
                                 tr("Clear audio cache?"),
-                                tr("Downloaded audio will be fetched again as needed. Local files are kept.")
+                                tr("Saved offline audio will be fetched again as needed. Local files are kept.")
                                     .into(),
                                 tr("Clear"),
                             ),

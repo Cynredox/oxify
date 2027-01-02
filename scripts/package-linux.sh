@@ -59,11 +59,6 @@ Copyright (c) 2026 Oxify contributors
 
 MIT License (full text in /usr/share/doc/oxify/LICENSE)
 
-Third-party notices:
-The compiled binary embeds PlayPlay clean-room resources derived from
-SpotiRip-Lossless (https://github.com/mcbabel/SpotiRip-Lossless), licensed
-CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/).
-See PLAYPLAY_NOTICE.md.
 EOF
 
 # Debian / Ubuntu

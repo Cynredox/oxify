@@ -1,8 +1,7 @@
-//! Clean-room P-code runtime for PlayPlay license key derivation and cipher setup.
+//! P-code runtime for PlayPlay license key derivation and cipher setup.
 //!
-//! Resource format and cleanup routine ported from SpotiRip-Lossless
-//! `internal/spotifyclean/native` (CC BY-NC-SA 4.0). Only used opcodes of the
-//! nested bytecode VM are implemented in `nested.rs`.
+//! Implements the resource format and cleanup routine used by the nested
+//! bytecode VM (`nested.rs`).
 
 use flate2::read::GzDecoder;
 use std::io::Read;

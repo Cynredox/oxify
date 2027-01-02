@@ -786,7 +786,7 @@ impl Desk {
         // It would go on with the old login and the old proxy, and nobody would save its result.
         if let Some(download) = self.download.take() {
             download.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            ctx.toast(Some(Icon::Info), tr("Download canceled"))
+            ctx.toast(Some(Icon::Info), tr("Save canceled"))
         }
         if let Some(p) = self.presence.take() {
             p.clear()

@@ -772,20 +772,20 @@ impl DownloadButton {
     /// Screen reader label and hover hint.
     pub fn labels(self) -> (String, String) {
         match self {
-            Self::Idle => (tr("Download").to_string(), tr("Download").to_string()),
+            Self::Idle => (tr("Save offline").to_string(), tr("Save offline").to_string()),
             Self::Active { canceling: true, .. } => (tr("Canceling…").to_string(), tr("Canceling…").to_string()),
             Self::Active { done, total, canceling: false } => {
                 let status = if total > 0 {
                     tf(
-                        "Downloading {done} of {total}",
+                        "Saving {done} of {total}",
                         &[("done", &done.to_string()), ("total", &total.to_string())],
                     )
                 } else {
-                    tr("Downloading…").to_string()
+                    tr("Saving…").to_string()
                 };
-                (status, tr("Cancel download").to_string())
+                (status, tr("Cancel saving").to_string())
             }
-            Self::Done => (tr("Downloaded").to_string(), tr("Remove download").to_string()),
+            Self::Done => (tr("Saved offline").to_string(), tr("Remove saved copy").to_string()),
         }
     }
 }

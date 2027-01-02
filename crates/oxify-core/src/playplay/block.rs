@@ -1,4 +1,4 @@
-//! Whitebox block transform (port of SpotiRip-Lossless block.go, derived from Spotify 1.3.8.620).
+//! Whitebox block transform used by the PlayPlay cipher.
 #![allow(non_snake_case, unused_assignments)]
 
 use super::tables::table;
