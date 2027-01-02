@@ -501,6 +501,7 @@ enum Do {
     DownloadTrack(Box<Track>),
     DownloadCancel(String),
     DownloadRemove(String),
+    StemCacheRemove(String),
     ExportRemove(Vec<Track>),
     Export {
         tracks: Vec<Track>,
@@ -1004,6 +1005,19 @@ impl Desk {
                             pick: true,
                         },
                     ));
+                }
+                if oxify_core::stem_infer::has_any_cached_stems_for_uri(
+                    &oxify_core::stem_model::default_data_dir(),
+                    &track.uri,
+                ) {
+                    list.push(
+                        Entry::new(
+                            Icon::Trash,
+                            "Delete stems",
+                            Do::StemCacheRemove(track.uri.clone()),
+                        )
+                        .danger(),
+                    );
                 }
                 let sleep =
                     Entry::submenu(Icon::Sleep, tr("Sleep timer"), SubKind::Sleep).divider();
@@ -2531,6 +2545,13 @@ impl Desk {
                 Do::DownloadTrack(track) => self.start_track_download(ctx, &track),
                 Do::DownloadCancel(u) => self.cancel_download(ctx, &u),
                 Do::DownloadRemove(u) => self.remove_download(ctx, &u),
+                Do::StemCacheRemove(u) => {
+                    let data_dir = oxify_core::stem_model::default_data_dir();
+                    let _ = oxify_core::stem_infer::delete_cached_stems_for_uri(&data_dir, &u);
+                    if self.v.stem_sep_requested.as_ref().is_some_and(|(uri, _)| uri == &u) {
+                        self.v.stem_sep_requested = None;
+                    }
+                }
                 Do::ExportRemove(tracks) => self.remove_exported_tracks(ctx, &tracks),
                 Do::Export {
                     tracks,

@@ -77,7 +77,7 @@ fn route_key(route: &Route) -> Option<String> {
         Route::Recents(offset) => Some(format!("recents:{offset}")),
         Route::Profile => Some("profile".into()),
         Route::Lyrics(uri) => Some(format!("lyrics:{}", oxify_core::downloads::canonical_uri(uri))),
-        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Cards(_) => None,
+        Route::Records(_) | Route::Author(_) | Route::Section(_) | Route::Shelf(..) | Route::Genre(_) | Route::Search(_) | Route::Files | Route::Downloads | Route::Stems | Route::Listening | Route::Settings | Route::Themes | Route::Theme(_) | Route::Cards(_) => None,
     }
 }
 

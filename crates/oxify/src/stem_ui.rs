@@ -396,7 +396,12 @@ impl Desk {
             .as_ref()
             .is_some_and(|t| sep.ready_uri.lock().unwrap().as_deref() == Some(t.uri.as_str()));
         let model_installed = stem_model::is_installed(&data_dir, model_kind);
-        if model_installed && !sep_active && !sep_ready {
+        let has_cache = self
+            .audio
+            .now_playing
+            .as_ref()
+            .is_some_and(|t| oxify_core::stem_infer::has_cached_stems(&data_dir, model_kind, &t.uri));
+        if (model_installed || has_cache) && !sep_active && !sep_ready {
             if let Some(t) = self.audio.now_playing.as_ref() {
                 let key = (t.uri.clone(), self.extra.stem_model);
                 if self.v.stem_sep_requested.as_ref() != Some(&key) {

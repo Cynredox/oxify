@@ -5,7 +5,9 @@ use ndarray::{Array2, Array3};
 use oxify_audio::stem::{SeparatedStems, StemShared};
 use rustfft::num_complex::Complex32;
 use rustfft::FftPlanner;
-use std::path::Path;
+use serde::{Deserialize, Serialize};
+use std::io::{Read as _, Write as _};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -39,6 +41,257 @@ impl SeparationStatus {
 pub fn separation_status() -> &'static SeparationStatus {
     static STATUS: OnceLock<SeparationStatus> = OnceLock::new();
     STATUS.get_or_init(SeparationStatus::new)
+}
+
+const STEM_CACHE_MAGIC: &[u8; 8] = b"OXSTEM01";
+
+/// Metadata for a track whose separated stems are cached on disk.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CachedStemMeta {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_ms: u64,
+    pub art_url: String,
+}
+
+/// On-disk index entry for a cached separated-stems file.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CachedStemEntry {
+    pub track_uri: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_ms: u64,
+    pub art_url: String,
+    pub model_idx: usize,
+    pub model_label: String,
+    pub sample_rate: u32,
+    pub frames: usize,
+    pub file_name: String,
+    pub size_bytes: u64,
+    pub created_ms: u64,
+}
+
+/// Separate folder in the local app data directory for extracted stems.
+pub fn stems_dir(base_data_dir: &Path) -> PathBuf {
+    base_data_dir.join("stems")
+}
+
+fn stem_cache_key(track_uri: &str, kind: StemModelKind) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in track_uri.as_bytes().iter().chain(b"\0").chain(kind.filename().as_bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}.oxstem")
+}
+
+fn cache_lock() -> &'static Mutex<()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn index_path(base_data_dir: &Path) -> PathBuf {
+    stems_dir(base_data_dir).join("index.json")
+}
+
+fn read_index_unlocked(base_data_dir: &Path) -> Vec<CachedStemEntry> {
+    let Ok(bytes) = std::fs::read(index_path(base_data_dir)) else {
+        return Vec::new();
+    };
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+fn write_index_unlocked(base_data_dir: &Path, entries: &[CachedStemEntry]) -> Result<(), String> {
+    let dir = stems_dir(base_data_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(entries).map_err(|e| e.to_string())?;
+    let tmp = dir.join("index.json.tmp");
+    std::fs::write(&tmp, &json).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, index_path(base_data_dir)).map_err(|e| e.to_string())
+}
+
+/// Lists all cached stem entries whose `.oxstem` file exists on disk, newest first.
+pub fn list_cached_stems(base_data_dir: &Path) -> Vec<CachedStemEntry> {
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let dir = stems_dir(base_data_dir);
+    let mut entries = read_index_unlocked(base_data_dir);
+    entries.retain(|e| dir.join(&e.file_name).is_file());
+    entries.sort_by(|a, b| b.created_ms.cmp(&a.created_ms));
+    entries
+}
+
+/// Returns `(cached_count, total_bytes)` for the stems cache folder.
+pub fn cache_stats(base_data_dir: &Path) -> (usize, u64) {
+    let entries = list_cached_stems(base_data_dir);
+    let total = entries.iter().map(|e| e.size_bytes).sum();
+    (entries.len(), total)
+}
+
+/// Returns true if separated stems for `(track_uri, kind)` exist on disk.
+pub fn has_cached_stems(base_data_dir: &Path, kind: StemModelKind, track_uri: &str) -> bool {
+    let file_name = stem_cache_key(track_uri, kind);
+    stems_dir(base_data_dir).join(file_name).is_file()
+}
+
+/// Loads cached separated stems from disk into `SeparatedStems` if present.
+pub fn load_cached_stems(
+    base_data_dir: &Path,
+    kind: StemModelKind,
+    track_uri: &str,
+) -> Option<SeparatedStems> {
+    let path = stems_dir(base_data_dir).join(stem_cache_key(track_uri, kind));
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut header = [0u8; 20];
+    f.read_exact(&mut header).ok()?;
+    if &header[0..8] != STEM_CACHE_MAGIC {
+        return None;
+    }
+    let sample_rate = u32::from_le_bytes(header[8..12].try_into().ok()?);
+    let frames = u64::from_le_bytes(header[12..20].try_into().ok()?) as usize;
+    let floats_per_stem = frames.checked_mul(2)?;
+    let bytes_per_stem = floats_per_stem.checked_mul(4)?;
+    let mut stems: [Vec<f32>; 4] = Default::default();
+    let mut buf = Vec::with_capacity(bytes_per_stem);
+    for stem in &mut stems {
+        buf.resize(bytes_per_stem, 0);
+        f.read_exact(&mut buf).ok()?;
+        let mut out = Vec::with_capacity(floats_per_stem);
+        for chunk in buf.chunks_exact(4) {
+            out.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
+        *stem = out;
+    }
+    Some(SeparatedStems {
+        track_uri: track_uri.to_string(),
+        sample_rate,
+        stems,
+    })
+}
+
+/// Saves separated stems to `stems_dir` and updates `index.json`.
+pub fn save_cached_stems(
+    base_data_dir: &Path,
+    kind: StemModelKind,
+    meta: &CachedStemMeta,
+    stems: &SeparatedStems,
+) -> Result<(), String> {
+    let dir = stems_dir(base_data_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file_name = stem_cache_key(&stems.track_uri, kind);
+    let path = dir.join(&file_name);
+    let tmp = dir.join(format!("{file_name}.tmp"));
+
+    let frames = stems.stems[0].len() / 2;
+    {
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(STEM_CACHE_MAGIC).map_err(|e| e.to_string())?;
+        f.write_all(&stems.sample_rate.to_le_bytes()).map_err(|e| e.to_string())?;
+        f.write_all(&(frames as u64).to_le_bytes()).map_err(|e| e.to_string())?;
+        let mut raw = Vec::with_capacity(frames * 8);
+        for stem in &stems.stems {
+            raw.clear();
+            for &s in stem.iter().take(frames * 2) {
+                raw.extend_from_slice(&s.to_le_bytes());
+            }
+            f.write_all(&raw).map_err(|e| e.to_string())?;
+        }
+        f.flush().map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    let size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let created_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut entries = read_index_unlocked(base_data_dir);
+    entries.retain(|e| e.file_name != file_name);
+    entries.push(CachedStemEntry {
+        track_uri: stems.track_uri.clone(),
+        title: meta.title.clone(),
+        artist: meta.artist.clone(),
+        album: meta.album.clone(),
+        duration_ms: meta.duration_ms,
+        art_url: meta.art_url.clone(),
+        model_idx: kind.index(),
+        model_label: kind.label().to_string(),
+        sample_rate: stems.sample_rate,
+        frames,
+        file_name,
+        size_bytes,
+        created_ms,
+    });
+    write_index_unlocked(base_data_dir, &entries)
+}
+
+/// Returns true if any cached stems exist on disk for `track_uri`.
+pub fn has_any_cached_stems_for_uri(base_data_dir: &Path, track_uri: &str) -> bool {
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let dir = stems_dir(base_data_dir);
+    read_index_unlocked(base_data_dir)
+        .into_iter()
+        .any(|e| e.track_uri == track_uri && dir.join(&e.file_name).is_file())
+}
+
+/// Deletes all cached stem files on disk for `track_uri` and clears active stems if matching.
+pub fn delete_cached_stems_for_uri(base_data_dir: &Path, track_uri: &str) -> Result<(), String> {
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let dir = stems_dir(base_data_dir);
+    let mut entries = read_index_unlocked(base_data_dir);
+    for e in entries.iter().filter(|e| e.track_uri == track_uri) {
+        let path = dir.join(&e.file_name);
+        if path.exists() {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+    entries.retain(|e| e.track_uri != track_uri);
+    write_index_unlocked(base_data_dir, &entries)?;
+    if let Some(sep) = StemShared::global().separated() {
+        if sep.track_uri == track_uri {
+            StemShared::global().set_separated(None);
+            *separation_status().ready_uri.lock().unwrap() = None;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes a single cached stem entry by `file_name`.
+pub fn delete_cached_stem(base_data_dir: &Path, file_name: &str) -> Result<(), String> {
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let path = stems_dir(base_data_dir).join(file_name);
+    if path.exists() {
+        std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    let mut entries = read_index_unlocked(base_data_dir);
+    let deleted_uris: Vec<String> = entries
+        .iter()
+        .filter(|e| e.file_name == file_name)
+        .map(|e| e.track_uri.clone())
+        .collect();
+    entries.retain(|e| e.file_name != file_name);
+    write_index_unlocked(base_data_dir, &entries)?;
+    if let Some(sep) = StemShared::global().separated() {
+        if deleted_uris.iter().any(|u| u == &sep.track_uri) {
+            StemShared::global().set_separated(None);
+            *separation_status().ready_uri.lock().unwrap() = None;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes all cached stems from the local `stems` folder and clears active separated stems.
+pub fn delete_all_cached_stems(base_data_dir: &Path) -> Result<(), String> {
+    let _g = cache_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let dir = stems_dir(base_data_dir);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    StemShared::global().set_separated(None);
+    *separation_status().ready_uri.lock().unwrap() = None;
+    Ok(())
 }
 
 /// Computes Hann-windowed STFT `[4, 2048, frames]` (L_re, L_im, R_re, R_im) for a stereo chunk.
@@ -318,4 +571,58 @@ pub fn separate_pcm(
     }
     status.active.store(false, Ordering::Relaxed);
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stem_cache_roundtrip_and_delete() {
+        let dir = std::env::temp_dir().join(format!("oxify_stem_cache_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let stems = SeparatedStems {
+            track_uri: "spotify:track:test123".to_string(),
+            sample_rate: 44_100,
+            stems: [
+                vec![0.1, -0.1, 0.2, -0.2],
+                vec![0.3, -0.3, 0.4, -0.4],
+                vec![0.5, -0.5, 0.6, -0.6],
+                vec![0.7, -0.7, 0.8, -0.8],
+            ],
+        };
+        let meta = CachedStemMeta {
+            title: "Test Track".to_string(),
+            artist: "Test Artist".to_string(),
+            album: "Test Album".to_string(),
+            duration_ms: 1000,
+            art_url: String::new(),
+        };
+
+        save_cached_stems(&dir, StemModelKind::HtDemucs, &meta, &stems).unwrap();
+        assert!(has_cached_stems(&dir, StemModelKind::HtDemucs, "spotify:track:test123"));
+        assert!(has_any_cached_stems_for_uri(&dir, "spotify:track:test123"));
+        let loaded = load_cached_stems(&dir, StemModelKind::HtDemucs, "spotify:track:test123").unwrap();
+        assert_eq!(loaded.sample_rate, 44_100);
+        assert_eq!(loaded.stems, stems.stems);
+
+        let entries = list_cached_stems(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Test Track");
+
+        let (count, bytes) = cache_stats(&dir);
+        assert_eq!(count, 1);
+        assert!(bytes > 20);
+
+        delete_cached_stems_for_uri(&dir, "spotify:track:test123").unwrap();
+        assert!(!has_any_cached_stems_for_uri(&dir, "spotify:track:test123"));
+        assert_eq!(list_cached_stems(&dir).len(), 0);
+
+        save_cached_stems(&dir, StemModelKind::HtDemucs, &meta, &stems).unwrap();
+        delete_all_cached_stems(&dir).unwrap();
+        assert!(!has_cached_stems(&dir, StemModelKind::HtDemucs, "spotify:track:test123"));
+        assert_eq!(list_cached_stems(&dir).len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

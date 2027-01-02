@@ -322,6 +322,7 @@ impl Desk {
             (Route::Theme(id), _) => self.theme_page(ui, id),
             (Route::Listening, _) => self.listening_page(ui),
             (Route::Downloads, _) => self.downloads_page(ui),
+            (Route::Stems, _) => self.stems_page(ui),
             (Route::Home(id), _) => self.home(ui, route, id, p),
             (_, None) => self.pending(ui, route),
             (Route::Recents(from), Some(Page::Recent(r))) => self.recents(ui, *from, r),

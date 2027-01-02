@@ -299,7 +299,7 @@ impl Desk {
             self.history_buttons(ui, sub(a, 12., 16., 72., 32.));
             let field = (w * 0.36).clamp(220., 474.).round();
             // In the middle, unless that leaves no room for the names on its other side.
-            let names = [0, 1, 2].map(|n| n as f32 * (PLACE + APART) + Self::named_place(ui, n)).into_iter().fold(0., f32::max);
+            let names = [0, 1, 2].map(|n| n as f32 * (PLACE + APART) + Self::named_place(ui, PLACES[n].1)).into_iter().fold(0., f32::max);
             let x = ((w - field - 56.) * 0.5).min(w - 92. - names - 8. - field - 56.).max(96.).round();
             let b = sub(a, x, 8., 48., 48.);
             let (r, h) = hit(ui, "Home", b, tr("Home"));
@@ -321,9 +321,9 @@ impl Desk {
             self.top_places(ui, sub(a, x, 8., (w - 92. - x).max(PLACE), PLACE))
         })
     }
-    /// Width of the button at `n` with its name.
-    fn named_place(ui: &mut Ui, n: usize) -> f32 {
-        LEAD + ui.ctx.measure(tr(PLACES[n].1), 15., Weight::Semibold).x.ceil() + 19.
+    /// Width of the button with `label`.
+    fn named_place(ui: &mut Ui, label: &str) -> f32 {
+        LEAD + ui.ctx.measure(tr(label), 15., Weight::Semibold).x.ceil() + 19.
     }
     /// The places next to the search. The name of the one that is pointed at slides out over those
     /// behind it. They stay where they are, and the pointer still finds them below the name.
@@ -331,7 +331,16 @@ impl Desk {
         // Fades over most of the way, so that nothing is left to vanish at its end.
         let veil = |t: f32| smoothstep(0., 0.8, t);
         let mut chosen = None;
-        let mut all: Vec<_> = PLACES
+        let mut places: Vec<(Icon, &str, Route)> = PLACES.into_iter().collect();
+        if !self.extra.hide_stems_nav {
+            let idx = match self.extra.stems_nav_place {
+                1 => 0,
+                2 => places.len(),
+                _ => 3.min(places.len()),
+            };
+            places.insert(idx, (Icon::Stem, "Stems", Route::Stems));
+        }
+        let mut all: Vec<_> = places
             .into_iter()
             .enumerate()
             .map(|(n, (i, name, route))| {
@@ -347,7 +356,7 @@ impl Desk {
                 if r.clicked() {
                     chosen = Some(route)
                 }
-                let whole = Self::named_place(ui, n).min(a.right() - b.left());
+                let whole = Self::named_place(ui, name).min(a.right() - b.left());
                 let color = if on { accent_color() } else { css::active().icon_color.unwrap_or_else(muted_color).lerp(text_color(), h) };
                 (out, t, i, tr(name), b, gel, color, whole)
             })
