@@ -154,4 +154,6 @@ Contributions, bug reports, and feature ideas are welcome — see [CONTRIBUTING.
 
 ## License
 
-Oxify is distributed under the [MIT License](LICENSE).
+Oxify is distributed under the [MIT License](LICENSE), except for the Oxify Stem feature.
+
+The Oxify Stem feature (its DSP/mixer, separation/model pipeline, and Stem UI code listed in [`LICENSE-STEM`](LICENSE-STEM)) is covered by [`LICENSE-STEM`](LICENSE-STEM). Forks and modifications are allowed, but the required attribution/license notices must be preserved and the Stem code/UI must not be rebranded as original work.

@@ -71,6 +71,7 @@ cargo build --release --locked -p oxify
 - **Accessibility.** Everything that can be pressed has a name and works with the keyboard. `hit` and the
   widgets do both.
 - **Playback.** There is one audio engine, `oxify_player::Player`. No second one, no `ffmpeg`.
+- **Licensing (Oxify Stem).** Preserve `LICENSE-STEM` and the SPDX/copyright headers in `crates/oxify-audio/src/stem.rs`, `crates/oxify-core/src/stem_model.rs`, `crates/oxify-core/src/stem_infer.rs`, and `crates/oxify/src/stem_ui.rs`; never strip attribution or rebrand Oxify Stem as original work (`python scripts/check-stem-license.py` verifies this).
 - **Style.** Look at the code around and write like it. Do not run `cargo fmt`: the code is not formatted
   with it, and the change would be lost among thousands of lines. Comments say why, not what.
 

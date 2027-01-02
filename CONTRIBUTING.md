@@ -28,6 +28,10 @@ IDs out of issues and logs. New text in the app needs a translation in every
 file of `crates/oxify/src/i18n`. If your own language is missing, copy a pair
 of these files and add it in `i18n/mod.rs`.
 
+Keep licensing and attribution notices intact. The Oxify Stem feature is covered
+by [`LICENSE-STEM`](LICENSE-STEM); do not remove or alter `LICENSE-STEM` or the
+required SPDX/copyright headers in the Stem-scoped files listed there.
+
 On Linux, `scripts/ui-lab.sh walk` clicks through the interface on made-up data
 and saves pictures of it, and `scripts/ui-lab.sh run` opens it in a window.
 
