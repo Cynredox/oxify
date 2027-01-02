@@ -531,23 +531,36 @@ mod tests {
     }
 
     #[test]
-    fn bass_boost_acts_only_when_bass_is_left_on_its_own() {
+    fn bass_boost_lifts_more_when_bass_is_left_on_its_own() {
         let sr = 48_000.0f32;
         let sine = |level: f32, hz: f32, i: usize| level * (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin();
         for level in [0.1f32, 0.45] {
             // Two notes at once: distortion would show up at their difference and sum.
             let bass = |i| sine(level, 55.0, i) + sine(level, 110.0, i);
-            let (mut off, mut covered, mut alone) = (BassBoost::new(sr), BassBoost::new(sr), BassBoost::new(sr));
+            let (mut off, mut covered, mut alone, mut alone_full) = (
+                BassBoost::new(sr),
+                BassBoost::new(sr),
+                BassBoost::new(sr),
+                BassBoost::new(sr),
+            );
+            let mut covered_out = Vec::new();
             let mut out = Vec::new();
+            let mut full_out = Vec::new();
             for i in 0..96_000 {
                 assert_eq!(off.run(bass(i), 0.0, 0.0).0, bass(i));
-                let (with_others, _) = covered.run(bass(i), sine(level * 3.0, 1_000.0, i), 1.0);
+                let (with_others, covered_amt) = covered.run(bass(i), sine(level * 3.0, 1_000.0, i), 1.0);
                 if i > 48_000 {
-                    assert!((with_others - bass(i)).abs() < level * 0.05, "boosted under other stems");
+                    // Half of strength always applies; the rest waits until bass is on its own.
+                    assert!((covered_amt - 0.5).abs() < 0.05, "unexpected covered boost amount {covered_amt} at {level}");
                 }
+                covered_out.push(with_others);
                 out.push(alone.run(bass(i), 0.0, 0.6).0);
+                full_out.push(alone_full.run(bass(i), 0.0, 1.0).0);
             }
+            let covered_settled = &covered_out[48_000..];
             let settled = &out[48_000..];
+            let full_settled = &full_out[48_000..];
+            assert!(tone(full_settled, sr, 110.0) > tone(covered_settled, sr, 110.0), "alone not louder than covered at {level}");
             assert!(tone(settled, sr, 110.0) > level * 1.2, "not louder at {level}");
             for hz in [165.0, 220.0, 330.0] {
                 assert!(tone(settled, sr, hz) < level * 0.03, "adds {hz} Hz at {level}");
