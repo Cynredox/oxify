@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LicenseRef-Oxify-Stem-Attribution
+// Copyright (c) 2027 Dhia / Cynredox (Oxify).
+// Forks/modifications allowed; stripping this notice or rebranding as original work is prohibited (see LICENSE-STEM).
+
 //! 1:1 interactive 3D-raycasted Oxify Stem hardware replica with 4 LEDs/groove & 30 color combos.
 
 use super::*;
@@ -592,7 +596,8 @@ impl Desk {
 
         let bar_h = 42.;
         let bar = rect(content_x, card.bottom() - 22. - bar_h, content_w, bar_h);
-        let tip_r = rect(content_x, bar.top() - 14. - tip_h, content_w, tip_h);
+        let deck_row = rect(content_x, bar.top() - 10. - 28., content_w, 28.);
+        let tip_r = rect(content_x, deck_row.top() - 10. - tip_h, content_w, tip_h);
         let row = rect(content_x, tip_r.top() - 6. - 30., content_w, 30.);
         let vol_r = rect(content_x, row.top() - 12. - 34., content_w, 34.);
         let stage_bottom = vol_r.top() - 14.;
@@ -937,6 +942,105 @@ impl Desk {
             ui.opacity = was_opacity * 0.38;
         }
 
+        // DJ Deck fine-tuning row: continuous Speed, FX depth / Filter sweep, and Loop length
+        let gap = 12.;
+        let loop_len_w = 56.;
+        let half_w = (deck_row.width() - loop_len_w - gap * 2.) * 0.5;
+        let spd_lbl_w = 46.;
+        let spd_val_w = 42.;
+        let spd_slider_r = rect(
+            deck_row.left() + spd_lbl_w,
+            deck_row.top() + 3.,
+            (half_w - spd_lbl_w - spd_val_w - 8.).max(40.),
+            22.,
+        );
+        text(&mut ui, rect(deck_row.left(), deck_row.top() + 4., spd_lbl_w, 20.), "Speed", 11.5, Weight::Semibold, muted_color());
+        let mut speed = self.v.stem.speed;
+        let spd_slid = ui.in_rect("stem-speed-slider", spd_slider_r, |ui| {
+            ui.add(Slider::new(&mut speed, 0.5..=2.0).scale(0.55).width(spd_slider_r.width()).tint(accent).track_color(Color::white(0.18)))
+        });
+        ui.ctx.access_label(spd_slid.id, "Deck speed");
+        if spd_slid.changed() && sep_ready {
+            // Snap gently near 1.00x
+            self.v.stem.speed = if (speed - 1.0).abs() < 0.03 { 1.0 } else { (speed * 20.0).round() / 20.0 };
+        }
+        text(
+            &mut ui,
+            rect(spd_slider_r.right() + 6., deck_row.top() + 4., spd_val_w, 20.),
+            &format!("{:.2}x", self.v.stem.speed),
+            11.5,
+            Weight::Semibold,
+            muted_color(),
+        );
+
+        let fx_x = deck_row.left() + half_w + gap;
+        let fx_lbl_w = 24.;
+        let fx_val_w = 46.;
+        let fx_slider_r = rect(
+            fx_x + fx_lbl_w,
+            deck_row.top() + 3.,
+            (half_w - fx_lbl_w - fx_val_w - 8.).max(40.),
+            22.,
+        );
+        text(&mut ui, rect(fx_x, deck_row.top() + 4., fx_lbl_w, 20.), "FX", 11.5, Weight::Semibold, muted_color());
+        let mut fx_amt = self.v.stem.fx_amount;
+        let fx_slid = ui.in_rect("stem-fx-slider", fx_slider_r, |ui| {
+            ui.add(Slider::new(&mut fx_amt, 0.0..=1.0).scale(0.55).width(fx_slider_r.width()).tint(accent).track_color(Color::white(0.18)))
+        });
+        ui.ctx.access_label(fx_slid.id, "FX depth");
+        if fx_slid.changed() && sep_ready {
+            self.v.stem.fx_amount = if self.v.stem.fx == StemFx::Filter && (fx_amt - 0.5).abs() < 0.04 {
+                0.5
+            } else {
+                fx_amt
+            };
+        }
+        let fx_val_txt = match self.v.stem.fx {
+            StemFx::None => "Off".to_string(),
+            StemFx::Filter => {
+                if self.v.stem.fx_amount < 0.48 {
+                    format!("LP {:.0}%", (0.48 - self.v.stem.fx_amount) / 0.48 * 100.)
+                } else if self.v.stem.fx_amount > 0.52 {
+                    format!("HP {:.0}%", (self.v.stem.fx_amount - 0.52) / 0.48 * 100.)
+                } else {
+                    "Flat".to_string()
+                }
+            }
+            _ => format!("{:.0}%", self.v.stem.fx_amount * 100.),
+        };
+        text(
+            &mut ui,
+            rect(fx_slider_r.right() + 6., deck_row.top() + 4., fx_val_w, 20.),
+            &fx_val_txt,
+            11.5,
+            Weight::Semibold,
+            muted_color(),
+        );
+
+        let cur_loop_ms = if self.v.stem.loop_state.end_ms > self.v.stem.loop_state.start_ms {
+            self.v.stem.loop_state.end_ms - self.v.stem.loop_state.start_ms
+        } else {
+            4000
+        };
+        let loop_len_lbl = format!("{}s", (cur_loop_ms / 1000).max(1));
+        let loop_len_r = rect(deck_row.right() - loop_len_w, deck_row.top(), loop_len_w, 28.);
+        if pill(&mut ui, "stem-loop-len", loop_len_r, &loop_len_lbl, None, self.v.stem.loop_state.active) && sep_ready {
+            let next_ms = match cur_loop_ms {
+                0..=2500 => 4000,
+                2501..=5000 => 8000,
+                5001..=9000 => 1000,
+                _ => 2000,
+            };
+            let dur = self.audio.duration_ms.max(next_ms);
+            let start = if self.v.stem.loop_state.active {
+                self.v.stem.loop_state.start_ms.min(dur.saturating_sub(next_ms))
+            } else {
+                self.audio.position_ms.min(dur.saturating_sub(next_ms))
+            };
+            self.v.stem.loop_state.start_ms = start;
+            self.v.stem.loop_state.end_ms = (start + next_ms).min(dur.max(1000));
+        }
+
         let speed_lbl = format!("{:.2}x", self.v.stem.speed);
         if pill(&mut ui, "stem-speed", rect(bx, bar.top(), btn_w, 42.), &speed_lbl, None, (self.v.stem.speed - 1.0).abs() > 0.01) && sep_ready {
             self.v.stem.speed = if (self.v.stem.speed - 1.0).abs() < 0.05 {
@@ -961,10 +1065,11 @@ impl Desk {
             if self.v.stem.loop_state.active {
                 let dur = self.audio.duration_ms;
                 let pos = self.audio.position_ms;
-                if dur > 4000 {
-                    let start = pos.min(dur - 4000);
+                let len = cur_loop_ms.clamp(1000, 16_000);
+                if dur > len {
+                    let start = pos.min(dur - len);
                     self.v.stem.loop_state.start_ms = start;
-                    self.v.stem.loop_state.end_ms = start + 4000;
+                    self.v.stem.loop_state.end_ms = start + len;
                 } else {
                     self.v.stem.loop_state.start_ms = 0;
                     self.v.stem.loop_state.end_ms = dur.max(1000);

@@ -2606,11 +2606,12 @@ impl Engine {
                 self.eq.set(enabled, &gains);
             }
             PlayerCommand::SetStem(state) => {
+                let has_sep = stem::StemShared::global().separated().is_some();
                 stem::StemShared::global().set(&state);
                 if let Some(player) = self.player.as_ref() {
                     player.set_pace(state.speed.clamp(0.5, 2.0));
                 }
-                if state.loop_state.active && state.loop_state.end_ms > state.loop_state.start_ms {
+                if !has_sep && state.loop_state.active && state.loop_state.end_ms > state.loop_state.start_ms {
                     self.state.ab_repeat = AbRepeat::Active {
                         start_ms: state.loop_state.start_ms,
                         end_ms: state.loop_state.end_ms,

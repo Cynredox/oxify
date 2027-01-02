@@ -1,0 +1,33 @@
+Oxify Stem — Attribution & Anti-Rebranding License
+
+Copyright (c) 2027 Dhia / Cynredox (Oxify).
+
+SCOPE
+This license governs the Oxify Stem feature, including its real-time DJ deck DSP,
+4-stem mixer, BassBoost, DJ FX rack, neural stem separation pipeline, model
+management, and 3D-raycasted Stem hardware UI, located in:
+  - crates/oxify-audio/src/stem.rs
+  - crates/oxify-core/src/stem_model.rs
+  - crates/oxify-core/src/stem_infer.rs
+  - crates/oxify/src/stem_ui.rs
+
+PERMISSIONS
+Permission is hereby granted to copy, fork, modify, and redistribute the Oxify
+Stem files, in source or binary form, subject to the following mandatory
+conditions:
+
+CONDITIONS
+1. Preserve Attribution & License Notices: You must retain this LICENSE-STEM
+   file, the above copyright notice, and all SPDX-License-Identifier and
+   copyright headers in every copy, fork, or substantial portion of the code.
+2. No Stripping or Rebranding as Original Work: You may not remove, obscure,
+   or replace Oxify / Dhia / Cynredox attribution, nor rebrand or misrepresent
+   the Oxify Stem code or UI as your own original creation.
+3. Mark Modifications: If you modify any Oxify Stem file, you must clearly
+   indicate in the file or accompanying documentation that changes were made,
+   while keeping the original copyright and license notice intact.
+
+DISCLAIMER
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.

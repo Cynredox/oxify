@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LicenseRef-Oxify-Stem-Attribution
+// Copyright (c) 2027 Dhia / Cynredox (Oxify).
+// Forks/modifications allowed; stripping this notice or rebranding as original work is prohibited (see LICENSE-STEM).
+
 //! Downloadable HTDemucs ONNX model management for Oxify Stem.
 
 use std::path::{Path, PathBuf};

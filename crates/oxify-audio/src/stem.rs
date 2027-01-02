@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: LicenseRef-Oxify-Stem-Attribution
+// Copyright (c) 2027 Dhia / Cynredox (Oxify).
+// Forks/modifications allowed; stripping this notice or rebranding as original work is prohibited (see LICENSE-STEM).
+
 //! Real-time 4-stem mixer, varispeed, reverse, loop, and FX state + DSP for Oxify Stem.
 
 use serde::{Deserialize, Serialize};
@@ -33,6 +37,8 @@ pub enum StemFx {
     None = 0,
     Filter = 1,
     Echo = 2,
+    Reverb = 3,
+    Flanger = 4,
 }
 
 impl StemFx {
@@ -40,6 +46,8 @@ impl StemFx {
         match v {
             1 => Self::Filter,
             2 => Self::Echo,
+            3 => Self::Reverb,
+            4 => Self::Flanger,
             _ => Self::None,
         }
     }
@@ -48,7 +56,9 @@ impl StemFx {
         match self {
             Self::None => Self::Filter,
             Self::Filter => Self::Echo,
-            Self::Echo => Self::None,
+            Self::Echo => Self::Reverb,
+            Self::Reverb => Self::Flanger,
+            Self::Flanger => Self::None,
         }
     }
 
@@ -57,6 +67,8 @@ impl StemFx {
             Self::None => "Off",
             Self::Filter => "Filter",
             Self::Echo => "Echo",
+            Self::Reverb => "Reverb",
+            Self::Flanger => "Flanger",
         }
     }
 }
@@ -99,7 +111,7 @@ impl Default for StemState {
             speed: 1.0,
             reverse: false,
             fx: StemFx::None,
-            fx_amount: 0.45,
+            fx_amount: 0.5,
             loop_state: StemLoop::default(),
         }
     }
@@ -157,6 +169,9 @@ pub struct StemShared {
     reverse: AtomicBool,
     fx: AtomicU8,
     fx_amount: AtomicU32,
+    loop_active: AtomicBool,
+    loop_start_ms: std::sync::atomic::AtomicU64,
+    loop_end_ms: std::sync::atomic::AtomicU64,
     position_frame: std::sync::atomic::AtomicU64,
     /// Strength of [`BassBoost`] as `f32` bits, 0 when off.
     bass_boost: AtomicU32,
@@ -176,7 +191,10 @@ impl StemShared {
             ],
             reverse: AtomicBool::new(false),
             fx: AtomicU8::new(0),
-            fx_amount: AtomicU32::new(0.45f32.to_bits()),
+            fx_amount: AtomicU32::new(0.5f32.to_bits()),
+            loop_active: AtomicBool::new(false),
+            loop_start_ms: std::sync::atomic::AtomicU64::new(0),
+            loop_end_ms: std::sync::atomic::AtomicU64::new(0),
             position_frame: std::sync::atomic::AtomicU64::new(0),
             bass_boost: AtomicU32::new(0.6f32.to_bits()),
             bass_boost_active: AtomicU32::new(0),
@@ -221,10 +239,13 @@ impl StemShared {
         self.reverse.store(state.reverse, Ordering::Relaxed);
         self.fx.store(state.fx as u8, Ordering::Relaxed);
         self.fx_amount.store(state.fx_amount.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+        self.loop_active.store(state.loop_state.active, Ordering::Relaxed);
+        self.loop_start_ms.store(state.loop_state.start_ms, Ordering::Relaxed);
+        self.loop_end_ms.store(state.loop_state.end_ms, Ordering::Relaxed);
     }
 
     #[inline]
-    fn snapshot(&self) -> ([f32; 4], bool, StemFx, f32) {
+    fn snapshot(&self) -> ([f32; 4], bool, StemFx, f32, bool, u64, u64) {
         let gains = [
             f32::from_bits(self.gains[0].load(Ordering::Relaxed)),
             f32::from_bits(self.gains[1].load(Ordering::Relaxed)),
@@ -234,7 +255,10 @@ impl StemShared {
         let rev = self.reverse.load(Ordering::Relaxed);
         let fx = StemFx::from_u8(self.fx.load(Ordering::Relaxed));
         let amt = f32::from_bits(self.fx_amount.load(Ordering::Relaxed));
-        (gains, rev, fx, amt)
+        let loop_active = self.loop_active.load(Ordering::Relaxed);
+        let loop_start = self.loop_start_ms.load(Ordering::Relaxed);
+        let loop_end = self.loop_end_ms.load(Ordering::Relaxed);
+        (gains, rev, fx, amt, loop_active, loop_start, loop_end)
     }
 }
 
@@ -356,95 +380,346 @@ impl BassBoost {
     }
 }
 
-/// Real-time 4-band + Mid/Side stem splitter, reverse buffer, and Filter/Echo FX processor.
+/// Two-pole State-Variable Filter (LPF / HPF) with smooth resonance and bipolar DJ sweep.
+#[derive(Clone, Copy, Default)]
+struct DjSvf {
+    ic1eq: f32,
+    ic2eq: f32,
+}
+
+impl DjSvf {
+    #[inline]
+    fn process(&mut self, x: f32, cutoff_hz: f32, q: f32, sample_rate: f32, highpass: bool) -> f32 {
+        let g = (std::f32::consts::PI * (cutoff_hz / sample_rate).clamp(0.0005, 0.45)).tan();
+        let k = 1.0 / q.max(0.5);
+        let a1 = 1.0 / (1.0 + g * (g + k));
+        let a2 = g * a1;
+        let a3 = g * a2;
+        let v3 = x - self.ic2eq;
+        let v1 = a1 * self.ic1eq + a2 * v3;
+        let v2 = self.ic2eq + a2 * self.ic1eq + a3 * v3;
+        self.ic1eq = 2.0 * v1 - self.ic1eq;
+        self.ic2eq = 2.0 * v2 - self.ic2eq;
+        if highpass {
+            (x - k * v1 - v2).clamp(-2.0, 2.0)
+        } else {
+            v2.clamp(-2.0, 2.0)
+        }
+    }
+}
+
+/// Damped feedback comb filter for stereo Schroeder reverb.
+struct Comb {
+    buf: Vec<f32>,
+    pos: usize,
+    damp_z: f32,
+}
+
+impl Comb {
+    fn new(len: usize) -> Self {
+        Self { buf: vec![0.0; len.max(1)], pos: 0, damp_z: 0.0 }
+    }
+
+    #[inline]
+    fn run(&mut self, x: f32, feedback: f32, damp: f32) -> f32 {
+        let out = self.buf[self.pos];
+        self.damp_z = out * (1.0 - damp) + self.damp_z * damp;
+        self.buf[self.pos] = (x + self.damp_z * feedback).clamp(-2.0, 2.0);
+        self.pos = (self.pos + 1) % self.buf.len();
+        out
+    }
+}
+
+/// Schroeder allpass diffuser.
+struct Allpass {
+    buf: Vec<f32>,
+    pos: usize,
+}
+
+impl Allpass {
+    fn new(len: usize) -> Self {
+        Self { buf: vec![0.0; len.max(1)], pos: 0 }
+    }
+
+    #[inline]
+    fn run(&mut self, x: f32) -> f32 {
+        let buf_out = self.buf[self.pos];
+        let out = -x + buf_out;
+        self.buf[self.pos] = (x + buf_out * 0.5).clamp(-2.0, 2.0);
+        self.pos = (self.pos + 1) % self.buf.len();
+        out
+    }
+}
+
+/// Stereo Schroeder reverb (4 damped combs + 2 allpasses per channel).
+struct DjReverb {
+    combs: [[Comb; 4]; 2],
+    allpasses: [[Allpass; 2]; 2],
+}
+
+impl DjReverb {
+    fn new(sr: f32) -> Self {
+        let scale = sr / 44_100.0;
+        let len = |n: usize, off: usize| ((n + off) as f32 * scale).round() as usize;
+        Self {
+            combs: [
+                [Comb::new(len(1116, 0)), Comb::new(len(1188, 0)), Comb::new(len(1277, 0)), Comb::new(len(1356, 0))],
+                [Comb::new(len(1116, 23)), Comb::new(len(1188, 23)), Comb::new(len(1277, 23)), Comb::new(len(1356, 23))],
+            ],
+            allpasses: [
+                [Allpass::new(len(556, 0)), Allpass::new(len(441, 0))],
+                [Allpass::new(len(556, 23)), Allpass::new(len(441, 23))],
+            ],
+        }
+    }
+
+    #[inline]
+    fn run(&mut self, c: usize, x: f32) -> f32 {
+        let ch = c.min(1);
+        let mut sum = 0.0f32;
+        for comb in &mut self.combs[ch] {
+            sum += comb.run(x * 0.25, 0.82, 0.28);
+        }
+        for ap in &mut self.allpasses[ch] {
+            sum = ap.run(sum);
+        }
+        sum
+    }
+}
+
+/// Real-time 4-band + Mid/Side stem splitter, sample-accurate DJ Loop/Reverse deck, and DJ FX rack.
 pub struct StemRuntime {
     shared: Arc<StemShared>,
     channels: usize,
     out_rate: f32,
-    // One-pole crossover coefficients
+    // One-pole crossover coefficients (4-band fallback)
     lp_bass_a: f32,
     lp_mid_a: f32,
-    lp_fx_a: f32,
     // Filter states per channel (up to 2)
     bass_z: [f32; 2],
     mid_z: [f32; 2],
-    fx_z: [f32; 2],
     bass_boost: [BassBoost; 2],
-    // Echo delay buffer (stereo interleaved)
-    echo_buf: Vec<f32>,
-    echo_pos: usize,
-    // Reverse ring buffer (stereo interleaved)
+    // Sample-accurate DJ deck playhead for separated stems (loop & reverse)
+    deck_head: f64,
+    deck_active: bool,
+    was_reverse: bool,
+    was_loop: bool,
+    prev_loop_bounds: (u64, u64),
+    xfade_rem: usize,
+    xfade_len: usize,
+    xfade_from: [f32; 2],
+    // Fallback reverse ring buffer (4 seconds stereo) when separated stems are unavailable
     rev_buf: Vec<f32>,
     rev_write: usize,
     rev_read: usize,
-    was_reverse: bool,
+    // DJ FX processors
+    svf: [DjSvf; 2],
+    fx_amt_smooth: f32,
+    echo_buf: Vec<f32>,
+    echo_pos_l: usize,
+    echo_pos_r: usize,
+    reverb: DjReverb,
+    flanger_buf: Vec<f32>,
+    flanger_pos: usize,
+    flanger_phase: f32,
 }
 
 impl StemRuntime {
     pub fn new(sample_rate: f32, channels: usize) -> Self {
+        Self::with_shared(StemShared::global().clone(), sample_rate, channels)
+    }
+
+    fn with_shared(shared: Arc<StemShared>, sample_rate: f32, channels: usize) -> Self {
         let sr = sample_rate.max(8000.0);
         let ch = channels.clamp(1, 2);
         let coeff = |hz: f32| 1.0 - (-2.0 * std::f32::consts::PI * hz / sr).exp();
-        let echo_frames = (sr * 0.28) as usize;
-        let rev_frames = (sr * 1.5) as usize;
+        let echo_frames = (sr * 0.48) as usize;
+        let rev_frames = (sr * 4.0) as usize;
+        let flanger_frames = (sr * 0.012) as usize;
+        let xfade_len = (sr * 0.006).round() as usize;
         Self {
-            shared: StemShared::global().clone(),
+            shared,
             channels: ch,
             out_rate: sr,
             lp_bass_a: coeff(220.0),
             lp_mid_a: coeff(4200.0),
-            lp_fx_a: coeff(420.0),
             bass_z: [0.0; 2],
             mid_z: [0.0; 2],
-            fx_z: [0.0; 2],
             bass_boost: [BassBoost::new(sr); 2],
-            echo_buf: vec![0.0; echo_frames.max(1) * ch],
-            echo_pos: 0,
+            deck_head: 0.0,
+            deck_active: false,
+            was_reverse: false,
+            was_loop: false,
+            prev_loop_bounds: (0, 0),
+            xfade_rem: 0,
+            xfade_len: xfade_len.max(1),
+            xfade_from: [0.0; 2],
             rev_buf: vec![0.0; rev_frames.max(1) * ch],
             rev_write: 0,
             rev_read: 0,
-            was_reverse: false,
+            svf: [DjSvf::default(); 2],
+            fx_amt_smooth: 0.5,
+            echo_buf: vec![0.0; echo_frames.max(1) * ch],
+            echo_pos_l: 0,
+            echo_pos_r: (sr * 0.32) as usize % echo_frames.max(1),
+            reverb: DjReverb::new(sr),
+            flanger_buf: vec![0.0; flanger_frames.max(1) * ch],
+            flanger_pos: 0,
+            flanger_phase: 0.0,
         }
+    }
+
+    #[inline]
+    fn sample_sep_stems(
+        sep: &SeparatedStems,
+        frame_pos: f64,
+        gains: [f32; 4],
+        ch: usize,
+        bass_boost: &mut [BassBoost; 2],
+        strength: f32,
+        out: &mut [f32],
+    ) -> (bool, f32) {
+        let total_frames = sep.stems[0].len() / 2;
+        if total_frames == 0 {
+            return (false, 0.0);
+        }
+        let clamped = frame_pos.clamp(0.0, (total_frames - 1) as f64);
+        let f0 = clamped.floor() as usize;
+        let f1 = (f0 + 1).min(total_frames - 1);
+        let frac = (clamped - f0 as f64) as f32;
+        let [g_v, g_d, g_b, g_o] = gains;
+        let mut active = 0.0f32;
+        for c in 0..ch {
+            let i0 = f0 * 2 + c;
+            let i1 = f1 * 2 + c;
+            let lerp = |s: &[f32]| s[i0] + (s[i1] - s[i0]) * frac;
+            let others = lerp(&sep.stems[0]) * g_v + lerp(&sep.stems[1]) * g_d + lerp(&sep.stems[3]) * g_o;
+            let bass_raw = lerp(&sep.stems[2]) * g_b;
+            let (bass, amount) = bass_boost[c].run(bass_raw, others, strength);
+            active = active.max(amount);
+            out[c] = others + bass;
+        }
+        (true, active)
     }
 
     /// Processes one interleaved audio frame (1 or 2 channels) in real time.
     #[inline]
     pub fn frame(&mut self, samples: &mut [f32]) {
-        let (gains, reverse, fx, fx_amt) = self.shared.snapshot();
+        let (gains, reverse, fx, fx_amt, loop_active, loop_start_ms, loop_end_ms) = self.shared.snapshot();
         let ch = self.channels.min(samples.len());
         if ch == 0 {
             return;
         }
+        let strength = f32::from_bits(self.shared.bass_boost.load(Ordering::Relaxed));
+        let prev_out = [samples[0], if ch > 1 { samples[1] } else { samples[0] }];
 
-        // 1. Neural separated stems (if ready for this track) or 4-stem real-time crossover + Mid/Side fallback
-        let bypass = gains.iter().all(|&g| g >= 0.999);
-        if bypass {
-            self.shared.bass_boost_active.store(0, Ordering::Relaxed);
-        } else {
-            let [g_vocals, g_drums, g_bass, g_other] = gains;
-            let pos = self.shared.position_frame.load(Ordering::Relaxed) as usize;
-            let used_neural = if let Some(sep) = self.shared.separated() {
-                let src_frame = ((pos as f64 * sep.sample_rate.max(1) as f64) / self.out_rate as f64).round() as usize;
-                let idx = src_frame * 2;
-                if idx + 1 < sep.stems[0].len() {
-                    let strength = f32::from_bits(self.shared.bass_boost.load(Ordering::Relaxed));
-                    let mut active = 0.0f32;
-                    for c in 0..ch {
-                        let i = idx + c;
-                        let others = sep.stems[0][i] * g_vocals + sep.stems[1][i] * g_drums + sep.stems[3][i] * g_other;
-                        let (bass, amount) = self.bass_boost[c].run(sep.stems[2][i] * g_bass, others, strength);
-                        active = active.max(amount);
-                        samples[c] = others + bass;
+        // 1. Neural separated stems with sample-accurate DJ Loop & Reverse deck, or 4-band fallback
+        let pos = self.shared.position_frame.load(Ordering::Relaxed) as usize;
+        let sep_opt = self.shared.separated();
+        let stems_mixed = gains.iter().any(|&g| g < 0.999);
+        let need_mix = stems_mixed || reverse || loop_active;
+
+        let used_neural = if need_mix {
+            if let Some(sep) = sep_opt.as_ref() {
+                let sep_sr = sep.sample_rate.max(1) as f64;
+                let total_frames = sep.stems[0].len() / 2;
+                let src_frame = (pos as f64 * sep_sr) / self.out_rate as f64;
+                let step = sep_sr / self.out_rate as f64;
+
+                let loop_valid = loop_active && loop_end_ms > loop_start_ms && total_frames > 0;
+                let (loop_s, loop_e) = if loop_valid {
+                    let s = ((loop_start_ms as f64 * sep_sr) / 1000.0).clamp(0.0, (total_frames - 1) as f64);
+                    let e = ((loop_end_ms as f64 * sep_sr) / 1000.0).clamp(s + 64.0, total_frames as f64);
+                    (s, e)
+                } else {
+                    (0.0, total_frames as f64)
+                };
+
+                let deck_engaged = reverse || loop_valid;
+                if deck_engaged {
+                    if !self.deck_active
+                        || (!self.was_reverse && reverse)
+                        || (!self.was_loop && loop_valid)
+                        || (loop_valid && self.prev_loop_bounds != (loop_start_ms, loop_end_ms))
+                    {
+                        self.xfade_from = prev_out;
+                        self.xfade_rem = self.xfade_len;
+                        if !self.deck_active {
+                            self.deck_head = if loop_valid {
+                                src_frame.clamp(loop_s, loop_e - 1.0)
+                            } else {
+                                src_frame.clamp(0.0, total_frames.saturating_sub(1) as f64)
+                            };
+                        } else if loop_valid && (!self.was_loop || self.prev_loop_bounds != (loop_start_ms, loop_end_ms)) {
+                            self.deck_head = self.deck_head.clamp(loop_s, loop_e - 1.0);
+                        }
+                    }
+                    self.deck_active = true;
+                    let (ok, active) = Self::sample_sep_stems(
+                        sep,
+                        self.deck_head,
+                        gains,
+                        ch,
+                        &mut self.bass_boost,
+                        strength,
+                        samples,
+                    );
+                    if reverse {
+                        self.deck_head -= step;
+                        if loop_valid && self.deck_head < loop_s {
+                            self.xfade_from = [samples[0], if ch > 1 { samples[1] } else { samples[0] }];
+                            self.xfade_rem = self.xfade_len;
+                            self.deck_head = loop_e - step;
+                        } else if self.deck_head < 0.0 {
+                            self.deck_head = 0.0;
+                        }
+                    } else {
+                        self.deck_head += step;
+                        if loop_valid && self.deck_head >= loop_e {
+                            self.xfade_from = [samples[0], if ch > 1 { samples[1] } else { samples[0] }];
+                            self.xfade_rem = self.xfade_len;
+                            self.deck_head = loop_s;
+                        }
                     }
                     self.shared.bass_boost_active.store(active.to_bits(), Ordering::Relaxed);
-                    true
+                    self.was_reverse = reverse;
+                    self.was_loop = loop_valid;
+                    self.prev_loop_bounds = (loop_start_ms, loop_end_ms);
+                    ok
                 } else {
-                    false
+                    if self.deck_active {
+                        self.xfade_from = prev_out;
+                        self.xfade_rem = self.xfade_len;
+                        self.deck_active = false;
+                    }
+                    self.was_reverse = false;
+                    self.was_loop = false;
+                    let (ok, active) = Self::sample_sep_stems(
+                        sep,
+                        src_frame,
+                        gains,
+                        ch,
+                        &mut self.bass_boost,
+                        strength,
+                        samples,
+                    );
+                    self.shared.bass_boost_active.store(active.to_bits(), Ordering::Relaxed);
+                    ok
                 }
             } else {
                 false
-            };
-            if !used_neural {
+            }
+        } else {
+            self.deck_active = false;
+            self.was_reverse = false;
+            self.was_loop = false;
+            self.shared.bass_boost_active.store(0, Ordering::Relaxed);
+            false
+        };
+
+        if !used_neural {
+            if stems_mixed {
+                let [g_vocals, g_drums, g_bass, g_other] = gains;
                 let mut bass = [0.0f32; 2];
                 let mut mid = [0.0f32; 2];
                 let mut high = [0.0f32; 2];
@@ -456,60 +731,140 @@ impl StemRuntime {
                     mid[c] = self.mid_z[c] - bass[c];
                     high[c] = x - self.mid_z[c];
                 }
+                let active;
                 if ch == 2 {
                     let mid_center = 0.5 * (mid[0] + mid[1]);
                     let mid_side_l = mid[0] - mid_center;
                     let mid_side_r = mid[1] - mid_center;
-                    // Vocals: center-panned mid; Drums: punchy low-bass + crisp highs; Bass: sub/low; Other: stereo side + harmonic fill
-                    samples[0] = bass[0] * g_bass + mid_center * g_vocals + high[0] * g_drums + mid_side_l * g_other;
-                    samples[1] = bass[1] * g_bass + mid_center * g_vocals + high[1] * g_drums + mid_side_r * g_other;
+                    let others_l = mid_center * g_vocals + high[0] * g_drums + mid_side_l * g_other;
+                    let others_r = mid_center * g_vocals + high[1] * g_drums + mid_side_r * g_other;
+                    let (b0, a0) = self.bass_boost[0].run(bass[0] * g_bass, others_l, strength);
+                    let (b1, a1) = self.bass_boost[1].run(bass[1] * g_bass, others_r, strength);
+                    active = a0.max(a1);
+                    samples[0] = others_l + b0;
+                    samples[1] = others_r + b1;
                 } else {
-                    samples[0] = bass[0] * g_bass + mid[0] * g_vocals + high[0] * (0.5 * (g_drums + g_other));
+                    let others = mid[0] * g_vocals + high[0] * (0.5 * (g_drums + g_other));
+                    let (b0, a0) = self.bass_boost[0].run(bass[0] * g_bass, others, strength);
+                    active = a0;
+                    samples[0] = others + b0;
                 }
+                self.shared.bass_boost_active.store(active.to_bits(), Ordering::Relaxed);
+            }
+
+            // Fallback reverse ring buffer when separated stems are not loaded
+            let rev_len = self.rev_buf.len() / ch;
+            if reverse {
+                if !self.was_reverse {
+                    self.rev_read = (self.rev_write + rev_len - 1) % rev_len;
+                    self.was_reverse = true;
+                    self.xfade_from = [samples[0], if ch > 1 { samples[1] } else { samples[0] }];
+                    self.xfade_rem = self.xfade_len;
+                }
+                for c in 0..ch {
+                    samples[c] = self.rev_buf[self.rev_read * ch + c];
+                }
+                self.rev_read = if self.rev_read == 0 { rev_len - 1 } else { self.rev_read - 1 };
+            } else {
+                if self.was_reverse {
+                    self.xfade_from = [
+                        self.rev_buf[self.rev_read * ch],
+                        if ch > 1 { self.rev_buf[self.rev_read * ch + 1] } else { self.rev_buf[self.rev_read * ch] },
+                    ];
+                    self.xfade_rem = self.xfade_len;
+                }
+                self.was_reverse = false;
+                for c in 0..ch {
+                    self.rev_buf[self.rev_write * ch + c] = samples[c];
+                }
+                self.rev_write = (self.rev_write + 1) % rev_len;
             }
         }
 
-        // 2. Reverse ring buffer (after stem mixing so neural stems reverse too)
-        let rev_len = self.rev_buf.len() / ch;
-        if reverse {
-            if !self.was_reverse {
-                self.rev_read = (self.rev_write + rev_len - 1) % rev_len;
-                self.was_reverse = true;
-            }
+        // Smooth crossfade on deck transitions / loop wraps to prevent clicks
+        if self.xfade_rem > 0 {
+            let t = 1.0 - (self.xfade_rem as f32 / self.xfade_len as f32);
             for c in 0..ch {
-                let idx = self.rev_read * ch + c;
-                samples[c] = self.rev_buf[idx];
+                samples[c] = self.xfade_from[c] * (1.0 - t) + samples[c] * t;
             }
-            self.rev_read = if self.rev_read == 0 { rev_len - 1 } else { self.rev_read - 1 };
-        } else {
-            self.was_reverse = false;
-            for c in 0..ch {
-                self.rev_buf[self.rev_write * ch + c] = samples[c];
-            }
-            self.rev_write = (self.rev_write + 1) % rev_len;
+            self.xfade_rem -= 1;
         }
 
-        // 3. Live FX (Filter or Echo)
+        // 2. Live DJ FX Rack
+        self.fx_amt_smooth += 0.002 * (fx_amt - self.fx_amt_smooth);
+        let amt = self.fx_amt_smooth.clamp(0.0, 1.0);
         match fx {
             StemFx::None => {}
             StemFx::Filter => {
-                let wet = (0.55 + fx_amt * 0.45).clamp(0.0, 1.0);
-                for c in 0..ch {
-                    self.fx_z[c] += self.lp_fx_a * (samples[c] - self.fx_z[c]);
-                    samples[c] = samples[c] * (1.0 - wet) + self.fx_z[c] * wet;
+                // Bipolar DJ Filter: <0.48 = resonant Low-Pass, 0.48..=0.52 = bypass, >0.52 = resonant High-Pass
+                if amt < 0.48 {
+                    let norm = (amt / 0.48).clamp(0.0, 1.0);
+                    let cutoff = 80.0 * (18_000.0f32 / 80.0).powf(norm);
+                    let blend = ((0.48 - amt) / 0.08).clamp(0.0, 1.0);
+                    for c in 0..ch {
+                        let filtered = self.svf[c].process(samples[c], cutoff, 1.5, self.out_rate, false);
+                        samples[c] = samples[c] * (1.0 - blend) + filtered * blend;
+                    }
+                } else if amt > 0.52 {
+                    let norm = ((amt - 0.52) / 0.48).clamp(0.0, 1.0);
+                    let cutoff = 40.0 * (8_500.0f32 / 40.0).powf(norm);
+                    let blend = ((amt - 0.52) / 0.08).clamp(0.0, 1.0);
+                    for c in 0..ch {
+                        let filtered = self.svf[c].process(samples[c], cutoff, 1.5, self.out_rate, true);
+                        samples[c] = samples[c] * (1.0 - blend) + filtered * blend;
+                    }
                 }
             }
             StemFx::Echo => {
-                let feedback = (0.30 + fx_amt * 0.45).clamp(0.0, 0.78);
+                // Stereo ping-pong / cross-feedback DJ delay
                 let echo_len = self.echo_buf.len() / ch;
-                for c in 0..ch {
-                    let idx = self.echo_pos * ch + c;
-                    let delayed = self.echo_buf[idx];
-                    let out = samples[c] + delayed * 0.65;
-                    self.echo_buf[idx] = (samples[c] + delayed * feedback).clamp(-1.5, 1.5);
-                    samples[c] = out;
+                let wet = (0.15 + amt * 0.70).clamp(0.0, 0.85);
+                let fb = (0.20 + amt * 0.58).clamp(0.0, 0.78);
+                if ch == 2 {
+                    let dl = self.echo_buf[self.echo_pos_l * 2];
+                    let dr = self.echo_buf[self.echo_pos_r * 2 + 1];
+                    let in_l = samples[0];
+                    let in_r = samples[1];
+                    self.echo_buf[self.echo_pos_l * 2] = (in_l + dr * fb).clamp(-1.5, 1.5);
+                    self.echo_buf[self.echo_pos_r * 2 + 1] = (in_r + dl * fb).clamp(-1.5, 1.5);
+                    samples[0] = in_l + dl * wet;
+                    samples[1] = in_r + dr * wet;
+                    self.echo_pos_l = (self.echo_pos_l + 1) % echo_len;
+                    self.echo_pos_r = (self.echo_pos_r + 1) % echo_len;
+                } else {
+                    let d = self.echo_buf[self.echo_pos_l];
+                    let in_s = samples[0];
+                    self.echo_buf[self.echo_pos_l] = (in_s + d * fb).clamp(-1.5, 1.5);
+                    samples[0] = in_s + d * wet;
+                    self.echo_pos_l = (self.echo_pos_l + 1) % echo_len;
                 }
-                self.echo_pos = (self.echo_pos + 1) % echo_len;
+            }
+            StemFx::Reverb => {
+                let wet = (0.12 + amt * 0.65).clamp(0.0, 0.78);
+                for c in 0..ch {
+                    let r = self.reverb.run(c, samples[c]);
+                    samples[c] = samples[c] * (1.0 - wet * 0.35) + r * wet;
+                }
+            }
+            StemFx::Flanger => {
+                let flen = self.flanger_buf.len() / ch;
+                let lfo = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * self.flanger_phase).sin();
+                self.flanger_phase = (self.flanger_phase + 0.35 / self.out_rate).fract();
+                let delay_samps = (0.0004 + lfo * 0.0041) * self.out_rate;
+                let mix = (0.20 + amt * 0.65).clamp(0.0, 0.85);
+                for c in 0..ch {
+                    let read_f = (self.flanger_pos as f32 + flen as f32 - delay_samps) % flen as f32;
+                    let i0 = read_f.floor() as usize % flen;
+                    let i1 = (i0 + 1) % flen;
+                    let frac = read_f - read_f.floor();
+                    let d0 = self.flanger_buf[i0 * ch + c];
+                    let d1 = self.flanger_buf[i1 * ch + c];
+                    let delayed = d0 + (d1 - d0) * frac;
+                    let in_s = samples[c];
+                    self.flanger_buf[self.flanger_pos * ch + c] = (in_s + delayed * 0.52).clamp(-1.5, 1.5);
+                    samples[c] = in_s * (1.0 - mix * 0.5) + delayed * mix;
+                }
+                self.flanger_pos = (self.flanger_pos + 1) % flen;
             }
         }
     }
@@ -623,5 +978,93 @@ mod tests {
         assert_eq!(frame, [0.0, 0.0]);
 
         shared.set(&StemState::default());
+    }
+
+    #[test]
+    fn dj_deck_loop_and_reverse_stay_within_bounds_and_reverse_order() {
+        let sr = 48_000.0f32;
+        let shared = Arc::new(StemShared::new());
+        shared.set_bass_boost(0.0);
+        // 1 second ramp in Vocals stem
+        let total = 48_000usize;
+        let mut vocals = vec![0.0f32; total * 2];
+        for i in 0..total {
+            let v = i as f32 / total as f32;
+            vocals[i * 2] = v;
+            vocals[i * 2 + 1] = v;
+        }
+        shared.set_separated(Some(SeparatedStems {
+            track_uri: "test".into(),
+            sample_rate: 48_000,
+            stems: [vocals, vec![0.0; total * 2], vec![0.0; total * 2], vec![0.0; total * 2]],
+        }));
+        shared.set_position_frame(12_000); // 250 ms
+
+        let mut rt = StemRuntime::with_shared(shared.clone(), sr, 2);
+        let mut st = StemState::default();
+        st.loop_state = StemLoop { active: true, start_ms: 200, end_ms: 300 };
+        shared.set(&st);
+
+        let mut loop_vals = Vec::with_capacity(9600);
+        for _ in 0..9600 {
+            let mut f = [0.0f32; 2];
+            rt.frame(&mut f);
+            loop_vals.push(f[0]);
+        }
+        // After initial crossfade, samples must stay within [0.19, 0.31]
+        for &v in &loop_vals[400..] {
+            assert!((0.19..=0.31).contains(&v), "loop escaped bounds: {v}");
+        }
+
+        // Engage reverse: values should decrease over time
+        st.reverse = true;
+        shared.set(&st);
+        let mut rev_vals = Vec::with_capacity(1000);
+        for _ in 0..1000 {
+            let mut f = [0.0f32; 2];
+            rt.frame(&mut f);
+            rev_vals.push(f[0]);
+        }
+        assert!(rev_vals[900] < rev_vals[400], "reverse did not move backward");
+    }
+
+    #[test]
+    fn dj_fx_filter_echo_reverb_flanger_process_cleanly() {
+        let sr = 48_000.0f32;
+        let shared = Arc::new(StemShared::new());
+        shared.set_bass_boost(0.0);
+        let mut rt = StemRuntime::with_shared(shared.clone(), sr, 2);
+        let mut st = StemState::default();
+
+        // Filter lowpass (amt = 0.05) should attenuate 10 kHz
+        st.fx = StemFx::Filter;
+        st.fx_amount = 0.05;
+        shared.set(&st);
+        let mut lp_out = Vec::new();
+        for i in 0..8192 {
+            let s = 0.5 * (2.0 * std::f32::consts::PI * 10_000.0 * i as f32 / sr).sin();
+            let mut f = [s, s];
+            rt.frame(&mut f);
+            lp_out.push(f[0]);
+        }
+        assert!(tone(&lp_out[4096..], sr, 10_000.0) < 0.05);
+
+        // Echo, Reverb, Flanger should produce finite non-silent tails after an impulse
+        for fx in [StemFx::Echo, StemFx::Reverb, StemFx::Flanger] {
+            st.fx = fx;
+            st.fx_amount = 0.7;
+            shared.set(&st);
+            let mut tail_energy = 0.0f32;
+            for i in 0..24_000 {
+                let s = if i < 64 { 0.5 } else { 0.0 };
+                let mut f = [s, s];
+                rt.frame(&mut f);
+                assert!(f[0].is_finite() && f[1].is_finite());
+                if i > 200 {
+                    tail_energy += f[0].abs() + f[1].abs();
+                }
+            }
+            assert!(tail_energy > 0.1, "{fx:?} produced no wet tail");
+        }
     }
 }
