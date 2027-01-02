@@ -296,6 +296,7 @@ pub enum PlayerCommand {
         enabled: bool,
         gains: [f32; EQ_BANDS],
     },
+    SetStem(stem::StemState),
     /// Plays all songs equally loud, or as they are.
     Normalize(Option<VolumeLevel>),
     /// Plays songs in other keys from here on.
@@ -2590,6 +2591,24 @@ impl Engine {
             }
             PlayerCommand::SetEqualizer { enabled, gains } => {
                 self.eq.set(enabled, &gains);
+            }
+            PlayerCommand::SetStem(state) => {
+                stem::StemShared::global().set(&state);
+                if let Some(player) = self.player.as_ref() {
+                    player.set_pace(state.speed.clamp(0.5, 2.0));
+                }
+                if state.loop_state.active && state.loop_state.end_ms > state.loop_state.start_ms {
+                    self.state.ab_repeat = AbRepeat::Active {
+                        start_ms: state.loop_state.start_ms,
+                        end_ms: state.loop_state.end_ms,
+                    };
+                    self.refresh_duration();
+                    self.publish();
+                } else if matches!(self.state.ab_repeat, AbRepeat::Active { .. }) {
+                    self.state.ab_repeat.clear();
+                    self.refresh_duration();
+                    self.publish();
+                }
             }
             PlayerCommand::Normalize(level) => {
                 self.normalize = level;

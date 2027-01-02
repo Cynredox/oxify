@@ -519,6 +519,7 @@ enum Do {
     Loved(bool),
     SongOptions,
     ShareLyrics(Box<Track>),
+    Stem,
     Key,
     Tempo,
     Shuffle,
@@ -1479,6 +1480,7 @@ impl Desk {
                         list.push(Entry::new(Icon::Lyrics, tr("Share lyrics"), Do::ShareLyrics(Box::new(t.clone()))));
                     }
                 }
+                list.push(Entry::switch(Icon::Stem, "Oxify Stem", self.v.stem_open, Do::Stem));
                 if let Some(t) = self.movable() {
                     let shift = self.extra.transpose.of(&t.uri);
                     let entry = Entry::new(Icon::Piano, tr("Key"), Do::Key);
@@ -2395,6 +2397,9 @@ impl Desk {
                         _ => None,
                     };
                     self.open_lyric_card(&track, active);
+                }
+                Do::Stem => {
+                    self.v.stem_open = !self.v.stem_open;
                 }
                 Do::Key => {
                     self.v.key_menu = transpose::SongMenu::from_more(self.v.more);

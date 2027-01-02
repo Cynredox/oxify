@@ -29,6 +29,7 @@ pub mod podcast;
 pub mod proxy;
 pub mod readings;
 pub mod spclient;
+pub mod stem_infer;
 pub mod stem_model;
 pub mod time_zone;
 pub mod user_data;

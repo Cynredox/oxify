@@ -2025,7 +2025,7 @@ impl Desk {
             let a = row(ui, 24.);
             text(ui, a, "Oxify Stem", 13.5, Weight::Semibold, muted_color());
             if let Some(a) = self.setting(ui, "Stem player") {
-                if pill(ui, "stem-open", a, "Open Oxify Stem", Some(Icon::Wave), self.v.stem_open) {
+                if pill(ui, "stem-open", a, "Open Oxify Stem", Some(Icon::Stem), self.v.stem_open) {
                     self.v.stem_open = true;
                 }
             }

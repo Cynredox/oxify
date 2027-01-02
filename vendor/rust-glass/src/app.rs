@@ -901,7 +901,10 @@ impl<A: App> Host<A> {
 
     fn hide(&mut self, el: &ActiveEventLoop) {
         if !hides_by_closing(el) {
-            if let Some(l) = &self.live {
+            if let Some(l) = &mut self.live {
+                if let Some(r) = &mut l.renderer {
+                    r.forget();
+                }
                 l.window.set_visible(false);
             }
             return;
@@ -1318,12 +1321,15 @@ impl<A: App> Host<A> {
                             self.frame()
                         }
                     }
-                    if let Some(l) = &self.live {
+                    if let Some(l) = &mut self.live {
                         if l.window.is_visible() != Some(true) {
                             l.window.set_visible(true);
                         }
                         if l.window.is_minimized() != Some(false) {
                             l.window.set_minimized(false);
+                        }
+                        if let Some(r) = &mut l.renderer {
+                            r.forget();
                         }
                         l.window.focus_window();
                         self.exposed = true;

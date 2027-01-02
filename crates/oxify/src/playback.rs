@@ -1031,7 +1031,7 @@ impl Desk {
                     close = true;
                 }
             }
-            if ui.add(MenuItem::new("Oxify Stem").icon(Icon::Wave).checked(self.v.stem_open)).clicked() {
+            if ui.add(MenuItem::new("Oxify Stem").icon(Icon::Stem).checked(self.v.stem_open)).clicked() {
                 self.v.stem_open = !self.v.stem_open;
                 close = true;
             }

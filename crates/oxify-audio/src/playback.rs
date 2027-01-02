@@ -1203,6 +1203,7 @@ impl Player {
         let eq_rt = eq.clone();
         let fade_step = 1.0 / (FADE_SECS * out_rate.max(1) as f32).max(1.0);
         let mut fx = EqRuntime::new(eq_rt, out_rate as f32, out_channels as usize);
+        let mut stem_rt = crate::stem::StemRuntime::new(out_rate as f32, out_channels as usize);
         let mut level = amplitude(initial_volume);
         let mut splice = Splice::new(out_channels as usize, out_rate);
         let mut next = 0;
@@ -1255,6 +1256,8 @@ impl Player {
                 }
                 let out = &mut output[i * out_ch..(i + 1) * out_ch];
                 fx.frame(out, level * fade);
+                crate::stem::StemShared::global().set_position_frame(frame);
+                stem_rt.frame(out);
                 splice.frame(out);
                 frame += 1;
             }
@@ -1372,6 +1375,7 @@ impl Player {
         let fade_step = 1.0 / (FADE_SECS * out_rate.max(1) as f32).max(1.0);
         let eq_rt = shared.eq.clone();
         let mut fx = EqRuntime::new(eq_rt, out_rate as f32, out_ch);
+        let mut stem_rt = crate::stem::StemRuntime::new(out_rate as f32, out_ch);
         let mut level = amplitude(initial_volume);
         let mut splice = Splice::new(out_ch, out_rate);
         let mut blender = Blender::new(out_rate, out_ch);
@@ -1436,6 +1440,7 @@ impl Player {
                 };
                 level += (volume - level).clamp(-fade_step, fade_step);
                 fx.frame(frame, level * fade);
+                stem_rt.frame(frame);
                 if std::mem::take(&mut join) {
                     splice.join(frame);
                 }
