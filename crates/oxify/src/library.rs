@@ -1985,7 +1985,7 @@ impl Desk {
                 let id = providers[i].id;
                 let on = providers[i].enabled;
                 let a = row(ui, 38.);
-                let (hit, _) = hit(ui, ("lyrics-provider", i), a, id.label());
+                let (hit, _) = hit(ui, ("lyrics-provider", i), sub(a, 0., 0., a.width() - 68., a.height()), id.label());
                 if hit.clicked() {
                     providers[i].enabled = !on;
                     changed = true;
@@ -2016,6 +2016,51 @@ impl Desk {
                     let r = Route::Lyrics(uri);
                     self.pages.remove(&r);
                     self.reload(r);
+                }
+            }
+        }
+        {
+            use oxify_core::stem_model::{self, StemModelKind};
+            ui.space(6.);
+            let a = row(ui, 24.);
+            text(ui, a, "Oxify Stem", 13.5, Weight::Semibold, muted_color());
+            let model_labels: Vec<&str> = StemModelKind::ALL.iter().map(|m| m.label()).collect();
+            if let Some(b) = self.setting(ui, "Stem separation model") {
+                let mut idx = StemModelKind::from_index(self.extra.stem_model).index();
+                let picked = ui.in_rect("stem-model-kind", b, |ui| {
+                    ComboBox::new(&mut idx, &model_labels)
+                        .width(b.width())
+                        .max_height(200.)
+                        .show(ui)
+                });
+                if picked {
+                    self.extra.stem_model = idx;
+                    self.save();
+                }
+            }
+            let kind = StemModelKind::from_index(self.extra.stem_model);
+            let data_dir = stem_model::default_data_dir();
+            let installed = stem_model::is_installed(&data_dir, kind);
+            let label = if installed { "Remove model" } else { "Download model" };
+            if let Some(a) = self.setting(ui, "Neural model") {
+                if pill(ui, "stem-model-dl", a, label, Some(if installed { Icon::Trash } else { Icon::Download }), false) {
+                    let path = stem_model::model_path(&data_dir, kind);
+                    if installed {
+                        let _ = std::fs::remove_file(&path);
+                        self.v.stem_status = Some("Model removed".into());
+                    } else {
+                        let url = kind.url().to_string();
+                        self.v.stem_downloading = true;
+                        self.v.stem_status = Some(format!("Downloading {}...", kind.filename()));
+                        std::thread::spawn(move || {
+                            if let Some(parent) = path.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            let _ = reqwest::blocking::get(&url).and_then(|r| r.bytes()).map(|bytes| {
+                                let _ = std::fs::write(&path, &bytes);
+                            });
+                        });
+                    }
                 }
             }
         }
