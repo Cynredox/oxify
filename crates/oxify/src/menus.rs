@@ -1015,7 +1015,7 @@ impl Desk {
                     list.push(
                         Entry::new(
                             Icon::Trash,
-                            "Delete stems",
+                            tr("Delete stems"),
                             Do::StemCacheRemove(track.uri.clone()),
                         )
                         .danger(),

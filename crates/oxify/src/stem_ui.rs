@@ -493,8 +493,10 @@ impl Desk {
         ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.76));
 
         let card_r = if css::spotify() { 12. } else { 24. };
-        let card_w = (s.width() - 48.).clamp(620., 800.);
-        let card_h = (s.height() - 48.).clamp(680., 860.);
+        let max_w = (s.width() - 24.).max(320.);
+        let max_h = (s.height() - 24.).max(360.);
+        let card_w = (s.width() - 48.).clamp(620.0_f32.min(max_w), 800.0_f32.min(max_w));
+        let card_h = (s.height() - 48.).clamp(680.0_f32.min(max_h), 860.0_f32.min(max_h));
         let card = Rect::from_center_size(s.center(), vec2(card_w, card_h));
         let mut ui = Ui::new(ctx, layer, id, card);
         // Match active theme (Spotify dark, Apple Music frosted veil, or Liquid Glass)
@@ -542,7 +544,7 @@ impl Desk {
         text(&mut ui, head, "Oxify Stem", 22., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 34., head.top() + 2., 34., 34.);
         let style_btn_r = rect(close_r.left() - 108., head.top() + 2., 98., 34.);
-        if pill(&mut ui, "stem-style", style_btn_r, "Style", Some(Icon::Gear), self.v.stem_palette_open) {
+        if pill(&mut ui, "stem-style", style_btn_r, tr("Style"), Some(Icon::Gear), self.v.stem_palette_open) {
             self.v.stem_palette_open = !self.v.stem_palette_open;
         }
         let mut action_left = style_btn_r.left();
@@ -550,7 +552,7 @@ impl Desk {
             if let Some(t) = self.audio.now_playing.as_ref() {
                 let save_r = rect(style_btn_r.left() - 124., head.top() + 2., 114., 34.);
                 action_left = save_r.left();
-                if pill(&mut ui, "stem-save-remix", save_r, "Save remix", Some(Icon::Download), false) {
+                if pill(&mut ui, "stem-save-remix", save_r, tr("Save remix"), Some(Icon::Download), false) {
                     if let Some(sep) = oxify_player::stem::StemShared::global().separated() {
                         let stem_state = self.v.stem.clone();
                         let bass_strength = if self.extra.no_stem_bass_boost {
@@ -577,7 +579,6 @@ impl Desk {
                         };
                         let filename = format!("{} - {}.{}", sanitize(&artist_names), sanitize(&title), fmt.extension());
                         let out_path = dir.join(&filename);
-                        self.v.stem_status = Some("Saving remix...".into());
                         set_remix_status("Saving remix...", false);
                         std::thread::spawn(move || {
                             let pcm = sep.render_remix(&stem_state, bass_strength);
@@ -622,7 +623,7 @@ impl Desk {
         } else if model_installed && !sep_active && !has_cache && self.audio.now_playing.is_some() {
             let sep_btn_r = rect(style_btn_r.left() - 156., head.top() + 2., 146., 34.);
             action_left = sep_btn_r.left();
-            if pill(&mut ui, "stem-separate-now", sep_btn_r, "Separate stems", Some(Icon::Stem), false) {
+            if pill(&mut ui, "stem-separate-now", sep_btn_r, tr("Separate stems"), Some(Icon::Stem), false) {
                 if let Some(t) = self.audio.now_playing.as_ref() {
                     self.v.stem_sep_requested = Some((t.uri.clone(), self.extra.stem_model));
                     self.player.send(PlayerCommand::SeparateStems {
@@ -1145,7 +1146,13 @@ impl Desk {
             let idx = kind as usize;
             let badge_w = 108.;
             let badge_h = 30.;
-            let badge_r = Rect::from_center_size(center_pt + offset, vec2(badge_w, badge_h));
+            let pad = 4.;
+            let raw_center = center_pt + offset;
+            let clamped_center = vec2(
+                raw_center.x.clamp(stage.left() + badge_w * 0.5 + pad, (stage.right() - badge_w * 0.5 - pad).max(stage.left() + badge_w * 0.5 + pad)),
+                raw_center.y.clamp(stage.top() + badge_h * 0.5 + pad, (stage.bottom() - badge_h * 0.5 - pad).max(stage.top() + badge_h * 0.5 + pad)),
+            );
+            let badge_r = Rect::from_center_size(clamped_center, vec2(badge_w, badge_h));
             if !stage.contains(badge_r.min) || !stage.contains(badge_r.max) {
                 continue;
             }
@@ -1171,7 +1178,7 @@ impl Desk {
             let hit_r = ui.ctx.interact(id.with(("stem-lbl", idx)), lbl_hit_r, stage, layer, Sense::Click);
             if hit_r.hovered && sep_ready {
                 ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
-                let hint = if muted { "Click to unmute" } else { "Click to mute" };
+                let hint = if muted { tr("Click to unmute") } else { tr("Click to mute") };
                 tooltip(ui.ctx, hit_r.id, badge_r, &format!("{}: {:.0}% · {hint}", kind.label(), gain * 100.));
             }
             if hit_r.clicked() && sep_ready {
@@ -1198,7 +1205,7 @@ impl Desk {
                 let s_hit = ui.ctx.interact(id.with(("stem-solo-btn", idx)), solo_btn_r, stage, layer, Sense::Click);
                 if s_hit.hovered {
                     ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
-                    tooltip(ui.ctx, s_hit.id, solo_btn_r, if soloed { "Unsolo stem" } else { "Solo stem" });
+                    tooltip(ui.ctx, s_hit.id, solo_btn_r, if soloed { tr("Unsolo stem") } else { tr("Solo stem") });
                 }
                 if s_hit.clicked() {
                     self.v.stem.toggle_solo(kind);
@@ -1228,9 +1235,9 @@ impl Desk {
             let cta_r = rect(center_pt.x - cta_w * 0.5, stage.bottom() - 40., cta_w, 30.);
             if !has_track {
                 ui.painter().fill(cta_r, 15., Color::white(0.05));
-                center(&mut ui, cta_r, "Play a track to mix stems", 11.5, Weight::Medium, muted_color());
+                center(&mut ui, cta_r, tr("Play a track to mix stems"), 11.5, Weight::Medium, muted_color());
             } else if model_installed {
-                if pill(&mut ui, "stem-stage-sep", cta_r, "Separate stems for mixing", Some(Icon::Stem), true) {
+                if pill(&mut ui, "stem-stage-sep", cta_r, tr("Separate stems for mixing"), Some(Icon::Stem), true) {
                     if let Some(t) = self.audio.now_playing.as_ref() {
                         self.v.stem_sep_requested = Some((t.uri.clone(), self.extra.stem_model));
                         self.player.send(PlayerCommand::SeparateStems {
@@ -1239,7 +1246,7 @@ impl Desk {
                         });
                     }
                 }
-            } else if pill(&mut ui, "stem-stage-settings", cta_r, "Download AI model in Settings", Some(Icon::Download), false) {
+            } else if pill(&mut ui, "stem-stage-settings", cta_r, tr("Download AI model in Settings"), Some(Icon::Download), false) {
                 self.v.stem_open = false;
                 self.go(Route::Settings);
                 return;
@@ -1427,7 +1434,7 @@ impl Desk {
         let spd_area_w = (flex_w - fx_slid_w).max(70.);
 
         let mut cx = row2.left();
-        if pill(&mut ui, "stem-rev", rect(cx, row2.top(), rev_w, 38.), "Reverse", None, self.v.stem.reverse) && has_track {
+        if pill(&mut ui, "stem-rev", rect(cx, row2.top(), rev_w, 38.), tr("Reverse"), None, self.v.stem.reverse) && has_track {
             self.v.stem.reverse = !self.v.stem.reverse;
         }
         cx += rev_w + gap;
@@ -1437,7 +1444,7 @@ impl Desk {
         } else {
             4000
         };
-        if pill(&mut ui, "stem-loop", rect(cx, row2.top(), loop_w, 38.), "Loop", None, self.v.stem.loop_state.active) && has_track {
+        if pill(&mut ui, "stem-loop", rect(cx, row2.top(), loop_w, 38.), tr("Loop"), None, self.v.stem.loop_state.active) && has_track {
             self.v.stem.loop_state.active = !self.v.stem.loop_state.active;
             if self.v.stem.loop_state.active {
                 let len = cur_loop_ms.clamp(1000, 16_000);
@@ -1525,7 +1532,7 @@ impl Desk {
             self.v.stem.speed = if (speed - 1.0).abs() < 0.03 { 1.0 } else { (speed * 20.0).round() / 20.0 };
         }
 
-        if pill(&mut ui, "stem-reset", rect(row2.right() - reset_w, row2.top(), reset_w, 38.), "Reset", None, false) && has_track {
+        if pill(&mut ui, "stem-reset", rect(row2.right() - reset_w, row2.top(), reset_w, 38.), tr("Reset"), None, false) && has_track {
             self.v.stem.reset();
         }
 
