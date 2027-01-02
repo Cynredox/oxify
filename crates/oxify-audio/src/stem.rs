@@ -278,17 +278,23 @@ impl Biquad {
     }
 }
 
-/// Makes a bass stem heard on its own: adds harmonics of the deep notes, which small
-/// speakers can play and the ear hears as the low note.
+/// Makes a bass stem easier to hear on its own: lifts the part of it that small speakers
+/// can play and takes some of the deepest part away to make room. Only filters and a
+/// limiter, so no pitch is added that the stem does not have.
 #[derive(Clone, Copy)]
 struct BassBoost {
-    low: Biquad,
-    high: [Biquad; 2],
-    top: Biquad,
-    /// Recent peak of the deep part, and how fast it falls.
+    sub: Biquad,
+    presence: [Biquad; 2],
+    /// Gain of the limiter, and how fast it comes back.
+    limit: f32,
+    recover: f32,
+    /// Samples the gain stays down after a peak, longer than one cycle of deep bass, so the
+    /// limiter does not reshape the wave.
+    hold: u32,
+    hold_for: u32,
+    /// Recent peak of the bass and of everything else that is playing.
     peak: f32,
     fall: f32,
-    /// Recent peak of everything else that is playing.
     others: f32,
     others_fall: f32,
     /// How much the bass needs help right now, `0.0..=1.0`, eased to avoid clicks.
@@ -299,9 +305,15 @@ struct BassBoost {
 impl BassBoost {
     fn new(sample_rate: f32) -> Self {
         Self {
-            low: Biquad::new(sample_rate, 150.0, false),
-            high: [Biquad::new(sample_rate, 100.0, true); 2],
-            top: Biquad::new(sample_rate, 900.0, false),
+            sub: Biquad::new(sample_rate, 60.0, false),
+            presence: [
+                Biquad::new(sample_rate, 80.0, true),
+                Biquad::new(sample_rate, 600.0, false),
+            ],
+            limit: 1.0,
+            hold: 0,
+            hold_for: (0.04 * sample_rate) as u32,
+            recover: 1.0 - (-1.0 / (0.25 * sample_rate)).exp(),
             peak: 0.0,
             fall: (-1.0 / (0.1 * sample_rate)).exp(),
             others: 0.0,
@@ -313,25 +325,34 @@ impl BassBoost {
 
     /// `bass` is the bass after its slider, `others` the rest of the mix after theirs.
     /// Returns the bass to play and how much boost went into it. Nothing is changed when
-    /// `strength` is 0, or while the other stems are at least as loud as the bass.
+    /// `strength` is 0. Half of it always applies, the rest comes in as the bass is left
+    /// more on its own.
     #[inline]
     fn run(&mut self, bass: f32, others: f32, strength: f32) -> (f32, f32) {
-        let low = self.low.run(bass);
-        // Shaped relative to its own level, so a quiet bass gets its harmonics too.
-        self.peak = low.abs().max(self.peak * self.fall);
+        let sub = self.sub.run(bass);
+        let above = self.presence[0].run(bass);
+        let presence = self.presence[1].run(above);
+        self.peak = bass.abs().max(self.peak * self.fall);
         self.others = others.abs().max(self.others * self.others_fall);
-        let level = self.peak.max(1e-4);
-        let n = low / level;
-        let shaped = level * (0.6 * (3.0 * n).tanh() + 0.4 * n.abs());
-        let once = self.high[0].run(shaped);
-        let twice = self.high[1].run(once);
-        let harmonics = self.top.run(twice);
         // Near silence there is no bass to help.
-        let target = if self.peak < 0.005 { 0.0 } else { (1.0 - self.others / level).clamp(0.0, 1.0) };
+        let target = if self.peak < 0.005 { 0.0 } else { (1.0 - self.others / self.peak).clamp(0.0, 1.0) };
         self.need += self.ease * (target - self.need);
-        let amount = strength * self.need;
-        // The deep part is turned down a little to leave room for the harmonics.
-        (bass * (1.0 - 0.5 * amount) + harmonics * 1.6 * amount, amount)
+        let amount = strength * (0.5 + 0.5 * self.need);
+        if amount <= 0.0 {
+            self.limit = 1.0;
+            return (bass, 0.0);
+        }
+        let lifted = bass - 0.5 * amount * sub + 2.5 * amount * presence;
+        let over = lifted.abs();
+        if over * self.limit > 0.98 {
+            self.limit = (0.98 / over).min(self.limit);
+            self.hold = self.hold_for;
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            self.limit += self.recover * (1.0 - self.limit);
+        }
+        (lifted * self.limit, amount)
     }
 }
 
@@ -513,24 +534,34 @@ mod tests {
     fn bass_boost_acts_only_when_bass_is_left_on_its_own() {
         let sr = 48_000.0f32;
         let sine = |level: f32, hz: f32, i: usize| level * (2.0 * std::f32::consts::PI * hz * i as f32 / sr).sin();
-        for level in [0.1f32, 0.5, 0.95] {
+        for level in [0.1f32, 0.45] {
+            // Two notes at once: distortion would show up at their difference and sum.
+            let bass = |i| sine(level, 55.0, i) + sine(level, 110.0, i);
             let (mut off, mut covered, mut alone) = (BassBoost::new(sr), BassBoost::new(sr), BassBoost::new(sr));
             let mut out = Vec::new();
             for i in 0..96_000 {
-                let bass = sine(level, 55.0, i);
-                assert_eq!(off.run(bass, 0.0, 0.0).0, bass);
-                let (with_others, _) = covered.run(bass, sine(level * 1.2, 1_000.0, i), 1.0);
+                assert_eq!(off.run(bass(i), 0.0, 0.0).0, bass(i));
+                let (with_others, _) = covered.run(bass(i), sine(level * 3.0, 1_000.0, i), 1.0);
                 if i > 48_000 {
-                    assert!((with_others - bass).abs() < level * 0.05, "boosted under other stems");
+                    assert!((with_others - bass(i)).abs() < level * 0.05, "boosted under other stems");
                 }
-                out.push(alone.run(bass, 0.0, 0.6).0);
+                out.push(alone.run(bass(i), 0.0, 0.6).0);
             }
             let settled = &out[48_000..];
-            assert!(tone(settled, sr, 110.0) + tone(settled, sr, 165.0) > level * 0.2, "no harmonics at {level}");
+            assert!(tone(settled, sr, 110.0) > level * 1.2, "not louder at {level}");
+            for hz in [165.0, 220.0, 330.0] {
+                assert!(tone(settled, sr, hz) < level * 0.03, "adds {hz} Hz at {level}");
+            }
+            assert!(settled.iter().all(|x| x.abs() <= 1.0), "clips at {level}");
+        }
+    }
 
-            let mut full = BassBoost::new(sr);
-            let peak = (0..96_000).fold(0.0f32, |m, i| m.max(full.run(sine(level, 55.0, i), 0.0, 1.0).0.abs()));
-            assert!(peak <= 1.0, "clips at {level}: {peak}");
+    #[test]
+    fn bass_boost_never_clips_a_loud_stem() {
+        let mut boost = BassBoost::new(48_000.0);
+        for i in 0..96_000 {
+            let x = 0.95 * (2.0 * std::f32::consts::PI * 98.0 * i as f32 / 48_000.0).sin();
+            assert!(boost.run(x, 0.0, 1.0).0.abs() <= 1.0);
         }
     }
 

@@ -588,7 +588,7 @@ impl Desk {
             card.left() + 28.,
             stage_top,
             card.width() - 56.,
-            card.bottom() - 124. - stage_top,
+            card.bottom() - 160. - stage_top,
         );
         let center_pt = stage.center();
         let puck_r = (stage.width().min(stage.height()) * 0.44).clamp(140., 245.);
@@ -866,6 +866,9 @@ impl Desk {
         if play_hit.clicked() {
             self.toggle();
         }
+
+        // The same volume control as the player bar, so the level can be set from here.
+        self.volume(&mut ui, rect(card.left() + 28., card.bottom() - 148., card.width() - 56., 34.));
 
         // Bass boost: on or off, and how strong. It only acts while the bass is left too exposed.
         let row = rect(card.left() + 28., card.bottom() - 110., card.width() - 56., 30.);
