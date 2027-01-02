@@ -6,7 +6,7 @@
 
 use super::*;
 use oxify_core::stem_model::{self, StemModelKind};
-use oxify_player::stem::{StemFx, StemKind};
+use oxify_player::stem::{StemFx, StemKind, StemPreset};
 
 const LED_CORE: u32 = 0xfff8eb;
 
@@ -393,24 +393,25 @@ impl Desk {
         let bg = ctx.interact(id.with("backdrop"), s, s, layer, Sense::Click);
         ctx.painter(layer, s).fill(s, 0., Color::BLACK.alpha(0.76));
 
-        let card_w = (s.width() - 48.).clamp(560., 780.);
-        let card_h = (s.height() - 48.).clamp(620., 840.);
+        let card_r = if css::spotify() { 12. } else { 24. };
+        let card_w = (s.width() - 48.).clamp(620., 800.);
+        let card_h = (s.height() - 48.).clamp(680., 860.);
         let card = Rect::from_center_size(s.center(), vec2(card_w, card_h));
         let mut ui = Ui::new(ctx, layer, id, card);
         // Match active theme (Spotify dark, Apple Music frosted veil, or Liquid Glass)
         if css::spotify() {
-            ui.painter().fill(card, 24., Color::hex(0x181818));
-            ui.painter().stroke(card, 24., 1., Color::white(0.08));
+            ui.painter().fill(card, card_r, Color::hex(0x181818));
+            ui.painter().stroke(card, card_r, 1., Color::white(0.08));
         } else if css::apple() {
-            ui.painter().glass(&Glass::new(card, 24., Material::blur(56.0)));
-            ui.painter().fill(card, 24., Color::gray(0.11).alpha(0.84));
-            ui.painter().stroke(card, 24., 1., Color::white(0.14));
+            ui.painter().glass(&Glass::new(card, card_r, Material::blur(56.0)));
+            ui.painter().fill(card, card_r, Color::gray(0.11).alpha(0.84));
+            ui.painter().stroke(card, card_r, 1., Color::white(0.14));
         } else {
             let mut m = ui.ctx.theme.thick;
             m.blur = m.blur.max(40.0);
-            ui.painter().glass(&Glass::new(card, 24., m));
-            ui.painter().fill(card, 24., Color::gray(0.08).alpha(0.58));
-            ui.painter().stroke(card, 24., 1., Color::white(0.16));
+            ui.painter().glass(&Glass::new(card, card_r, m));
+            ui.painter().fill(card, card_r, Color::gray(0.08).alpha(0.58));
+            ui.painter().stroke(card, card_r, 1., Color::white(0.16));
         }
 
         let model_kind = StemModelKind::from_index(self.extra.stem_model);
@@ -437,7 +438,7 @@ impl Desk {
             .as_ref()
             .is_some_and(|t| oxify_core::stem_infer::has_cached_stems(&data_dir, model_kind, &t.uri));
 
-        // Header bar with unified Style settings button + optional Separate stems trigger
+        // Header bar with unified Style settings button + Save Remix / Separate stems trigger + Close
         let head = rect(card.left() + 28., card.top() + 22., card.width() - 56., 38.);
         text(&mut ui, head, "Oxify Stem", 22., Weight::Bold, WHITE);
         let close_r = rect(head.right() - 34., head.top() + 2., 34., 34.);
@@ -445,7 +446,72 @@ impl Desk {
         if pill(&mut ui, "stem-style", style_btn_r, "Style", Some(Icon::Gear), self.v.stem_palette_open) {
             self.v.stem_palette_open = !self.v.stem_palette_open;
         }
-        if model_installed && !sep_active && !sep_ready && !has_cache && self.audio.now_playing.is_some() {
+        if sep_ready {
+            if let Some(t) = self.audio.now_playing.as_ref() {
+                let save_r = rect(style_btn_r.left() - 124., head.top() + 2., 114., 34.);
+                if pill(&mut ui, "stem-save-remix", save_r, "Save remix", Some(Icon::Download), false) {
+                    if let Some(sep) = oxify_player::stem::StemShared::global().separated() {
+                        let stem_state = self.v.stem.clone();
+                        let bass_strength = if self.extra.no_stem_bass_boost {
+                            0.0
+                        } else {
+                            self.extra.stem_bass_boost.unwrap_or(0.6)
+                        };
+                        let title = format!("{} (Stem Remix)", t.title);
+                        let artist_names = t.artist_names.clone();
+                        let album = t.album.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+                        let fmt = if self.extra.export_format == oxify_core::export_audio::ExportFormat::Ogg {
+                            oxify_core::export_audio::ExportFormat::Wav
+                        } else {
+                            self.extra.export_format
+                        };
+                        let sr = self.extra.export_sample_rate;
+                        let bd = self.extra.export_bit_depth;
+                        let br = self.extra.export_bitrate;
+                        let dir = self.download_dir();
+                        let sanitize = |s: &str| {
+                            s.chars()
+                                .map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
+                                .collect::<String>()
+                        };
+                        let filename = format!("{} - {}.{}", sanitize(&artist_names), sanitize(&title), fmt.extension());
+                        let out_path = dir.join(filename);
+                        self.v.stem_status = Some("Saving remix...".into());
+                        std::thread::spawn(move || {
+                            let pcm = sep.render_remix(&stem_state, bass_strength);
+                            let meta = oxify_core::ogg_tag::ExportMetadata {
+                                title,
+                                artists: vec![artist_names.clone()],
+                                artist_names,
+                                album,
+                                album_artist: String::new(),
+                                track_number: 0,
+                                track_total: 0,
+                                disc_number: 0,
+                                disc_total: 0,
+                                date: String::new(),
+                                label: String::new(),
+                                copyright: String::new(),
+                                cover: None,
+                            };
+                            if let Ok(bytes) = oxify_core::export_audio::convert_pcm_for_export(
+                                &pcm,
+                                sep.sample_rate,
+                                2,
+                                &meta,
+                                fmt,
+                                sr,
+                                bd,
+                                br,
+                            ) {
+                                let _ = std::fs::create_dir_all(&dir);
+                                let _ = std::fs::write(&out_path, &bytes);
+                            }
+                        });
+                    }
+                }
+            }
+        } else if model_installed && !sep_active && !has_cache && self.audio.now_playing.is_some() {
             let sep_btn_r = rect(style_btn_r.left() - 156., head.top() + 2., 146., 34.);
             if pill(&mut ui, "stem-separate-now", sep_btn_r, "Separate stems", Some(Icon::Stem), false) {
                 if let Some(t) = self.audio.now_playing.as_ref() {
@@ -458,9 +524,55 @@ impl Desk {
             }
         }
         let outside = bg.clicked() && ui.ctx.input.pointer.is_some_and(|p| !card.contains(p));
-        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false) || outside {
+        if icon(&mut ui, "stem-close", close_r, Icon::Close, tr("Close"), false)
+            || outside
+            || ui.ctx.input.take_key(Key::Escape)
+        {
             self.v.stem_open = false;
             return;
+        }
+
+        // Keyboard shortcuts when Stem modal is open
+        if self.audio.now_playing.is_some() {
+            if ui.ctx.input.take_key(Key::Space) {
+                self.toggle();
+            }
+            if ui.ctx.input.take_key(Key::Left) {
+                self.player.seek_ms(self.audio.position_ms.saturating_sub(5000));
+            }
+            if ui.ctx.input.take_key(Key::Right) {
+                let dur = self.audio.duration_ms.max(1);
+                self.player.seek_ms((self.audio.position_ms + 5000).min(dur));
+            }
+            if ui.ctx.input.take_key(Key::Char('r')) {
+                self.v.stem.reverse = !self.v.stem.reverse;
+            }
+            if ui.ctx.input.take_key(Key::Char('l')) {
+                self.v.stem.loop_state.active = !self.v.stem.loop_state.active;
+                if self.v.stem.loop_state.active {
+                    let dur = self.audio.duration_ms.max(1000);
+                    let len = if self.v.stem.loop_state.end_ms > self.v.stem.loop_state.start_ms {
+                        (self.v.stem.loop_state.end_ms - self.v.stem.loop_state.start_ms).clamp(1000, 16_000)
+                    } else {
+                        4000
+                    };
+                    let start = self.audio.position_ms.min(dur.saturating_sub(len));
+                    self.v.stem.loop_state.start_ms = start;
+                    self.v.stem.loop_state.end_ms = (start + len).min(dur);
+                }
+            }
+            if sep_ready {
+                for (ch_key, kind) in [
+                    ('1', StemKind::Vocals),
+                    ('2', StemKind::Drums),
+                    ('3', StemKind::Bass),
+                    ('4', StemKind::Other),
+                ] {
+                    if ui.ctx.input.take_key(Key::Char(ch_key)) {
+                        self.v.stem.toggle_mute(kind);
+                    }
+                }
+            }
         }
 
         // Now-playing + model status subtitle
@@ -501,116 +613,88 @@ impl Desk {
         let sub_l = clamp(&mut ui, &sub_text, 12.5, Weight::Regular, sub_r.width(), 1);
         ui.painter().text(vec2(sub_r.left(), sub_r.center().y - sub_l.size.y * 0.5), &sub_l, muted_color());
 
-        let mut stage_top = sub_r.bottom() + 14.;
+        let mut body_top = sub_r.bottom() + 14.;
         if sep_active {
-            let pbox = rect(head.left(), stage_top, head.width(), 42.);
-            ui.painter().fill(pbox, 12., Color::white(0.06));
+            let pbox = rect(head.left(), body_top, head.width(), 38.);
+            ui.painter().fill(pbox, 10., Color::white(0.05));
             let label = if sep_pct > 0 {
                 format!("{sep_phase}  {sep_pct}%")
             } else {
                 sep_phase.clone()
             };
-            text(&mut ui, rect(pbox.left() + 14., pbox.top() + 6., pbox.width() - 28., 16.), &label, 12., Weight::Semibold, WHITE);
-            let bar_r = rect(pbox.left() + 14., pbox.top() + 27., pbox.width() - 28., 6.);
-            ui.painter().fill(bar_r, 3., Color::white(0.14));
+            text(&mut ui, rect(pbox.left() + 14., pbox.top() + 5., pbox.width() - 28., 16.), &label, 12., Weight::Semibold, WHITE);
+            let bar_r = rect(pbox.left() + 14., pbox.top() + 25., pbox.width() - 28., 5.);
+            ui.painter().fill(bar_r, 2.5, Color::white(0.14));
             let frac = if sep_pct > 0 {
                 (sep_pct as f32 / 100.0).clamp(0.04, 1.0)
             } else {
                 0.15
             };
-            ui.painter().fill(rect(bar_r.left(), bar_r.top(), bar_r.width() * frac, bar_r.height()), 3., accent_color());
-            stage_top = pbox.bottom() + 14.;
-        }
-        if self.v.stem_palette_open {
-            let picker = rect(head.left(), stage_top, head.width(), 164.);
-            ui.painter().fill(picker, 14., Color::white(0.06));
-            // Row 1: Body finishes
-            let mut bx = picker.left() + 14.;
-            text(&mut ui, rect(bx, picker.top() + 14., 48., 24.), "Shell", 12., Weight::Semibold, muted_color());
-            bx += 52.;
-            for (i, b) in BODY_FINISHES.iter().enumerate() {
-                let w = 74.;
-                if pill(&mut ui, ("stem-body", i), rect(bx, picker.top() + 12., w, 28.), b.name, None, self.extra.stem_body == i) {
-                    self.extra.stem_body = i;
-                    self.save();
-                }
-                bx += w + 8.;
-            }
-            // Row 2: LED palettes
-            let mut lx = picker.left() + 14.;
-            text(&mut ui, rect(lx, picker.top() + 50., 48., 24.), "LEDs", 12., Weight::Semibold, muted_color());
-            lx += 52.;
-            for (i, p) in LED_PALETTES.iter().enumerate() {
-                let w = 66.;
-                if pill(&mut ui, ("stem-led", i), rect(lx, picker.top() + 48., w, 28.), p.name, None, self.extra.stem_led == i) {
-                    self.extra.stem_led = i;
-                    self.save();
-                }
-                lx += w + 8.;
-            }
-            // Row 3: Backdrop colors
-            let mut cx = picker.left() + 14.;
-            text(&mut ui, rect(cx, picker.top() + 86., 48., 24.), "Bg", 12., Weight::Semibold, muted_color());
-            cx += 52.;
-            for (i, c) in BG_COLORS.iter().enumerate() {
-                let w = 66.;
-                if pill(&mut ui, ("stem-bgc", i), rect(cx, picker.top() + 84., w, 28.), c.name, None, self.extra.stem_bg_color == i) {
-                    self.extra.stem_bg_color = i;
-                    self.save();
-                }
-                cx += w + 8.;
-            }
-            // Row 4: Backdrop shapes
-            let mut sx = picker.left() + 14.;
-            text(&mut ui, rect(sx, picker.top() + 122., 48., 24.), "Shape", 12., Weight::Semibold, muted_color());
-            sx += 52.;
-            for (i, name) in BG_SHAPES.iter().enumerate() {
-                let w = 74.;
-                if pill(&mut ui, ("stem-bgs", i), rect(sx, picker.top() + 120., w, 28.), name, None, self.extra.stem_bg_shape == i) {
-                    self.extra.stem_bg_shape = i;
-                    self.save();
-                }
-                sx += w + 8.;
-            }
-            stage_top = picker.bottom() + 14.;
+            ui.painter().fill(rect(bar_r.left(), bar_r.top(), bar_r.width() * frac, bar_r.height()), 2.5, accent_color());
+            body_top = pbox.bottom() + 12.;
         } else if !any_model {
-            let banner = rect(head.left(), stage_top, head.width(), 30.);
-            ui.painter().fill(banner, 8., Color::hex(0xffb84d).alpha(0.14));
+            let banner = rect(head.left(), body_top, head.width(), 28.);
+            ui.painter().fill(banner, 8., Color::hex(0xffb84d).alpha(0.12));
             text(
                 &mut ui,
-                rect(banner.left() + 14., banner.top() + 5., banner.width() - 28., 20.),
+                rect(banner.left() + 12., banner.top() + 4., banner.width() - 24., 20.),
                 "Tip: Download a neural model in Settings → Oxify Stem for full AI stem separation.",
-                12.,
+                11.5,
                 Weight::Medium,
                 Color::hex(0xffb84d),
             );
-            stage_top = banner.bottom() + 14.;
+            body_top = banner.bottom() + 12.;
         }
 
-        // Bottom stack layout (measured bottom-up so spacing stays even at every window size)
         let content_x = card.left() + 28.;
         let content_w = card.width() - 56.;
-        let tip_text = "Tip: Don't worry if the bass sounds quiet — many songs have very little bass. Try Queen's \"Another One Bites the Dust\" to hear it clearly!";
-        let tip_layout = clamp(&mut ui, tip_text, 11.5, Weight::Regular, content_w, 2);
-        let tip_h = tip_layout.size.y;
+        let has_track = self.audio.now_playing.is_some();
 
-        let bar_h = 42.;
-        let bar = rect(content_x, card.bottom() - 22. - bar_h, content_w, bar_h);
-        let deck_row = rect(content_x, bar.top() - 10. - 28., content_w, 28.);
-        let tip_r = rect(content_x, deck_row.top() - 10. - tip_h, content_w, tip_h);
-        let row = rect(content_x, tip_r.top() - 6. - 30., content_w, 30.);
-        let vol_r = rect(content_x, row.top() - 12. - 34., content_w, 34.);
-        let stage_bottom = vol_r.top() - 14.;
+        // 1-Tap Mood Presets (clean 2x5 grid)
+        let mood_h = 64.;
+        let mood_card = rect(content_x, body_top, content_w, mood_h);
+        {
+            let prev_en = ui.enabled;
+            let prev_op = ui.opacity;
+            let cols = 5usize;
+            let c_gap = 8.;
+            let r_gap = 6.;
+            let mw = (mood_card.width() - c_gap * (cols as f32 - 1.)) / cols as f32;
+            let mh = 28.;
+            for (i, preset) in StemPreset::ALL.iter().enumerate() {
+                let col_i = i % cols;
+                let row_i = i / cols;
+                let needs_stems = matches!(preset, StemPreset::Karaoke | StemPreset::Acapella | StemPreset::BassHead | StemPreset::Club);
+                let allowed = has_track && (!needs_stems || sep_ready);
+                ui.enabled = prev_en && allowed;
+                ui.opacity = if allowed { prev_op } else { prev_op * 0.40 };
+                let r = rect(mood_card.left() + col_i as f32 * (mw + c_gap), mood_card.top() + row_i as f32 * (mh + r_gap), mw, mh);
+                let active = allowed && preset.is_active(&self.v.stem);
+                if pill(&mut ui, ("stem-mood", i), r, preset.label(), None, active) && allowed {
+                    preset.apply(&mut self.v.stem);
+                }
+                if !allowed && has_track && needs_stems && ui.ctx.input.pointer.is_some_and(|p| r.contains(p)) {
+                    tooltip(ui.ctx, id.with(("stem-mood-tip", i)), r, tr("Separate stems first for clean vocal/bass isolation"));
+                }
+            }
+            ui.enabled = prev_en;
+            ui.opacity = prev_op;
+        }
+        let stage_top = mood_card.bottom() + 12.;
+
+        // Bottom stack layout (measured bottom-up so spacing stays even at every window size)
+        let row2_h = 38.;
+        let row1_h = 32.;
+        let wave_h = 42.;
+        let row2 = rect(content_x, card.bottom() - 22. - row2_h, content_w, row2_h);
+        let row1 = rect(content_x, row2.top() - 12. - row1_h, content_w, row1_h);
+        let wave_r = rect(content_x, row1.top() - 12. - wave_h, content_w, wave_h);
+        let stage_bottom = wave_r.top() - 12.;
 
         // 3D Lenticular Pebble Stage
-        let stage = rect(
-            content_x,
-            stage_top,
-            content_w,
-            (stage_bottom - stage_top).max(120.),
-        );
+        let stage = rect(content_x, stage_top, content_w, (stage_bottom - stage_top).max(160.));
         let center_pt = stage.center();
-        let puck_r = (stage.width().min(stage.height()) * 0.44).clamp(140., 245.);
+        let puck_r = (stage.width().min(stage.height()) * 0.40).clamp(120., 210.);
 
         let bg_idx = self.extra.stem_bg_color % BG_COLORS.len();
         let bg_c = BG_COLORS[bg_idx];
@@ -772,6 +856,10 @@ impl Desk {
 
         // Four radial touch-sensitive grooves: restricted/dimmed until stems are separated
         let palette = LED_PALETTES[self.extra.stem_led % LED_PALETTES.len()];
+        let live_meters = oxify_player::stem::StemShared::global().stem_meters();
+        if sep_ready && self.audio.is_playing() {
+            ui.ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
         let dirs: [(StemKind, [f32; 2]); 4] = [
             (StemKind::Vocals, [0., -1.]),
             (StemKind::Drums, [1., 0.]),
@@ -859,6 +947,15 @@ impl Desk {
                 } else {
                     Color::hex(palette.stops[seg])
                 };
+                let pulse = if self.audio.is_playing() { live_meters[idx] } else { 0.0 };
+                if pulse > 0.02 {
+                    let halo_r = pip_r * (3.2 + pulse * 3.0);
+                    ui.painter().fill(
+                        Rect::from_center_size(pos, Vec2::splat(halo_r)),
+                        halo_r * 0.5,
+                        c.alpha(0.10 + pulse * 0.28),
+                    );
+                }
                 if let Some((pp, pc)) = prev {
                     let mid = pp.lerp(pos, 0.5);
                     let mc = pc.lerp(c, 0.5);
@@ -886,22 +983,127 @@ impl Desk {
             self.toggle();
         }
 
-        // The same volume control as the player bar, so the level can be set from here.
-        self.volume(&mut ui, vol_r);
+        // 4 purposeful stem labels around the puck (click to mute/unmute, dims when muted)
+        for (kind, offset) in [
+            (StemKind::Vocals, vec2(0., -(puck_r + 16.))),
+            (StemKind::Drums, vec2(puck_r + 42., 0.)),
+            (StemKind::Bass, vec2(0., puck_r + 16.)),
+            (StemKind::Other, vec2(-(puck_r + 50.), 0.)),
+        ] {
+            let idx = kind as usize;
+            let lbl_r = Rect::from_center_size(center_pt + offset, vec2(84., 22.));
+            if stage.contains(lbl_r.center()) {
+                let gain = if sep_ready { self.v.stem.effective_gain(kind) } else { 1.0 };
+                let muted = sep_ready && gain < 0.01;
+                let soloed = sep_ready && self.v.stem.solo == Some(kind);
+                let col = if soloed {
+                    Color::hex(0x38a8ff)
+                } else if muted {
+                    muted_color().alpha(0.45)
+                } else {
+                    text_color()
+                };
+                let hit_r = ui.ctx.interact(id.with(("stem-lbl", idx)), lbl_r, stage, layer, Sense::Click);
+                if hit_r.hovered && sep_ready {
+                    ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+                    let hint = if muted { "Click to unmute" } else { "Click to mute (or tap groove to solo)" };
+                    tooltip(ui.ctx, hit_r.id, lbl_r, &format!("{}: {:.0}% · {hint}", kind.label(), gain * 100.));
+                }
+                if hit_r.clicked() && sep_ready {
+                    self.v.stem.toggle_mute(kind);
+                }
+                let l = clamp(&mut ui, kind.label(), 11.5, Weight::Semibold, lbl_r.width(), 1);
+                ui.painter().text(vec2(lbl_r.center().x - l.size.x * 0.5, lbl_r.center().y - l.size.y * 0.5), &l, col);
+            }
+        }
 
-        // Bass boost: on or off, and how strong. It only acts while the bass is left too exposed.
+        // Glowing Song Bar: visual waveform + clickable seek + highlighted Loop region + timestamps
         let shared = oxify_player::stem::StemShared::global();
+        let dur_ms = self.audio.duration_ms.max(1);
+        let pos_ms = self.audio.position_ms.min(dur_ms);
+        let progress = (pos_ms as f32 / dur_ms as f32).clamp(0.0, 1.0);
+        if let Some(t) = self.audio.now_playing.as_ref() {
+            let needs_peaks = self.v.stem_wave.as_ref().is_none_or(|(uri, _)| uri != &t.uri);
+            if needs_peaks && sep_ready {
+                if let Some(sep) = shared.separated() {
+                    if sep.track_uri == t.uri {
+                        self.v.stem_wave = Some((t.uri.clone(), sep.overview_peaks(80)));
+                    }
+                }
+            }
+        }
+        let wave_r_rad = if css::spotify() { 8. } else { 12. };
+        let wave_fill = if css::spotify() { Color::hex(0x242424) } else { Color::white(0.045) };
+        ui.painter().fill(wave_r, wave_r_rad, wave_fill);
+        ui.painter().stroke(wave_r, wave_r_rad, 1., Color::white(0.07));
+        let time_w = 38.;
+        let inner = rect(wave_r.left() + 10. + time_w, wave_r.top() + 8., (wave_r.width() - 20. - time_w * 2.).max(60.), wave_r.height() - 16.);
+        center(&mut ui, rect(wave_r.left() + 6., wave_r.top(), time_w, wave_r.height()), &format_ms(pos_ms), 11., Weight::Medium, muted_color());
+        center(&mut ui, rect(wave_r.right() - 6. - time_w, wave_r.top(), time_w, wave_r.height()), &format_ms(dur_ms), 11., Weight::Medium, muted_color());
+        if self.v.stem.loop_state.active && self.v.stem.loop_state.end_ms > self.v.stem.loop_state.start_ms {
+            let ls = (self.v.stem.loop_state.start_ms as f32 / dur_ms as f32).clamp(0.0, 1.0);
+            let le = (self.v.stem.loop_state.end_ms as f32 / dur_ms as f32).clamp(ls, 1.0);
+            let lr = rect(inner.left() + ls * inner.width(), wave_r.top() + 4., ((le - ls) * inner.width()).max(4.), wave_r.height() - 8.);
+            ui.painter().fill(lr, 6., accent.alpha(0.24));
+            ui.painter().stroke(lr, 6., 1.2, accent.alpha(0.85));
+        }
+        let bars = 80usize;
+        let step = inner.width() / bars as f32;
+        let bw = (step * 0.58).max(1.5);
+        for i in 0..bars {
+            let frac = (i as f32 + 0.5) / bars as f32;
+            let amp = self
+                .v
+                .stem_wave
+                .as_ref()
+                .and_then(|(_, p)| p.get(i).copied())
+                .unwrap_or(0.32);
+            let bh = (inner.height() * amp).max(3.);
+            let bx = inner.left() + i as f32 * step + (step - bw) * 0.5;
+            let by = inner.center().y - bh * 0.5;
+            let c = if frac <= progress { accent } else { Color::white(0.22) };
+            ui.painter().fill(rect(bx, by, bw, bh), bw * 0.5, c);
+        }
+        let wave_hit = ui.ctx.interact(id.with("stem-wave"), inner.expand2(vec2(4., 8.)), wave_r, layer, Sense::Drag);
+        if wave_hit.hovered && self.audio.now_playing.is_some() {
+            ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+            tooltip(ui.ctx, wave_hit.id, wave_r, tr("Click or drag to jump"));
+        }
+        if (wave_hit.clicked() || wave_hit.held) && self.audio.now_playing.is_some() {
+            if let Some(ptr) = wave_hit.pointer {
+                let frac = ((ptr.x - inner.left()) / inner.width().max(1.)).clamp(0.0, 1.0);
+                let target_ms = (frac * dur_ms as f32).round() as u64;
+                self.player.seek_ms(target_ms);
+            }
+        }
+
+        // Row 1: Master Volume (left) + Bass Boost with dead-centered ? tip (right)
+        let row1_split = (row1.width() * 0.44).clamp(180., 280.);
+        self.volume(&mut ui, rect(row1.left(), row1.top(), row1_split, row1.height()));
+
+        let bass_x = row1.left() + row1_split + 18.;
         let mut on = !self.extra.no_stem_bass_boost;
         let mut strength = self.extra.stem_bass_boost.unwrap_or(0.6);
-        let toggle_r = rect(row.left(), row.top(), 132., 30.);
-        let label = if on { "Bass boost: On" } else { "Bass boost: Off" };
+        let toggle_r = rect(bass_x, row1.top() + 1., 112., 30.);
+        let label = if on { "Bass: On" } else { "Bass: Off" };
         let mut changed = false;
         if pill(&mut ui, "stem-bass-boost", toggle_r, label, None, on) {
             on = !on;
             changed = true;
         }
-        let status_w = 92.;
-        let slider_r = rect(toggle_r.right() + 14., row.top() + 4., (row.width() - toggle_r.width() - status_w - 28.).max(60.), 22.);
+        let help_r = rect(row1.right() - 24., row1.top() + 4., 24., 24.);
+        ui.painter().fill(help_r, 12., Color::white(0.08));
+        center(&mut ui, help_r, "?", 12., Weight::Bold, muted_color());
+        let help_hit = ui.ctx.interact(id.with("stem-bass-tip"), help_r, row1, layer, Sense::Hover);
+        if help_hit.hovered {
+            tooltip(
+                ui.ctx,
+                help_hit.id,
+                help_r,
+                "Don't worry if the bass sounds quiet — many songs have very little bass. Try Queen's \"Another One Bites the Dust\" to hear it clearly!",
+            );
+        }
+        let slider_r = rect(toggle_r.right() + 10., row1.top() + 5., (help_r.left() - toggle_r.right() - 20.).max(50.), 22.);
         let slid = ui.in_rect("stem-bass-strength", slider_r, |ui| {
             ui.add(Slider::new(&mut strength, 0.0..=1.0).scale(0.55).width(slider_r.width()).tint(accent).track_color(Color::white(0.18)))
         });
@@ -912,185 +1114,228 @@ impl Desk {
             self.extra.stem_bass_boost = Some(strength);
             shared.set_bass_boost(if on { strength } else { 0.0 });
         }
-        // Written once the drag ends, not on every step of it.
         if slid.released || (changed && !slid.held) {
             self.save();
         }
-        let active = shared.bass_boost_active();
-        let status = if !on {
-            "Off".to_string()
-        } else if sep_ready && active > 0.02 {
-            format!("Boosting {:.0}%", active * 100.)
-        } else {
-            "Standing by".to_string()
-        };
-        text(&mut ui, rect(row.right() - status_w, row.top() + 5., status_w, 22.), &status, 12., Weight::Semibold, muted_color());
-        if on && sep_ready {
-            ui.ctx.request_repaint_after(std::time::Duration::from_millis(200));
+
+        // Row 2: Playful controls (work on any playing track without AI stem separation)
+        let prev_en = ui.enabled;
+        let prev_op = ui.opacity;
+        ui.enabled = prev_en && has_track;
+        if !has_track {
+            ui.opacity = prev_op * 0.38;
         }
 
-        // Friendly bass tip tucked cleanly under the bass boost row
-        ui.painter().text(tip_r.min, &tip_layout, muted_color());
+        let gap = 8.;
+        let rev_w = 78.;
+        let loop_w = 64.;
+        let len_w = 40.;
+        let fx_btn_w = 104.;
+        let reset_w = 64.;
+        let fixed_w = rev_w + loop_w + len_w + fx_btn_w + reset_w + gap * 6.;
+        let flex_w = (row2.width() - fixed_w).max(120.);
+        let fx_slid_w = (flex_w * 0.45).max(50.);
+        let spd_area_w = (flex_w - fx_slid_w).max(70.);
 
-        // Bottom hardware control strip: Speed, Reverse, Loop, FX, Reset (dimmed & disabled when unseparated)
-        let btn_w = (bar.width() - 48.) / 5.;
-        let mut bx = bar.left();
-        let was_enabled = ui.enabled;
-        let was_opacity = ui.opacity;
-        ui.enabled = was_enabled && sep_ready;
-        if !sep_ready {
-            ui.opacity = was_opacity * 0.38;
+        let mut cx = row2.left();
+        if pill(&mut ui, "stem-rev", rect(cx, row2.top(), rev_w, 38.), "Reverse", None, self.v.stem.reverse) && has_track {
+            self.v.stem.reverse = !self.v.stem.reverse;
         }
-
-        // DJ Deck fine-tuning row: continuous Speed, FX depth / Filter sweep, and Loop length
-        let gap = 12.;
-        let loop_len_w = 56.;
-        let half_w = (deck_row.width() - loop_len_w - gap * 2.) * 0.5;
-        let spd_lbl_w = 46.;
-        let spd_val_w = 42.;
-        let spd_slider_r = rect(
-            deck_row.left() + spd_lbl_w,
-            deck_row.top() + 3.,
-            (half_w - spd_lbl_w - spd_val_w - 8.).max(40.),
-            22.,
-        );
-        text(&mut ui, rect(deck_row.left(), deck_row.top() + 4., spd_lbl_w, 20.), "Speed", 11.5, Weight::Semibold, muted_color());
-        let mut speed = self.v.stem.speed;
-        let spd_slid = ui.in_rect("stem-speed-slider", spd_slider_r, |ui| {
-            ui.add(Slider::new(&mut speed, 0.5..=2.0).scale(0.55).width(spd_slider_r.width()).tint(accent).track_color(Color::white(0.18)))
-        });
-        ui.ctx.access_label(spd_slid.id, "Deck speed");
-        if spd_slid.changed() && sep_ready {
-            // Snap gently near 1.00x
-            self.v.stem.speed = if (speed - 1.0).abs() < 0.03 { 1.0 } else { (speed * 20.0).round() / 20.0 };
-        }
-        text(
-            &mut ui,
-            rect(spd_slider_r.right() + 6., deck_row.top() + 4., spd_val_w, 20.),
-            &format!("{:.2}x", self.v.stem.speed),
-            11.5,
-            Weight::Semibold,
-            muted_color(),
-        );
-
-        let fx_x = deck_row.left() + half_w + gap;
-        let fx_lbl_w = 24.;
-        let fx_val_w = 46.;
-        let fx_slider_r = rect(
-            fx_x + fx_lbl_w,
-            deck_row.top() + 3.,
-            (half_w - fx_lbl_w - fx_val_w - 8.).max(40.),
-            22.,
-        );
-        text(&mut ui, rect(fx_x, deck_row.top() + 4., fx_lbl_w, 20.), "FX", 11.5, Weight::Semibold, muted_color());
-        let mut fx_amt = self.v.stem.fx_amount;
-        let fx_slid = ui.in_rect("stem-fx-slider", fx_slider_r, |ui| {
-            ui.add(Slider::new(&mut fx_amt, 0.0..=1.0).scale(0.55).width(fx_slider_r.width()).tint(accent).track_color(Color::white(0.18)))
-        });
-        ui.ctx.access_label(fx_slid.id, "FX depth");
-        if fx_slid.changed() && sep_ready {
-            self.v.stem.fx_amount = if self.v.stem.fx == StemFx::Filter && (fx_amt - 0.5).abs() < 0.04 {
-                0.5
-            } else {
-                fx_amt
-            };
-        }
-        let fx_val_txt = match self.v.stem.fx {
-            StemFx::None => "Off".to_string(),
-            StemFx::Filter => {
-                if self.v.stem.fx_amount < 0.48 {
-                    format!("LP {:.0}%", (0.48 - self.v.stem.fx_amount) / 0.48 * 100.)
-                } else if self.v.stem.fx_amount > 0.52 {
-                    format!("HP {:.0}%", (self.v.stem.fx_amount - 0.52) / 0.48 * 100.)
-                } else {
-                    "Flat".to_string()
-                }
-            }
-            _ => format!("{:.0}%", self.v.stem.fx_amount * 100.),
-        };
-        text(
-            &mut ui,
-            rect(fx_slider_r.right() + 6., deck_row.top() + 4., fx_val_w, 20.),
-            &fx_val_txt,
-            11.5,
-            Weight::Semibold,
-            muted_color(),
-        );
+        cx += rev_w + gap;
 
         let cur_loop_ms = if self.v.stem.loop_state.end_ms > self.v.stem.loop_state.start_ms {
             self.v.stem.loop_state.end_ms - self.v.stem.loop_state.start_ms
         } else {
             4000
         };
-        let loop_len_lbl = format!("{}s", (cur_loop_ms / 1000).max(1));
-        let loop_len_r = rect(deck_row.right() - loop_len_w, deck_row.top(), loop_len_w, 28.);
-        if pill(&mut ui, "stem-loop-len", loop_len_r, &loop_len_lbl, None, self.v.stem.loop_state.active) && sep_ready {
-            let next_ms = match cur_loop_ms {
-                0..=2500 => 4000,
-                2501..=5000 => 8000,
-                5001..=9000 => 1000,
-                _ => 2000,
-            };
-            let dur = self.audio.duration_ms.max(next_ms);
-            let start = if self.v.stem.loop_state.active {
-                self.v.stem.loop_state.start_ms.min(dur.saturating_sub(next_ms))
-            } else {
-                self.audio.position_ms.min(dur.saturating_sub(next_ms))
-            };
-            self.v.stem.loop_state.start_ms = start;
-            self.v.stem.loop_state.end_ms = (start + next_ms).min(dur.max(1000));
-        }
-
-        let speed_lbl = format!("{:.2}x", self.v.stem.speed);
-        if pill(&mut ui, "stem-speed", rect(bx, bar.top(), btn_w, 42.), &speed_lbl, None, (self.v.stem.speed - 1.0).abs() > 0.01) && sep_ready {
-            self.v.stem.speed = if (self.v.stem.speed - 1.0).abs() < 0.05 {
-                1.25
-            } else if (self.v.stem.speed - 1.25).abs() < 0.05 {
-                1.5
-            } else if (self.v.stem.speed - 1.5).abs() < 0.05 {
-                0.75
-            } else {
-                1.0
-            };
-        }
-        bx += btn_w + 12.;
-
-        if pill(&mut ui, "stem-rev", rect(bx, bar.top(), btn_w, 42.), "Reverse", None, self.v.stem.reverse) && sep_ready {
-            self.v.stem.reverse = !self.v.stem.reverse;
-        }
-        bx += btn_w + 12.;
-
-        if pill(&mut ui, "stem-loop", rect(bx, bar.top(), btn_w, 42.), "Loop", None, self.v.stem.loop_state.active) && sep_ready {
+        if pill(&mut ui, "stem-loop", rect(cx, row2.top(), loop_w, 38.), "Loop", None, self.v.stem.loop_state.active) && has_track {
             self.v.stem.loop_state.active = !self.v.stem.loop_state.active;
             if self.v.stem.loop_state.active {
-                let dur = self.audio.duration_ms;
-                let pos = self.audio.position_ms;
                 let len = cur_loop_ms.clamp(1000, 16_000);
-                if dur > len {
-                    let start = pos.min(dur - len);
+                if dur_ms > len {
+                    let start = pos_ms.min(dur_ms - len);
                     self.v.stem.loop_state.start_ms = start;
                     self.v.stem.loop_state.end_ms = start + len;
                 } else {
                     self.v.stem.loop_state.start_ms = 0;
-                    self.v.stem.loop_state.end_ms = dur.max(1000);
+                    self.v.stem.loop_state.end_ms = dur_ms.max(1000);
                 }
             }
         }
-        bx += btn_w + 12.;
+        cx += loop_w + 4.;
 
-        let fx_lbl = format!("FX: {}", self.v.stem.fx.label());
-        if pill(&mut ui, "stem-fx", rect(bx, bar.top(), btn_w, 42.), &fx_lbl, None, self.v.stem.fx != StemFx::None) && sep_ready {
+        let loop_len_lbl = format!("{}s", (cur_loop_ms / 1000).max(1));
+        if pill(&mut ui, "stem-loop-len", rect(cx, row2.top(), len_w, 38.), &loop_len_lbl, None, self.v.stem.loop_state.active) && has_track {
+            let next_ms = match cur_loop_ms {
+                0..=2500 => 4000,
+                2501..=5000 => 8000,
+                _ => 2000,
+            };
+            let start = if self.v.stem.loop_state.active {
+                self.v.stem.loop_state.start_ms.min(dur_ms.saturating_sub(next_ms))
+            } else {
+                pos_ms.min(dur_ms.saturating_sub(next_ms))
+            };
+            self.v.stem.loop_state.start_ms = start;
+            self.v.stem.loop_state.end_ms = (start + next_ms).min(dur_ms.max(1000));
+        }
+        cx += len_w + gap;
+
+        let fx_lbl = if self.v.stem.fx == StemFx::None {
+            "Effect: Off".to_string()
+        } else {
+            self.v.stem.fx.label().to_string()
+        };
+        if pill(&mut ui, "stem-fx", rect(cx, row2.top(), fx_btn_w, 38.), &fx_lbl, None, self.v.stem.fx != StemFx::None) && has_track {
             self.v.stem.fx = self.v.stem.fx.next();
         }
-        bx += btn_w + 12.;
+        cx += fx_btn_w + 6.;
 
-        if pill(&mut ui, "stem-reset", rect(bx, bar.top(), btn_w, 42.), "Reset", None, false) && sep_ready {
+        let fx_slid_r = rect(cx, row2.top() + 8., fx_slid_w, 22.);
+        let mut fx_amt = self.v.stem.fx_amount;
+        let fx_slid = ui.in_rect("stem-fx-slider", fx_slid_r, |ui| {
+            ui.add(Slider::new(&mut fx_amt, 0.0..=1.0).scale(0.55).width(fx_slid_r.width()).tint(accent).track_color(Color::white(0.18)))
+        });
+        ui.ctx.access_label(fx_slid.id, "Effect strength");
+        if fx_slid.changed() && has_track {
+            self.v.stem.fx_amount = fx_amt;
+        }
+        cx += fx_slid_w + gap;
+
+        // Speed: clickable readout (resets to 1.00x) + smooth slider
+        let spd_lbl_r = rect(cx, row2.top() + 8., 40., 22.);
+        let spd_hit = ui.ctx.interact(id.with("stem-speed-reset"), spd_lbl_r, row2, layer, Sense::Click);
+        if spd_hit.hovered && has_track {
+            ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+            tooltip(ui.ctx, spd_hit.id, spd_lbl_r, tr("Click to reset speed to 1.00x"));
+        }
+        if spd_hit.clicked() && has_track {
+            self.v.stem.speed = 1.0;
+        }
+        text(&mut ui, spd_lbl_r, &format!("{:.2}x", self.v.stem.speed), 11.5, Weight::Semibold, if (self.v.stem.speed - 1.0).abs() > 0.01 { accent } else { muted_color() });
+
+        let spd_slid_r = rect(spd_lbl_r.right() + 4., row2.top() + 8., (spd_area_w - 44.).max(40.), 22.);
+        let mut speed = self.v.stem.speed;
+        let spd_slid = ui.in_rect("stem-speed-slider", spd_slid_r, |ui| {
+            ui.add(Slider::new(&mut speed, 0.5..=2.0).scale(0.55).width(spd_slid_r.width()).tint(accent).track_color(Color::white(0.18)))
+        });
+        ui.ctx.access_label(spd_slid.id, "Playback speed");
+        if spd_slid.changed() && has_track {
+            self.v.stem.speed = if (speed - 1.0).abs() < 0.03 { 1.0 } else { (speed * 20.0).round() / 20.0 };
+        }
+
+        if pill(&mut ui, "stem-reset", rect(row2.right() - reset_w, row2.top(), reset_w, 38.), "Reset", None, false) && has_track {
             self.v.stem.reset();
         }
-        ui.enabled = was_enabled;
-        ui.opacity = was_opacity;
+
+        ui.enabled = prev_en;
+        ui.opacity = prev_op;
         if self.v.stem != before_stem {
             self.player.send(PlayerCommand::SetStem(self.v.stem.clone()));
+        }
+
+        // Floating Style Popover with real color swatches, matching the active Oxify theme
+        if self.v.stem_palette_open {
+            let pop_w = 368.;
+            let pop_h = 220.;
+            let pop_r = if css::spotify() { 10. } else { 16. };
+            let pop = rect((style_btn_r.right() - pop_w).max(card.left() + 20.), style_btn_r.bottom() + 8., pop_w, pop_h);
+            ui.painter().shadow(pop, pop_r, 24., Color::BLACK.alpha(0.55));
+            if css::spotify() {
+                ui.painter().fill(pop, pop_r, Color::hex(0x242424));
+                ui.painter().stroke(pop, pop_r, 1., Color::white(0.10));
+            } else if css::apple() {
+                ui.painter().glass(&Glass::new(pop, pop_r, Material::blur(48.0)));
+                ui.painter().fill(pop, pop_r, Color::gray(0.12).alpha(0.90));
+                ui.painter().stroke(pop, pop_r, 1., Color::white(0.16));
+            } else {
+                let mut m = ui.ctx.theme.thick;
+                m.blur = m.blur.max(36.0);
+                ui.painter().glass(&Glass::new(pop, pop_r, m));
+                ui.painter().fill(pop, pop_r, Color::gray(0.09).alpha(0.82));
+                ui.painter().stroke(pop, pop_r, 1., Color::white(0.18));
+            }
+
+            let px = pop.left() + 16.;
+            // Row 1: Shell finish swatches
+            text(&mut ui, rect(px, pop.top() + 18., 54., 22.), "Shell", 12., Weight::Semibold, muted_color());
+            for (i, b) in BODY_FINISHES.iter().enumerate() {
+                let c = Color::rgb((b.rgb[0] / 255.).clamp(0., 1.), (b.rgb[1] / 255.).clamp(0., 1.), (b.rgb[2] / 255.).clamp(0., 1.));
+                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 15., 26., 26.);
+                let hit_r = ui.ctx.interact(id.with(("stem-body-sw", i)), sr, pop, layer, Sense::Click);
+                ui.painter().fill(sr, 13., c);
+                if self.extra.stem_body == i {
+                    ui.painter().stroke(sr.expand(2.5), 15.5, 2., accent);
+                } else {
+                    ui.painter().stroke(sr, 13., 1., Color::white(0.22));
+                }
+                if hit_r.hovered {
+                    ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+                    tooltip(ui.ctx, hit_r.id, sr, b.name);
+                }
+                if hit_r.clicked() {
+                    self.extra.stem_body = i;
+                    self.save();
+                }
+            }
+
+            // Row 2: LED palette swatches
+            text(&mut ui, rect(px, pop.top() + 62., 54., 22.), "LEDs", 12., Weight::Semibold, muted_color());
+            for (i, p) in LED_PALETTES.iter().enumerate() {
+                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 59., 26., 26.);
+                let hit_r = ui.ctx.interact(id.with(("stem-led-sw", i)), sr, pop, layer, Sense::Click);
+                ui.painter().gradient(sr, 13., Color::hex(p.stops[0]), Color::hex(p.stops[3]), vec2(1., 1.));
+                if self.extra.stem_led == i {
+                    ui.painter().stroke(sr.expand(2.5), 15.5, 2., accent);
+                } else {
+                    ui.painter().stroke(sr, 13., 1., Color::white(0.22));
+                }
+                if hit_r.hovered {
+                    ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+                    tooltip(ui.ctx, hit_r.id, sr, p.name);
+                }
+                if hit_r.clicked() {
+                    self.extra.stem_led = i;
+                    self.save();
+                }
+            }
+
+            // Row 3: Backdrop color swatches
+            text(&mut ui, rect(px, pop.top() + 106., 54., 22.), "Backdrop", 12., Weight::Semibold, muted_color());
+            for (i, c) in BG_COLORS.iter().enumerate() {
+                let sr = rect(px + 58. + i as f32 * 36., pop.top() + 103., 26., 26.);
+                let hit_r = ui.ctx.interact(id.with(("stem-bg-sw", i)), sr, pop, layer, Sense::Click);
+                if i == 0 {
+                    ui.painter().fill(sr, 13., accent_color());
+                } else {
+                    ui.painter().gradient(sr, 13., Color::hex(c.top), Color::hex(c.bottom), vec2(0., 1.));
+                }
+                if self.extra.stem_bg_color == i {
+                    ui.painter().stroke(sr.expand(2.5), 15.5, 2., WHITE);
+                } else {
+                    ui.painter().stroke(sr, 13., 1., Color::white(0.22));
+                }
+                if hit_r.hovered {
+                    ui.ctx.cursor = rust_glass::context::Cursor::Pointer;
+                    tooltip(ui.ctx, hit_r.id, sr, c.name);
+                }
+                if hit_r.clicked() {
+                    self.extra.stem_bg_color = i;
+                    self.save();
+                }
+            }
+
+            // Row 4: Backdrop shape pills
+            text(&mut ui, rect(px, pop.top() + 150., 54., 22.), "Shape", 12., Weight::Semibold, muted_color());
+            let sh_w = (pop_w - 32. - 58. - 24.) / BG_SHAPES.len() as f32;
+            for (i, name) in BG_SHAPES.iter().enumerate() {
+                let sr = rect(px + 58. + i as f32 * (sh_w + 6.), pop.top() + 148., sh_w, 26.);
+                if pill(&mut ui, ("stem-bgs", i), sr, name, None, self.extra.stem_bg_shape == i) {
+                    self.extra.stem_bg_shape = i;
+                    self.save();
+                }
+            }
+            text(&mut ui, rect(px, pop.bottom() - 26., pop_w - 32., 16.), "Tip: Drag the 3D puck to tilt, or use Space / 1-4 / L / R.", 10.5, Weight::Regular, muted_color());
         }
     }
 }

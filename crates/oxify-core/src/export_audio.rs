@@ -287,6 +287,44 @@ pub fn convert_for_export(
     }
 }
 
+/// Encodes interleaved `f32` PCM directly to the requested export format.
+pub fn convert_pcm_for_export(
+    pcm: &[f32],
+    src_rate: u32,
+    channels: usize,
+    meta: &ExportMetadata,
+    format: ExportFormat,
+    sample_rate: ExportSampleRate,
+    bit_depth: ExportBitDepth,
+    bitrate: ExportBitrate,
+) -> Result<Vec<u8>, String> {
+    let ch = channels.max(1);
+    let src_r = src_rate.max(1);
+    let fmt = if format == ExportFormat::Ogg { ExportFormat::Wav } else { format };
+    let target_rate = sample_rate.hz().unwrap_or(src_r);
+    let owned;
+    let samples = if target_rate != src_r {
+        owned = resample_cubic(pcm, ch, src_r, target_rate);
+        &owned
+    } else {
+        pcm
+    };
+    let bits = bit_depth.bits();
+    let kbps = bitrate.kbps();
+    match fmt {
+        ExportFormat::Ogg => unreachable!(),
+        ExportFormat::Mp3 => encode_mp3(samples, target_rate, ch as u8, kbps, meta),
+        ExportFormat::Aac => encode_aac(samples, target_rate, ch as u16, kbps, meta),
+        ExportFormat::Opus => encode_opus(samples, target_rate, ch, kbps, meta),
+        ExportFormat::Flac => encode_flac(samples, target_rate, ch as u8, bits, meta),
+        ExportFormat::Wav => Ok(encode_wav(samples, target_rate, ch as u16, bits, meta)),
+        ExportFormat::Alac => encode_alac_m4a(samples, target_rate, ch as u8, bits, meta),
+        ExportFormat::Aiff => Ok(encode_aiff(samples, target_rate, ch as u16, bits, meta)),
+        ExportFormat::Caf => Ok(encode_caf(samples, target_rate, ch as u16, bits, meta)),
+        ExportFormat::Au => Ok(encode_au(samples, target_rate, ch as u16, bits, meta)),
+    }
+}
+
 /// Cubic Catmull-Rom resampler for interleaved `f32` PCM.
 fn resample_cubic(input: &[f32], channels: usize, src_rate: u32, dst_rate: u32) -> Vec<f32> {
     let src_frames = input.len() / channels;

@@ -2150,10 +2150,23 @@ impl Desk {
             let (b, art) = (b.translate(raised(ui, h)), art.translate(raised(ui, h)));
             ui.painter().fill(b, 20., Color::white(0.07 + 0.05 * h));
             d.cover(ui, art, &c.art, c.round, fallback(c));
+            let cover_play = if c.uri.starts_with("spotify:track:") {
+                let shown = h.max(d.plays(c));
+                if shown > 0.01 {
+                    let old = ui.opacity;
+                    ui.opacity *= shown;
+                    ui.painter().fill(art, if c.round { Corner::Capsule } else { Corner::Radius(10.) }, Color::black(0.32));
+                    ui.opacity = old;
+                }
+                d.card_play(ui, r.id.with("cover"), Rect::from_center_size(art.center(), vec2(44., 44.)), c, shown)
+            } else {
+                false
+            };
             let (x, y, w) = if tall { (16., z + 24., b.width() - 32. - 52. * h) } else { (132., 34., b.width() - 148. - 60. * h) };
             text(ui, sub(b, x, y, w, 30.), item_title(&c.uri, &c.title), size, Weight::Bold, WHITE);
             text(ui, sub(b, x, y + 30., w, 20.), &i18n::subtitle(&strip_html(&c.subtitle)), 14., Weight::Regular, MUTED);
-            d.card_play(ui, r.id, sub(b, b.width() - 60., if tall { b.height() - 60. } else { 42. }, 44., 44.), c, h.max(d.plays(c)))
+            let corner_play = d.card_play(ui, r.id, sub(b, b.width() - 60., if tall { b.height() - 60. } else { 42. }, 44., 44.), c, h.max(d.plays(c)));
+            cover_play || corner_play
         })
     }
 
